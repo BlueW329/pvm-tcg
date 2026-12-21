@@ -6,7 +6,7 @@ Run from the repository root with Python 3.12. This is a local development servi
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r backend/requirements-test.txt
-python -m unittest -v backend.test_collection backend.test_accounts
+python -m unittest discover -s backend -p 'test_*.py'
 python -m backend.local drop demo-01
 python -m backend.local serve --demo-tokens
 ```
@@ -39,10 +39,23 @@ The local MVP allows one verified name per account. The operator assigns the exi
 
 Passwords use salted [scrypt](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) with N=32768, r=8 and p=3. Sessions and verification codes are stored as digests. Login and registration share a limit of 10 attempts per minute per client IP. Keep the prototype local. Public deployment still needs HTTPS, browser session handling, recovery and proxy-aware rate limits.
 
+## Website and hiscores
+
+Open [the website](http://127.0.0.1:8001/) with the local server running. Sign in again after a reload because browser tokens stay in memory. Use the refresh button to fetch new awards. For additional teams, run `python -m backend.local create-team "Dawn Guard"` before verifying members.
+
+Without an event, hiscores show all-time collection progress. To scope the board to a single UTC window, start the server with the following options.
+
+```sh
+python -m backend.local serve --event "Winter Clan League" --start 2026-12-18T00:00:00Z --end 2026-12-25T00:00:00Z
+```
+
+All verified characters participate. Team membership is assumed fixed. Unique standard designs from opened packs earned in [start, end) determine rank. An opening after the end still updates this provisional board. Shared designs count once per team. Ties share rank and Jokers are informational. This local view does not implement signups, roster snapshots, final settlement or poker scoring.
+
 ## API contract
 
 | Method and route under /api/v1 | Result |
 | --- | --- |
+| GET /hiscores | Event window or null, ranked players and teams |
 | GET /packs | Pending packs for the authenticated player, earliest earned first |
 | POST /packs/{id}/open | Empty request body. Returns `{pack, copies}` on first open and on retries |
 | GET /binder | Personal `{copies, standardDesigns, jokerDesigns}` |
@@ -56,13 +69,21 @@ The backend sets `earnedAt` once from the qualifying drop's `occurredAt` in UTC.
 
 For a future boss spotlight, check the linked encounter and use `start <= earnedAt < end`. A 19:59 drop during a 19:00–20:00 UTC window qualifies even if received at 23:00 and opened tomorrow. A pack earned at 18:59 stays ordinary when opened at 19:30. A drop exactly at 20:00 falls outside the window.
 
-When implementing weighted draws, retain historical schedules and versioned reward rules so later edits cannot change unopened packs. The fixture still always awards Dragon Zuk.
+## Reproducible draws
+
+Migration 004 creates a private 32-byte seed for each existing player and assigns one to each new player on creation. Seeds stay in SQLite. Keep a protected backup of the full database after enrollment and before the event. A fresh registration creates a different seed.
+
+New synthetic awards use `standard-v1`. Opening derives a draw from the player's seed and a JSON array containing the rule, source, source record ID, card slot and rejection counter. The HMAC-SHA256 result selects one of 5,200 equally likely tickets. The 52 positions have equal probability within each material. The weights are fixed at 50/27/15/6/2 for Bronze through Dragon. Joker and spotlight rules remain deferred.
+
+When recovering, restore the player seeds and original source identities with the original rule version. Preserve existing copies when available. Replaying a lost award can recreate its design even when insertion order and generated UUIDs change. Only restoring the original records recovers the exact copy UUID and opening timestamp. Keep historical draw functions unchanged. Future changes require a new version and future spotlight rules must preserve the window active at earn time.
+
+The isolated preview uses a browser-local practice seed. Reset preview clears openings while retaining this seed. Clearing site storage discards it. Existing demo rewards revealed before the migration retain their original designs.
 
 ## Persistence and limits
 
 SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. Startup applies pending migrations and seeds the team. Migration 002 backfills pending and opened packs from their linked drops. A pack without source evidence aborts the upgrade and leaves the original database intact. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
 
-Only the local command supplies drops. The experimental fixture rule always grants one pack with one Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
+Only the local command supplies drops. Previously issued fixture-zuk-v1 packs still grant Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
 
 ## Planned drop ingestion
 
@@ -77,3 +98,19 @@ No server, credentials or network calls are needed to run the prototypes. Keep t
 ## Team event responsibilities after the MVP
 
 See [team events](../docs/team-events.md). Keep the source adapter independent of the reward rules. Persist the lineage from a qualifying personal drop through pack and card copy to team hand and score. Use unique award and round keys to make retries safe. Check roster membership, timing, ownership, trading reservations and played status on the server. Derive the team binder from individual copies. Use the same scoring function for preview and settlement, with rules fixed before signup.
+
+## Catalogue operations
+
+Migration 005 retains the original design, copy and pack identifiers. The catalogue holds 280 permanent design keys and 52 encounter keys. Use [Studio](http://127.0.0.1:8001/studio/) to export a neutral design, then run these examples from the project root using an isolated local database. Item 1234 is a synthetic example.
+
+```sh
+python -m backend.local install-design /path/to/base-209.design.json
+python -m backend.local map-item 1234 1 Dragon
+python -m backend.local drop test-001 --item 1234 --character character-a --event "Winter League"
+python -m backend.local map-item 1234 15 Prismatic
+python -m backend.local drop test-002 --item 1234 --character character-b
+```
+
+The operator chooses the material tier and either the deck slot (1–52, or 1–20 for Prismatic) or global number. Common and Uncommon each cover two tiers, so use the precise material. Changing a mapping affects only future awards. Item-linked test packs retain a fixed design. Ordinary drops without --item use the existing seeded standard rule. Back up mappings and issued awards together for historical recovery.
+
+Shared artwork is stored once per design. Installing an asset replaces that template for all copies and grants no ownership. The participant site requests only thumbnails for visible owned designs, with the full face and back available on inspection. An event supplied on the synthetic drop is recorded on the pack. Missing events render as a dash. The copy timestamp is the opening time, distinct from earnedAt for spotlights. Shared encounter rewards show the item ID when the precise source is unavailable.

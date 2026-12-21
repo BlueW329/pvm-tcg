@@ -12,8 +12,8 @@ Keep the standalone [studio](../studio/), [renderer](../renderer/), [binder](../
 | --- | --- | --- |
 | 1 · Fixture | Agree on the shape of one drop, pack, design and owned copy. Start with the [synthetic example](../tests/fixtures/collection.json). | One earned copy has one owner and appears in both binders. No personal data is needed in the shared design. |
 | 2 · [Local API](../backend/) | Build the smallest persistent backend. Add a migration, two seeded players, one team, test-only drop input, award and open operations, and binder reads. | Run the acceptance checks below against a real test database. Restart the service and repeat. |
-| 3 · Next | Connect the existing binder to the backend. Add a pending pack list, open action, player/team switch and collection counts. | Two test players see the right cards and standings after a reload. One shared asset can display two different collectors. |
-| 4 | Add login, verified character linking, team roles and the minimum admin correction screen. | An unrelated player cannot open another player's pack. A moderator can investigate and reverse a bad award with a reason and audit trail. |
+| 3 · [Participant site](../participant/) | Connect the existing binder to the backend. Add a pending pack list, open action, player/team switch and collection counts. | Two test players see the right cards and standings after a reload. One shared asset can display two different collectors. |
+| 4 · Next | Extend existing local login and manual character linking with team roles and the minimum admin correction screen. | An unrelated player cannot open another player's pack. A moderator can investigate and reverse a bad award with a reason and audit trail. |
 | 5 | Connect the first viable drop source. Add manual refresh, scheduled sync, overlapping history, retry and gap reporting. | Replay a real, consented session against known drops. Show which were accepted, missed or ambiguous. Retrying never doubles rewards. |
 | 6 | Run a private pilot with two teams. Check backups, restore, monitoring and performance before wider invitations. | Restore into a clean database. Verify the same inventories. Test 18 different cards on a slower laptop, including low power and mobile. |
 
@@ -33,7 +33,7 @@ Use the fixture as an input and expected result, not a production drop table. Ke
 
 - **Tracker → backend.** Translate source records into a common format. Keep source identity, original UTC time, received time and evidence quality. The tracker cannot choose cards or issue awards.
 - **Backend → binder.** Return design IDs, copy IDs and permitted provenance fields. Derive team inventory from eligible member copies. Use unique standard designs for provisional progress and show Jokers separately. Define roster changes before allowing mid-event transfers.
-- **Studio → asset library.** Current web exports contain rasterised text. Generate a neutral asset and render variable collector, event and timestamp fields at display time before mass authoring. Keep the old scan format viewable. Never treat editable JSON as evidence of ownership.
+- **Studio → asset library.** Export design creates a neutral asset. The binder stamps variable fields from the selected copy. Keep the old scan format viewable. Never treat editable JSON as evidence of ownership.
 - **Admin → backend.** Reuse the same award and reversal logic. Record actor, reason, time and affected records. Start with lookup, sync status, retry and correction. Add a settings dashboard only when a real need appears.
 
 ## How to work each change

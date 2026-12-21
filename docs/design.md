@@ -4,7 +4,7 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 
 ## Catalogue
 
-[Base set](../data/base-set.json) stores each encounter once per suit and rank. Read rows from Ace down to 2, left to right in Spades (Melee), Diamonds (Ranged), Hearts (Magic), Clubs (Necromancy) order. The first slot is Zuk. The 52 slots repeat in each material. The suit is thematic and never restricts how a player fights.
+[Base set](../data/base-set.json) maps permanent encounter and design IDs to editable labels and metadata. The 280 explicit design keys base-001 through base-280 retain their original identities regardless of JSON order, name or rank. Never renumber or recycle these keys. The five material decks each have 52 slots. Prismatic has 20. Slots and global numbers are lookup fields. A design may link to multiple encounters. For example, base-009 (Araxxi) and base-262 (Araxxor) share the araxxor encounter. Base-275 links both yakamaru and beastmaster-durzag. The suit is thematic.
 
 | Material | Design numbers | Rarity | Conditional chance |
 | --- | --- | --- | --- |
@@ -15,6 +15,10 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 | Dragon | 209–260 | Rare | 2% |
 
 The 20 Elder God Jokers, numbered 261/260 through 280/260, have a prismatic finish. A player can reach 260/260 with zero Jokers. Jokers capture familiar PvM disasters, such as the team arguing about who clicked early at Croesus, Torag hammering a player into the ground, or confusion over Het at Amascut. Keep punchlines short enough to read in the inspector.
+
+## Reproducible standard packs
+
+The local prototype draws one of the 260 standard designs per new pack using the material weights above. Each player has a private seed. The source record identifies the pack independently of when it opens or which other packs have opened. The same player, source record, slot and stored rule yield the same design. Duplicate designs remain possible. See [recovery details](../backend/README.md#reproducible-draws).
 
 ## Original single-card acquisition proposal
 

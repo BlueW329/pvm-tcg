@@ -30,7 +30,7 @@ class CollectionTests(unittest.TestCase):
         return response.json()
 
     def test_collection_and_restart(self):
-        pack = record_drop(self.store, self.drop)
+        pack = self.store.accept(self.drop, evidence="synthetic", rule="fixture-zuk-v1")
         self.assertEqual(record_drop(self.store, self.drop), pack)
         self.assertEqual(self.get("packs"), [pack])
         self.assertEqual(self.get("packs", self.b), [])
@@ -57,7 +57,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(record_drop(fresh, self.drop), opened["pack"])
         self.assertEqual(fresh.open_pack("player-a", pack["id"]), opened)
         self.assertEqual(self.get("team/binder")["copies"], [card])
-        second = record_drop(fresh, dict(self.drop, sourceId="drop-02"))
+        second = fresh.accept(dict(self.drop, sourceId="drop-02"), evidence="synthetic", rule="fixture-zuk-v1")
         fresh.open_pack("player-a", second["id"])
         binder = self.get("binder")
         self.assertEqual(len({c["id"] for c in binder["copies"]}), 2)
@@ -140,7 +140,7 @@ class CollectionTests(unittest.TestCase):
     def test_failure_rolls_back(self):
         pack = record_drop(self.store, self.drop)
         with self.store.connect() as db:
-            db.execute("CREATE TRIGGER fail BEFORE INSERT ON copies BEGIN SELECT RAISE(ABORT,'fail'); END")
+            db.execute("CREATE TRIGGER fail BEFORE INSERT ON card_copies BEGIN SELECT RAISE(ABORT,'fail'); END")
         with self.assertRaises(sqlite3.IntegrityError):
             self.store.open_pack("player-a", pack["id"])
         self.assertEqual(self.get("packs"), [pack])
@@ -169,7 +169,7 @@ class CollectionTests(unittest.TestCase):
             self.store.open_pack("player-" + suffix, pack["id"])
         team = self.get("team/binder")
         self.assertEqual(team["copies"], self.get("binder")["copies"] + self.get("binder", self.b)["copies"])
-        self.assertEqual(team["standardDesigns"], 1)
+        self.assertEqual(team["standardDesigns"], len({c["designId"] for c in team["copies"]}))
         self.assertEqual(self.store.binder("outsider", team=True)["copies"], [])
 
     def test_no_public_intake(self):
