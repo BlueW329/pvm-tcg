@@ -10,9 +10,9 @@ Keep the standalone [studio](../studio/), [renderer](../renderer/), [binder](../
 
 | Order | Work | Exit test |
 | --- | --- | --- |
-| 1 · Now | Agree on the shape of one drop, pack, design and owned copy. Start with the [synthetic example](../tests/fixtures/collection.json). | One earned copy has one owner and appears in both binders. No personal data is needed in the shared design. |
-| 2 · Next | Build the smallest persistent backend. Add a migration, two seeded players, one team, test-only drop input, award and open operations, and binder reads. | Run the acceptance checks below against a real test database. Restart the service and repeat. |
-| 3 | Connect the existing binder to the backend. Add a pending pack list, open action, player/team switch and collection counts. | Two test players see the right cards and standings after a reload. One shared asset can display two different collectors. |
+| 1 · Fixture | Agree on the shape of one drop, pack, design and owned copy. Start with the [synthetic example](../tests/fixtures/collection.json). | One earned copy has one owner and appears in both binders. No personal data is needed in the shared design. |
+| 2 · [Local API](../backend/) | Build the smallest persistent backend. Add a migration, two seeded players, one team, test-only drop input, award and open operations, and binder reads. | Run the acceptance checks below against a real test database. Restart the service and repeat. |
+| 3 · Next | Connect the existing binder to the backend. Add a pending pack list, open action, player/team switch and collection counts. | Two test players see the right cards and standings after a reload. One shared asset can display two different collectors. |
 | 4 | Add login, verified character linking, team roles and the minimum admin correction screen. | An unrelated player cannot open another player's pack. A moderator can investigate and reverse a bad award with a reason and audit trail. |
 | 5 | Connect the first viable drop source. Add manual refresh, scheduled sync, overlapping history, retry and gap reporting. | Replay a real, consented session against known drops. Show which were accepted, missed or ambiguous. Retrying never doubles rewards. |
 | 6 | Run a private pilot with two teams. Check backups, restore, monitoring and performance before wider invitations. | Restore into a clean database. Verify the same inventories. Test 18 different cards on a slower laptop, including low power and mobile. |
