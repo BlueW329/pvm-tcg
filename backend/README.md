@@ -1,0 +1,9 @@
+# Planned drop ingestion
+
+No server, credentials or network calls are needed to run the prototypes. Keep this boundary open until the January Drop Log review.
+
+- Compare [Drop Log](https://mod.io/g/runescape/m/drop-log) with the official [Player Events API](https://developer.runescape.com/platform/modules/adventurers-log/player-events.html). Check actual supported exports before building an importer. Do not rely on direct access to private client storage.
+- Test the 20-activity window, log settings, caching, group loot, chest finds and shared dungeon rewards. Compare manual refresh and staggered event checks. A four-hour gap can miss activity even when the API works correctly.
+- Proposed intake fields include character ID, original source, source record ID when available, event time in UTC, received time, item, quantity, encounter and evidence status. Preserve legitimate identical drops. Reconcile overlapping records without double credit.
+- Require character verification before awarding competitive progress. Treat player-uploaded JSON, CSV and screenshots as unverified. Minimise retained personal data.
+- Allocate fragments, card IDs and trades on the server. Keep source records separate from public display exports. Design retry-safe writes and a review path for disputed drops.

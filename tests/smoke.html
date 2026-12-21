@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>PvM browser smoke test</title>
+<h1>Studio → binder</h1><pre id="result">Running…</pre>
+<iframe id="editor" title="Editor" style="width:95vw;height:480px"></iframe>
+<div id="grid"></div>
+<link href="../renderer/pvm-binder.css" rel="stylesheet">
+<script src="../renderer/pvm-binder.js"></script>
+<script>
+const frame=document.querySelector('#editor'), grid=document.querySelector('#grid');
+frame.onload=()=>{
+  const log=document.querySelector('#result');
+  try {
+    const api=frame.contentWindow.PvMCard;
+    api.set({collector:'Smoke test'});
+    const cards=['Bronze','Steel','Mithril','Rune','Dragon','Prismatic'].map(name=>{
+      api.setFrame(name);
+      const c=PvMBinder.validate(api.exportWeb());
+      if(c.frame!==name||c.fields.collector!=='Smoke test')throw Error('Export mismatch');
+      return c;
+    });
+    for(const n of [9,18]){
+      const view=PvMBinder.mount(grid,Array.from({length:n},(_,i)=>cards[i%6]));
+      const hits=grid.querySelectorAll('.pvm-hit');
+      if(hits.length!==n)throw Error('Slot count');
+      hits[0].click();
+      if(hits[0].getAttribute('aria-pressed')!=='true')throw Error('Flip');
+      view.setLite(true);view.setLite(false);
+    }
+    log.textContent='PASS · fields, six exports, 9 and 18 slots, flip, low power';
+  }catch(err){log.textContent='FAIL · '+err;throw err}
+};
+frame.src='../studio/index.html';
+</script>

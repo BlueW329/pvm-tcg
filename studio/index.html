@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PvM TCG · Card studio II</title>
+<link rel="stylesheet" href="style.css">
+
+<header><i>✧</i><b>PvM TCG</b><span> / Card studio II</span><span id="status">● Idle</span></header>
+<main><section><div id="piece" tabindex="0" aria-label="Drag to tilt, double click to flip. Arrow keys tilt, Enter flips."><div class="face" id="front"><canvas id="fx" width="240" height="320"></canvas></div><div class="face" id="rear"></div></div>
+<div class="tools"><small id="hint">Drag to tilt · Double-click to flip · Scroll to zoom</small><button id="flip">Flip</button><button id="auto">Auto tilt</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="reset">Reset view</button></div></section>
+<aside><nav><button data-tab="fields" aria-pressed="true">Card</button><button data-tab="effects">Finish</button><button data-tab="data">Data</button></nav>
+<article id="fields"><h3>Front artwork</h3>
+<div id="pastebox">Paste an image with <b>Ctrl + V</b> or drop it here.<br>One original, two independent crops.</div>
+<div class="row"><button id="windowBtn">Framed</button><button id="bleedBtn">Full art</button></div><div class="row"><button id="upload">Choose image</button><button id="clearArt">Original art</button></div>
+<label>Image placement<select id="placement"><option value="window">Framed · editable</option><option value="bleed">Full art · editable</option><option value="full">Complete scan · image only</option><option value="overlay">Complete scan · replace record panel</option></select></label>
+<p id="info">Drop a PNG, JPEG or WebP onto the preview.</p><details id="cropdetails"><summary>Position &amp; crop</summary><div id="crop"></div><button id="resetCrop">Centre artwork</button></details>
+<h3>Frame template</h3><select id="frame" hidden><option>Bronze</option><option>Steel</option><option>Mithril</option><option>Rune</option><option>Dragon</option><option>Prismatic</option></select><div id="tiers"></div><p>Choose a material to apply its frame, finish and rarity. Rank and set number stay editable.</p>
+<details><summary>Reverse artwork</summary><p>Flip the card to paste onto its back, or choose a file here. Use a 3:4 image for an uncropped back.</p><div class="row"><button id="backImage">Load back</button><button id="defaultBack">Default back</button></div></details><div id="form"></div><button id="defaults">Restore sample fields</button></article>
+<article id="effects" hidden><h3>Motion</h3><div class="row"><label>Handling<select id="motion"><option>Tilt</option><option>Free spin</option></select></label><label>Frame limit<select id="fps"><option>30</option><option>60</option><option>15</option></select></label></div>
+<h3>Foil</h3><select id="preset" aria-label="Foil preset"></select><div id="lighting"></div>
+<h3>Mask</h3><select id="mode" aria-label="Foil mask"><option value="pvm-frame">Frame + highlights</option><option value="art-window">Art window</option><option value="full-art">Full art</option><option value="reverse-holo-mask">Reverse</option><option value="auto-luma">Auto luminance</option><option value="brush">Paint mask</option><option value="custom">Upload mask</option></select>
+<div id="luma" hidden></div><div id="brush" hidden><p>Paint directly on the flat preview. Select Done to inspect.</p><div class="row"><button id="paint">Paint</button><button id="erase">Erase</button><button id="done">Done</button></div><div id="size"></div><div class="row"><button id="fill">Fill</button><button id="empty">Clear</button><button id="invert">Invert</button></div></div>
+<button hidden id="uploadMask">Choose grayscale mask</button><p><button id="preview">Preview mask</button> <button id="css">Copy CSS approximation</button></p><p>White reflects light. Black stays matte. Choose Off under Foil for the lightest rendering.</p></article>
+<article hidden id="data"><h3>Portable files</h3><button id="loadTop">Open saved project</button>
+<p><b>Save project</b> keeps front and back artwork, both crops, mask, foil and all fields. Reopen this file for editing.</p>
+<p><b>Export web</b> creates an optimised .web.json for the binder. It contains the current layout, rendered faces, thumbnail, fields and interactive finish. Switch layout and export again for the other version.</p>
+<h3>Card fields · JSON</h3><p>Paste a complete record or only the fields to change. Field names are case-sensitive. Artwork and finish stay in the project file.</p>
+<textarea id="json" aria-label="JSON fields" rows="11" spellcheck="false"></textarea><div class="row"><button id="apply">Apply fields</button><button id="sync">Reload fields</button></div>
+<p><button id="copy">Copy fields</button> <button id="load">Open JSON file</button></p>
+<h3>Live JavaScript hooks</h3><p>Use in the same page after the inspector script. Place a window.PVM_CARD object before the script for initial values.</p>
+<pre>const api = window.PvMCard;
+api.set({ collector: 'Noir', points: 50 });
+const record = api.get();
+const off = api.onChange((card, keys) => {
+  console.log(keys, card.collector);
+});
+api.bind('collector', '#playerName');
+api.setArtwork(file, 'window');
+api.setBack(file);
+api.setFrame('Dragon');
+api.layout('bleed');
+const webCard = api.exportWeb();
+// off() removes the change listener</pre>
+<p>bind accepts a selector or input element and returns an unbind function. Page events are pvm:change (detail.card, detail.keys) and pvm:ready. Send pvm:set with a partial record in detail. Hooks exchange text fields only. Use setArtwork with a File or Blob for images.</p>
+<p>Save project includes fields, artwork, finish and mask. Open JSON file restores it. Nothing is sent to a server.</p></article>
+<footer><button id="web" class="primary">Export web</button><button id="png">Export PNG</button><button id="save">Save project</button></footer></aside></main><div id="notice" role="status"></div>
+<script src="../assets/frames/palettes.js"></script>
+<script src="../renderer/card.js"></script>
+<script src="app.js"></script>
+</html>

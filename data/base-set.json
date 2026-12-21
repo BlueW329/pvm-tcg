@@ -1,0 +1,165 @@
+{
+  "version": "0.1.0-alpha",
+  "status": "draft",
+  "slots": [
+    {
+      "rank": "Ace",
+      "encounters": [
+        "TzKal-Zuk",
+        "The Ambassador",
+        "Zamorak",
+        "Amascut"
+      ]
+    },
+    {
+      "rank": "King",
+      "encounters": [
+        "Solak",
+        "Raksha",
+        "Kerapac",
+        "Rasial"
+      ]
+    },
+    {
+      "rank": "Queen",
+      "encounters": [
+        "Araxxi",
+        "Nex, Angel of Death",
+        "Nakatra",
+        "Seiryu"
+      ]
+    },
+    {
+      "rank": "Jack",
+      "encounters": [
+        "Vorago",
+        "Black Stone Dragon",
+        "Telos",
+        "Vorkath"
+      ]
+    },
+    {
+      "rank": "10",
+      "encounters": [
+        "Rise of the Six",
+        "Nex",
+        "Arch-Glacor",
+        "Ghrazi Blood Knights"
+      ]
+    },
+    {
+      "rank": "9",
+      "encounters": [
+        "Vindicta",
+        "Masuta",
+        "Yakamaru",
+        "Beastmaster Durzag"
+      ]
+    },
+    {
+      "rank": "8",
+      "encounters": [
+        "Twin Furies",
+        "Verak Lith",
+        "Helwyr",
+        "Taraket"
+      ]
+    },
+    {
+      "rank": "7",
+      "encounters": [
+        "Gregorovic",
+        "Crassian Leviathan",
+        "Astellarn",
+        "The Magister"
+      ]
+    },
+    {
+      "rank": "6",
+      "encounters": [
+        "Har-Aken",
+        "Rex Matriarchs",
+        "Croesus",
+        "Hermod"
+      ]
+    },
+    {
+      "rank": "5",
+      "encounters": [
+        "TzTok-Jad",
+        "Kree’arra",
+        "Kezalam",
+        "Barrows"
+      ]
+    },
+    {
+      "rank": "4",
+      "encounters": [
+        "General Graardor",
+        "Dagannoth Kings",
+        "Sanctum Guardian",
+        "Vermyx"
+      ]
+    },
+    {
+      "rank": "3",
+      "encounters": [
+        "Kalphite King",
+        "Queen Black Dragon",
+        "Commander Zilyana",
+        "Gate of Elidinis"
+      ]
+    },
+    {
+      "rank": "2",
+      "encounters": [
+        "Kalphite Queen",
+        "King Black Dragon",
+        "K’ril Tsutsaroth",
+        "Ivar"
+      ]
+    }
+  ],
+  "suits": [
+    "Spades",
+    "Diamonds",
+    "Hearts",
+    "Clubs"
+  ],
+  "materials": {
+    "Bronze": 50,
+    "Steel": 27,
+    "Mithril": 15,
+    "Rune": 6,
+    "Dragon": 2
+  },
+  "jokers": {
+    "261": "Rise of the Six",
+    "262": "Araxxor",
+    "263": "Solak",
+    "264": "Raksha",
+    "265": "Vorago",
+    "266": "Nex, Angel of Death",
+    "267": "Kerapac",
+    "268": "Arch-Glacor",
+    "269": "Croesus",
+    "270": "Seiryu",
+    "271": "Black Stone Dragon",
+    "272": "The Ambassador",
+    "273": "Zamorak",
+    "274": "Nakatra",
+    "275": "Liberation of Mazcab",
+    "276": "Ghrazi Blood Knights",
+    "277": "Vorkath",
+    "278": "Amascut",
+    "279": "TzKal-Zuk",
+    "280": "Telos"
+  },
+  "rules": {
+    "fragments": 3,
+    "bonusChance": 0.1,
+    "prismaticFragments": 10,
+    "prismaticJokerChance": 0.1,
+    "directJokerChance": 0.0001
+  }
+}

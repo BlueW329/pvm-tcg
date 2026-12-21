@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PvM TCG · Binder</title>
+<link rel="stylesheet" href="../renderer/pvm-binder.css">
+<link rel="stylesheet" href="style.css">
+
+<small>PvM TCG &nbsp; / &nbsp; PREVIEW</small>
+<header><h1>Collection binder</h1><label><input type="checkbox" id="lite"> Low power</label><select id="count" aria-label="Cards per page"><option>18</option><option>9</option></select><button id="sample">Demo</button><button id="load">Open web cards</button><input id="files" type="file" accept=".json" multiple hidden></header>
+<p>Click or tap to flip. Move over a card or drag across it to catch the light. Choose Inspect for a larger view. Low power keeps instant flips and disables live foil.</p>
+<p id="msg" role="status"></p><main id="binder"></main>
+<script src="../assets/frames/palettes.js"></script>
+<script src="../renderer/card.js"></script>
+<script src="../renderer/pvm-binder.js"></script>
+<script src="app.js"></script>
+</html>
