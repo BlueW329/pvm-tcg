@@ -5,7 +5,7 @@ from unittest import TestCase
 from fastapi.testclient import TestClient
 
 from backend.collection import Collection
-from backend.local import FIXTURE, make_app, record_drop, seed
+from backend.local import FIXTURE, make_app, seed
 from backend.standings import event_window
 
 
@@ -39,9 +39,10 @@ class WebsiteTests(TestCase):
         def scores():
             return self.client.get("/api/v1/hiscores", headers=self.headers).json()
         def award(suffix, source, stamp):
-            pack = record_drop(self.store, dict(FIXTURE["drop"], characterId="character-" + suffix,
+            pack = self.store.accept(dict(FIXTURE["drop"], characterId="character-" + suffix,
                                                 sourceId=source, occurredAt=stamp,
-                                                receivedAt="2026-12-23T00:00:00Z"))
+                                                receivedAt="2026-12-23T00:00:00Z"),
+                                     evidence="synthetic", rule="fixture-zuk-v1")
             self.store.open_pack("player-" + suffix, pack["id"])
         award("a", "1", self.event["end"])
         self.assertEqual(scores()["players"][0]["standard"], 0)

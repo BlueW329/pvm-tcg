@@ -5,13 +5,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from backend.draws import pack_design
+
 
 class Collection:
     def __init__(self, path):
         self.path = path
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql")
+            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
+                          "004_draw_seeds.sql")
             if not 0 <= version <= len(migrations):
                 raise RuntimeError(f"Unknown database version {version}")
             for index in range(version, len(migrations)):
@@ -85,12 +88,11 @@ class Collection:
             if not pack:
                 raise LookupError("Pack not found")
             if pack["openedAt"] is None:
-                if pack["rule"] != "fixture-zuk-v1":
-                    raise ValueError("Unsupported pack rule")
+                design_id = pack_design(db, pack)
                 now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
                 db.execute("INSERT INTO copies(id,packId,slot,designId) VALUES(?,?,0,?)",
-                           (uuid4().hex, pack_id, "base-209"))
+                           (uuid4().hex, pack_id, design_id))
             return {"pack": self._pack(db, pack_id),
                     "copies": self._copies(db, "p.id=?", pack_id)}
 

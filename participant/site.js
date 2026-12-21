@@ -308,5 +308,5 @@ run(async()=>{
   const r=await fetch('/data/base-set.json');
   if(!r.ok)throw Error('Catalogue unavailable');
   cards=catalogue(await r.json());
-  if(demo){preview=sample(cards);await refresh()}else login();
+  if(demo){preview=await sample(cards);await refresh()}else login();
 });

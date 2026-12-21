@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.draws import STANDARD_V1
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = json.loads((ROOT / "tests/fixtures/collection.json").read_text(encoding="utf-8"))
@@ -48,7 +49,7 @@ def record_drop(store, data):
         with store.connect() as db:
             if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop.characterId,)).fetchone():
                 raise ValueError("Unverified character")
-    return store.accept(drop.model_dump(), evidence="synthetic", rule="fixture-zuk-v1")
+    return store.accept(drop.model_dump(), evidence="synthetic", rule=STANDARD_V1)
 
 
 def seed(store):

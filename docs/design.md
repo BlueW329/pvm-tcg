@@ -16,6 +16,10 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 
 The 20 Elder God Jokers, numbered 261/260 through 280/260, have a prismatic finish. A player can reach 260/260 with zero Jokers. Jokers capture familiar PvM disasters, such as the team arguing about who clicked early at Croesus, Torag hammering a player into the ground, or confusion over Het at Amascut. Keep punchlines short enough to read in the inspector.
 
+## Reproducible standard packs
+
+The local prototype draws one of the 260 standard designs per new pack using the material weights above. Each player has a private seed. The source record identifies the pack independently of when it opens or which other packs have opened. The same player, source record, slot and stored rule yield the same design. Duplicate designs remain possible. See [recovery details](../backend/README.md#reproducible-draws).
+
 ## Original single-card acquisition proposal
 
 Keep these values as a baseline for simulation. Event rewards now target packs. Pack size, drop thresholds and per-pack probabilities remain open. The weights in the catalogue apply to a standard card draw.

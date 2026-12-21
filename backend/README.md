@@ -69,13 +69,21 @@ The backend sets `earnedAt` once from the qualifying drop's `occurredAt` in UTC.
 
 For a future boss spotlight, check the linked encounter and use `start <= earnedAt < end`. A 19:59 drop during a 19:00–20:00 UTC window qualifies even if received at 23:00 and opened tomorrow. A pack earned at 18:59 stays ordinary when opened at 19:30. A drop exactly at 20:00 falls outside the window.
 
-When implementing weighted draws, retain historical schedules and versioned reward rules so later edits cannot change unopened packs. The fixture still always awards Dragon Zuk.
+## Reproducible draws
+
+Migration 004 creates a private 32-byte seed for each existing player and assigns one to each new player on creation. Seeds stay in SQLite. Keep a protected backup of the full database after enrollment and before the event. A fresh registration creates a different seed.
+
+New synthetic awards use `standard-v1`. Opening derives a draw from the player's seed and a JSON array containing the rule, source, source record ID, card slot and rejection counter. The HMAC-SHA256 result selects one of 5,200 equally likely tickets. The 52 positions have equal probability within each material. The weights are fixed at 50/27/15/6/2 for Bronze through Dragon. Joker and spotlight rules remain deferred.
+
+When recovering, restore the player seeds and original source identities with the original rule version. Preserve existing copies when available. Replaying a lost award can recreate its design even when insertion order and generated UUIDs change. Only restoring the original records recovers the exact copy UUID and opening timestamp. Keep historical draw functions unchanged. Future changes require a new version and future spotlight rules must preserve the window active at earn time.
+
+The isolated preview uses a browser-local practice seed. Reset preview clears openings while retaining this seed. Clearing site storage discards it. Existing demo rewards revealed before the migration retain their original designs.
 
 ## Persistence and limits
 
 SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. Startup applies pending migrations and seeds the team. Migration 002 backfills pending and opened packs from their linked drops. A pack without source evidence aborts the upgrade and leaves the original database intact. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
 
-Only the local command supplies drops. The experimental fixture rule always grants one pack with one Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
+Only the local command supplies drops. Previously issued fixture-zuk-v1 packs still grant Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
 
 ## Planned drop ingestion
 
