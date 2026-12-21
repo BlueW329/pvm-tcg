@@ -41,6 +41,7 @@ def check(page, url, password):
     page.click("#reviewTeam")
     page.fill("#lookupAward input", FIXTURE["drop"]["sourceId"])
     page.click("#lookupAward button")
+    expect(page.locator("#awards summary")).to_have_count(1)
     page.click("#awards summary")
     expect(page.locator("#awards")).to_contain_text("Test Hero")
     page.fill("#awards [name=reason]", "Incorrect assignment")

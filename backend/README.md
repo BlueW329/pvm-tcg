@@ -127,3 +127,26 @@ python -m backend.local set-role "Test Hero" member
 Run only the intended command. Refresh the participant site, open the account menu and choose **Review team awards**. Search by verified character name or exact source, pack or copy ID. An empty query shows the latest 50 awards. Expand a result to inspect the drop, receipt time, rule, event and copies. Enter a reason and confirm to reverse the entire award. This is permanent in the MVP.
 
 The API checks the signed-in moderator's current team on every lookup and reversal. GET `/api/v1/moderation/awards?q=...` returns up to 50 team records. POST `/api/v1/moderation/awards/{pack_id}/reverse` accepts only `{"reason":"Duplicate record"}`. It records the actor, team, timestamp, reason and pack in the same transaction. Repeating the operation returns 409. The original source identity, pack and copies remain available for audit. Replaying a reversed drop returns its original pack with state `reversed`. No new pack is issued. Refresh other open clients to see updated totals.
+
+## Fixture drop tracker
+
+Use an isolated test database and an already verified test character. Keep the fixture outside the checkout. The sample generator refuses to overwrite a file.
+
+```sh
+python -m backend.local fixture-example --rsn "Test Hero" "$HOME/pvm-fixture.json"
+python -m backend.local serve --fixture-feed "$HOME/pvm-fixture.json"
+```
+
+Sign in as the linked account. Open the account menu and choose **Sync drops**. The server checks at startup, so the two test packs may already be visible. A second check adds zero packs. Open one and repeat the check. The original card stays in both binders. Without the flag, the tracker routes and controls are absent.
+
+### Feed contract
+
+The file is a JSON object keyed by internal character ID. Each value has a `through` integer and a `records` array. Each row is a synthetic drop from [the example](../tests/fixtures/collection.json) plus a positive integer `seq`. Sequences start at 1 per character. The same source ID must always identify the same drop globally. This sequence guarantee belongs to the test feed only. A future adapter must demonstrate how it detects missing history.
+
+- `through` is the highest sequence the source claims exists. The app remembers the highest value seen. Overlapping and out-of-order windows are allowed. An older window cannot erase a gap. Publish a complete replacement file atomically.
+- For a gap test, change `through` from 2 to 3 while leaving the two generated records intact. Sync, then append a third row with `seq` 3 and a fresh source ID. The next sync clears the gap and adds one pack. Never renumber an old row.
+- A check runs every four hours for each configured character. The scheduler checks due times once a minute and retries gaps or errors after five minutes. Manual sync runs immediately. SQLite retains due times and receipts across restarts. Stop the service before changing databases.
+- Conflicts, invalid identities and unknown items need operator review. Correct the fixture or item mapping and retry. A missing count includes unaccepted sequence numbers. Issues can also refer to an already accepted sequence. The status shows up to ten issue messages. Replaying a reversed award never replaces it.
+- Limits are 2 MB per file and 1,000 records per character per snapshot. This is a local simulation. There is no network adapter, player file submission or proof of RuneScape drop coverage.
+
+GET `/api/v1/tracker` reads the last check. POST `/api/v1/tracker/sync` accepts an empty body only. Both resolve the character from the authenticated player. Times in reports are Unix seconds. Earned times remain the original UTC drop times. Only drops inside the configured event window receive its label.

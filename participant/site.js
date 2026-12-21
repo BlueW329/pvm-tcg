@@ -45,10 +45,12 @@ async function api(path,body){
 async function run(action){
   if(busy)return;
   busy=true;
+  const controls=['profile','reviewTeam','exit'].map($).filter(Boolean);
+  for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
     if(modal.open&&$('reviewStatus'))$('reviewStatus').textContent=error.message;
     else status(error.message)
-  }finally{busy=false}
+  }finally{busy=false;for(const control of controls)control.disabled=false}
 }
 function login(register=false){
   $('nav').replaceChildren();$('profile').hidden=true;
@@ -139,8 +141,13 @@ function reviewAwards(){
       list.append(entry);
     }
   }
-  form.onsubmit=e=>{e.preventDefault();run(search)};
-  run(search);
+  async function lookup(){
+    const submit=form.querySelector('button');
+    submit.disabled=true;
+    try{await search()}finally{submit.disabled=false}
+  }
+  form.onsubmit=e=>{e.preventDefault();run(lookup)};
+  run(lookup);
 }
 function trackerPanel(){
   const output=$('syncReport'),button=$('syncDrops');
@@ -157,9 +164,8 @@ function trackerPanel(){
     button.disabled=true;
     try{
       const result=await api(manual?'tracker/sync':'tracker',manual?null:undefined);
-      if(!output.isConnected)return;
-      report(result);
       if(manual)await refresh();
+      if(output.isConnected)report(result);
     }catch(error){output.textContent=error.message}
     finally{button.disabled=false}
   }

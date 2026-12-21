@@ -95,3 +95,27 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(failed["through"], 3)
         self.publish(1, entry(1))
         self.assertEqual(self.tracker.sync("player-a")["through"], 3)
+
+    def test_replay_does_not_restore_reversed_award(self):
+        self.publish(1, entry(1))
+        self.tracker.sync("player-a")
+        pack, = self.store.pending("player-a")
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO team_moderators VALUES('player-b','test-team')")
+        response = self.client.post("moderation/awards/" + pack["id"] + "/reverse",
+                                    headers={"Authorization":"Bearer bbb"}, json={"reason":"Wrong team"})
+        self.assertEqual(response.status_code, 200)
+        report = self.tracker.sync("player-a")
+        self.assertEqual((report["added"], report["missing"]), (0, 0))
+        self.assertFalse(self.store.pending("player-a"))
+
+    def test_event_uses_occurrence_instead_of_check_time(self):
+        start = FIXTURE["drop"]["occurredAt"]
+        end = FIXTURE["drop"]["receivedAt"]
+        tracker = Tracker(self.store, self.feed, dict(name="Test event", start=start, end=end))
+        self.publish(2, entry(1), entry(2, occurredAt=end))
+        tracker.sync("player-a")
+        for pack in self.store.pending("player-a"):
+            self.store.open_pack("player-a", pack["id"])
+        copies = self.store.binder("player-a")["copies"]
+        self.assertEqual([c["event"] for c in copies], ["Test event", None])
