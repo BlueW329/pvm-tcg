@@ -47,7 +47,19 @@ function computeAutoLuminanceMask() {
         maskCtx.fillRect(0, 0, MASK_W, MASK_H);
         maskCtx.scale(sx, sy);
 
-        if (mode === 'pvm-frame') {
+        if(decorated()&&['pvm-frame','art-window','reverse-holo-mask'].includes(mode)){
+          // Use the border's transparency so the sweep follows the gems and runes.
+          maskCtx.fillStyle=mode==='art-window'?'white':mode==='pvm-frame'?'#222':'black';
+          maskCtx.fillRect(40,74,520,484);
+          maskCtx.fillStyle=mode==='art-window'?'black':'white';
+          // Repaint through the actual frame alpha on a separate transparent layer.
+          maskCtx.globalCompositeOperation='source-over';
+          const silhouette=layer(),g=silhouette.getContext('2d');
+          g.drawImage(selectedArt(),0,0,240,320);
+          g.globalCompositeOperation='source-in';g.fillStyle=maskCtx.fillStyle;g.fillRect(0,0,240,320);
+          maskCtx.drawImage(silhouette,0,0,600,800);
+          maskCtx.fillStyle='black';maskCtx.fillRect(63,587,474,163);
+        } else if (mode === 'pvm-frame') {
           maskCtx.fillStyle = '#ffffff';
           maskCtx.fillRect(0, 0, 600, 800);
 
@@ -117,8 +129,48 @@ const colors={'Prismatic Secret':['#ff89ba','#ffeb87','#54ffd6','#6dbaff','#d894
 for(const name of Object.keys(colors))$('preset').add(new Option(name,name))
 let base,back,preview=false,painting=false,erase=false,auto=false,flipped=false,x=0,y=0,z=1,tx=0,ty=0,drag=null,req=0,last=-100,dirty=0;
 const mode=()=>$('mode').value,clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
+
+let lastBorder,imported=null,runed=null,glintStart=null,sweep=0;
+function decorated(){
+ return $('frame').value==='Prismatic'&&$('border').value!=='classic'&&['window','bleed'].includes(layoutName());
+}
+function selectedArt(){
+ return $('border').value==='custom'?imported:(runed??=window.PvMRender.runedFrame());
+}
+function renderFace(fields){
+ return decorated()?window.PvMRender.runedFront(fields,layoutName(),art,crops,selectedArt()):
+  window.PvMRender.front(fields,$('frame').value,layoutName(),art,crops);
+}
+function replay(){
+ if(!decorated()||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!colors[$('preset').value].length)return;
+ glintStart=performance.now();wake();
+}
+function selectBorder(name){
+ if(!['classic','runed','custom'].includes(name)||name==='custom'&&!imported)throw Error('Import a transparent border first');
+ $('border').value=name;
+ if(name!=='classic'){
+  if($('frame').value!=='Prismatic')setFrame('Prismatic');
+  if(!['window','bleed'].includes(layoutName()))layout('window');
+ }
+ flat();redraw();replay();
+}
+function checkBorder(img){
+ if(Math.abs(img.width/img.height-.75)>.02||img.getContext('2d').getImageData(img.width>>1,img.height>>1,1,1).data[3]>32)
+  throw Error('Use a 3:4 frame with a transparent centre.');
+}
+async function setBorderImage(file){
+ if(!file)return;
+ const img=await decode(file,1200);
+ checkBorder(img);imported=img;$('customBorder').disabled=false;
+ selectBorder('custom');
+}
+$('border').onchange=()=>selectBorder($('border').value);
+click('glint',()=>{flat();replay()});
+picker('borderImage',setBorderImage);
 function draw(){
- dirty=0; base=window.PvMRender.front(D,$('frame').value,layoutName(),art,crops);
+ dirty=0; base=renderFace(D);
+ $('glint').disabled=!decorated();
+ if(!decorated()){glintStart=null;sweep=0}
  if(art&&['full','overlay'].includes(layoutName())){
   const face=makeCanvas(600,800),c=face.getContext('2d');c.fillStyle='#111';c.fillRect(0,0,600,800);
   const k=Math.min(600/art.width,800/art.height);c.drawImage(art,(600-art.width*k)/2,(800-art.height*k)/2,art.width*k,art.height*k);
@@ -126,7 +178,10 @@ function draw(){
  }
  $('front').replaceChildren(base,fx);base.setAttribute('aria-label',D.title+' · '+D.collector+' · '+D.number);
  back=reverseArt||window.PvMRender.back(D);$('rear').replaceChildren(back);
- sourceCtx.drawImage(base,0,0,240,320);if(mode()==='auto-luma')mask();else shine()
+ sourceCtx.drawImage(base,0,0,240,320);
+ const current=decorated()?selectedArt():null;
+ if(mode()==='auto-luma'||lastBorder!==current)mask();else shine();
+ lastBorder=current;
 }
 function redraw(){if(!dirty)dirty=requestAnimationFrame(draw)}
 // Work at a fixed resolution, with no masks or image encodings in the tilt loop.
@@ -154,7 +209,7 @@ function shine(){
  ctx.clearRect(0,0,240,320);
  if(preview||painting){ctx.globalAlpha=painting?.67:1;ctx.drawImage(maskCanvas,0,0);ctx.globalAlpha=1;return}
  const palette=colors[$('preset').value];if(!palette.length)return;
- const u=Math.sin(y*Math.PI/180),v=Math.sin(x*Math.PI/180),a=120-u*200,b=160+v*210;
+ const u=Math.sin(y*Math.PI/180),v=Math.sin(x*Math.PI/180),a=120-u*200+sweep*235,b=160+v*210+sweep*190;
  const g=ctx.createLinearGradient(a-98,b-66,a+98,b+66);
  g.addColorStop(0,'transparent');g.addColorStop(1,'transparent');palette.forEach((c,i)=>g.addColorStop((i+1)/(palette.length+1),c));
  ctx.globalAlpha=num('foil')/100*(.23+Math.min(.4,Math.hypot(u,v)));ctx.fillStyle=g;ctx.fillRect(0,0,240,320);ctx.drawImage(texture,0,0);
@@ -170,7 +225,12 @@ function tick(t){
  const dt=Math.min(70,t-last);last=t;
  if(auto){tx=10*Math.sin(t/850);ty=+flipped*180+16*Math.cos(t/1000)}
  let k=1-Math.exp(-dt/65);x+=(tx-x)*k;y+=(ty-y)*k;
- const active=auto||Math.abs(tx-x)+Math.abs(ty-y)>.06;
+ if(glintStart!==null){
+  const progress=clamp((t-glintStart)/2400,0,1);
+  sweep=Math.sin(2*Math.PI*progress);
+  if(progress===1||!decorated()){sweep=0;glintStart=null}
+ }
+ const active=glintStart!==null||auto||Math.abs(tx-x)+Math.abs(ty-y)>.06;
  if(!active){x=tx;y=ty}pose();
  const label=active?'● '+num('fps')+' fps cap':'● Idle';if($('status').textContent!==label)$('status').textContent=label;
  if(active)wake()
@@ -258,7 +318,7 @@ function download(blob,name){const a=document.createElement('a');a.href=URL.crea
 click('png',()=>{if(dirty){cancelAnimationFrame(dirty);draw()}const c=makeCanvas(600,800),t=c.getContext('2d'),rear=Math.cos(y*Math.PI/180)<0;t.drawImage(rear?back:base,0,0);if(!rear&&!preview&&!painting)t.drawImage(fx,0,0,600,800);c.toBlob(blob=>download(blob,rear?'back.png':'front.png'))});
 // Project snapshots are self-contained. No external URLs or executable data are imported.
 const options=['frame','preset','mode','motion','fps','placement',...ranges.filter(id=>!Object.hasOwn(neutral(),id))];
-function snapshot(){return {version:2,crops:structuredClone(crops),reverse:reverseArt?.toDataURL(),fields:get(),options:Object.fromEntries(options.map(id=>[id,$(id).value])),art:art?.toDataURL(),mask:mode()==='brush'?painted.toDataURL():mode()==='custom'?custom.toDataURL():null}}
+function snapshot(){return {version:2,border:$('border').value,borderImage:$('border').value==='custom'?imported.toDataURL():undefined,crops:structuredClone(crops),reverse:reverseArt?.toDataURL(),fields:get(),options:Object.fromEntries(options.map(id=>[id,$(id).value])),art:art?.toDataURL(),mask:mode()==='brush'?painted.toDataURL():mode()==='custom'?custom.toDataURL():null}}
 click('save',()=>{download(new Blob([JSON.stringify(snapshot())],{type:'application/json'}),'project.json')});
 async function readImage(data){if(!data)return null;if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data))throw Error('Invalid project image');return decode(await (await fetch(data)).blob(),1600)}
 picker('load',async file=>{
@@ -271,12 +331,20 @@ picker('load',async file=>{
  for(const id of options)if(!ranges.includes(id)&&![...$(id).options].some(opt=>opt.value===o[id]))throw Error('Unknown option: '+id);
  const img=await readImage(data.art),map=await readImage(data.mask);
  const rev=await readImage(data.reverse);
+ const border=data.border??'classic';
+ if(!['classic','runed','custom'].includes(border))throw Error('Invalid border');
+ if(border==='custom'){
+  const frame=await readImage(data.borderImage);
+  if(!frame)throw Error('Missing border artwork');
+  checkBorder(frame);imported=frame;$('customBorder').disabled=false;
+ }
+ $('border').value=border;
  reverseArt=rev;art=img;crops={window:neutral(),bleed:neutral()};
  for(const [side,v] of Object.entries(crops))for(const id of Object.keys(v)){
  const n=data.crops?.[side]?.[id];if(Number.isFinite(n))v[id]=clamp(n,+$(id).min,+$(id).max)}
  for(const id of options){$(id).value=o[id];if(ranges.includes(id))$(id).previousElementSibling.value=$(id).value}
  for(const layer of [painted,custom]){const c=layer.getContext('2d');c.clearRect(0,0,240,320);if(map)c.drawImage(map,0,0,240,320)}
- edit(false);setPreview(false);set({...sample,...fields});highlight();flat();placement();pattern();mask()
+ edit(false);setPreview(false);set({...sample,...fields});highlight();flat();placement();pattern();mask();replay()
  }else set(data);sync();say('Loaded')
 });
 function layout(key){
@@ -289,12 +357,12 @@ for(const [id,title,start,min,max] of [['panX','Horizontal focus',50,0,100],['pa
 }
 click('resetCrop',()=>{crops[layoutName()]=neutral();placement()});
 const tierButtons=new Map();
-function highlight(){for(const [key,b] of tierButtons)b.setAttribute('aria-pressed',key===$('frame').value)}
+function highlight(){$('prismTools').hidden=$('frame').value!=='Prismatic';for(const [key,b] of tierButtons)b.setAttribute('aria-pressed',key===$('frame').value)}
 function setFrame(key){
  if(!Object.hasOwn(palettes,key))throw Error('Unknown frame');
  const [,,color,rarity,preset,foil]=palettes[key];
  $('frame').value=key;$('preset').value=preset;$('foil').value=foil;$('foil').previousElementSibling.value=foil;
- highlight();set({material:key==='Prismatic'?'Elder God':key,rarity});pattern();redraw()
+ highlight();set({material:key==='Prismatic'?'Elder God':key,rarity});pattern();redraw();replay()
 }
 for(const [key,pal] of Object.entries(palettes)){
  const b=document.createElement('button');b.style.setProperty('--ink',pal[1]);b.textContent=key;b.onclick=()=>setFrame(key);tierButtons.set(key,b);$('tiers').append(b)
@@ -366,7 +434,7 @@ function exportDesign(design){
  if(!['window','bleed'].includes(layoutName()))throw Error('Neutral exports require framed or full art. Scans may contain personal data.');
  const fields=get();
  for(const key of ['collector','event','timestamp','source'])delete fields[key];
- const neutral=window.PvMRender.front(fields,$('frame').value,layoutName(),art,crops);
+ const neutral=renderFace(fields);
  const card=exportWeb();
  if(mode()==='auto-luma'){
   try{
@@ -384,7 +452,7 @@ click('design',safe(async()=>{
 }));
 
 pattern();draw();mask();sync();placement();
-window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,layout,snapshot,exportWeb,lookupDesign,exportDesign});
+window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,selectBorder,setBorderImage,layout,snapshot,exportWeb,lookupDesign,exportDesign});
 window.addEventListener('pvm:set',e=>{try{set(e.detail)}catch(err){say(err.message)}});
 if(window.PVM_CARD)set(window.PVM_CARD);
 window.dispatchEvent(new CustomEvent('pvm:ready',{detail:window.PvMCard}));

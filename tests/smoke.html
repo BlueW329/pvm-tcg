@@ -25,6 +25,15 @@ frame.onload=async()=>{
       if(hits[0].getAttribute('aria-pressed')!=='true')throw Error('Flip');
       view.setLite(true);view.setLite(false);
     }
+    api.selectBorder('runed');
+    const runed=PvMBinder.validate(api.exportWeb());
+    if(runed.front===cards[5].front||runed.finish.mask===cards[5].finish.mask)throw Error('Missing border or foil');
+    const border=frame.contentWindow.PvMRender.runedFrame();
+    await api.setBorderImage(await new Promise(resolve=>border.toBlob(resolve)));
+    if(!api.snapshot().borderImage||api.snapshot().border!=='custom')throw Error('Missing project border');
+    api.layout('bleed');
+    PvMBinder.validate(api.exportWeb());
+    api.layout('window');
     const d=await api.lookupDesign();
     api.set({collector:'Alpha',event:'Event A',timestamp:'Time A',source:'First'});
     const a=api.exportDesign(d);

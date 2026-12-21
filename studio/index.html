@@ -10,7 +10,16 @@
 <div class="row"><button id="windowBtn">Framed</button><button id="bleedBtn">Full art</button></div><div class="row"><button id="upload">Choose image</button><button id="clearArt">Original art</button></div>
 <label>Image placement<select id="placement"><option value="window">Framed · editable</option><option value="bleed">Full art · editable</option><option value="full">Complete scan · image only</option><option value="overlay">Complete scan · replace record panel</option></select></label>
 <p id="info">Drop a PNG, JPEG or WebP onto the preview.</p><details id="cropdetails"><summary>Position &amp; crop</summary><div id="crop"></div><button id="resetCrop">Centre artwork</button></details>
-<h3>Frame template</h3><select id="frame" hidden><option>Bronze</option><option>Steel</option><option>Mithril</option><option>Rune</option><option>Dragon</option><option>Prismatic</option></select><div id="tiers"></div><p>Choose a material to apply its frame, finish and rarity. Rank and set number stay editable.</p>
+<h3>Frame template</h3><select id="frame" hidden><option>Bronze</option><option>Steel</option><option>Mithril</option><option>Rune</option><option>Dragon</option><option>Prismatic</option></select><div id="tiers"></div>
+<div id="prismTools">
+ <label>Prismatic border<select id="border">
+  <option value="classic">Classic</option>
+  <option value="runed">Runed · animated</option>
+  <option value="custom" id="customBorder" disabled>Imported · animated</option>
+ </select></label>
+ <div class="row"><button id="borderImage">Import border</button><button id="glint">Replay shimmer</button></div>
+ <p>Use a transparent 3:4 WebP or PNG. The tier and edition are printed on the border. Shimmer follows the foil settings.</p>
+</div><p>Choose a material to apply its frame, finish and rarity. Rank and set number stay editable.</p>
 <h3>Catalogue</h3><label>Deck slot or set number<input id="lookupNumber" type="number" min="1" max="280" value="278"></label>
 <div class="row"><button id="lookup">Load design</button><button id="loadCatalogue">Load catalogue</button></div>
 <p>Select a frame and number, then load the design before editing. Offline, load data/base-set.json once.</p>
