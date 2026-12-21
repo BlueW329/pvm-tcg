@@ -1,0 +1,23 @@
+# Local secrets and data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.sqlite*
+*.log
+# Dependencies, builds and caches
+node_modules/
+dist/
+.venv/
+__pycache__/
+coverage/
+# Keep working art, user exports and event data private
+assets/originals/
+exports/
+private/
+*.web.json
+PvM-project*.json
+.DS_Store
+Thumbs.db
