@@ -415,5 +415,85 @@ ctx.fillText('CARD '+D.number,560,770,150);
         return c;
       }
       
-window.PvMRender={front,back,makeCanvas,cover};
+
+// The frame is independent of the card's material, catalogue key and owner.
+function runedFrame(){
+ const image=makeCanvas(600,800),g=image.getContext('2d');
+ const foil=g.createLinearGradient(0,0,320,500);
+ for(let i=0;i<=24;i++)foil.addColorStop(i/24,['#fff3c8','#f091c9','#ad93fa','#b1ffff','#82afeb','#fff'][i%6]);
+ const metal=g.createLinearGradient(0,0,600,0);
+ ['#202439','#573766','#191729','#283145','#16182b','#37305c','#151429'].forEach((v,i)=>metal.addColorStop(i/6,v));
+ function plate(path,fill=metal,width=2){
+  const p=new Path2D(path);
+  g.fillStyle=fill;g.fill(p);g.strokeStyle='#09091b';g.lineWidth=width+4;g.stroke(p);
+  g.strokeStyle=foil;g.lineWidth=width;g.stroke(p);
+ }
+ function jewel(x,y,r){
+  g.save();g.translate(x,y);
+  plate('M0 '+(-r)+' L'+r+' 0 0 '+r+' '+(-r)+' 0Z','#292044',3);
+  g.scale(r*.73,r*.73);
+  for(const color of ['#97fbff','#ad7aff','#ffacdf','#ffeab7']){
+   g.fillStyle=color;g.beginPath();g.moveTo(0,0);g.lineTo(1,0);g.lineTo(0,1);g.fill();g.rotate(Math.PI/2);
+  }
+  g.restore();
+ }
+ plate('M20 20H580V780H20Z M46 46V756H554V46Z',metal,5);
+ plate('M46 550H554V772H46Z','#151623');
+ plate('M60 587H540V752H60Z');
+ plate('M67 605L79 591H521L533 605V733L521 746H79L67 733Z','#161927',1);
+ plate('M49 42Q300 17 551 42V112Q300 74 49 112Z');
+ plate('M135 111Q300 73 465 111L449 136Q300 103 151 136Z','#3c3254');
+ plate('M59 46H105V215L82 240L59 215Z');
+ plate('M477 46H540V118L508 139L477 118Z');
+ plate('M19 560L34 545H566L581 560L566 575H34Z');
+ plate('M111 560L129 539H471L489 560L471 581H129Z','#54426b',4);
+ g.textAlign='center';g.font='bold 20px Georgia';g.fillStyle='#ffefd7';
+ g.fillText('PRISMATIC TIER • SECRET RARE',300,567,316);
+ g.font='bold 11px Georgia';g.fillText('PvM TCG • PRISMATIC EDITION',196,770);
+ g.fillStyle=foil;g.fillRect(106,700,160,1);g.fillRect(334,700,160,1);
+ g.font='bold 12px Georgia';g.fillText('PvM TCG',300,704);
+ for(const x of [33,567]){
+  g.font='16px serif';g.fillStyle='#ffd598';g.shadowBlur=6;g.shadowColor='#ff6296';
+  for(let i=0;i<30;i++)if(i!==14&&i!==20)g.fillText('ᚠᛟᚱᚷᛞᛗᛉᚢ'[i%8],x,72+i*23);
+  g.shadowBlur=0;
+  for(const y of [34,400,766])jewel(x,y,21);
+ }
+ for(const y of [28,530,594,759])jewel(300,y,14);
+ jewel(82,64,23);
+ return image;
+}
+function runedFront(D,layout,art,crops,border){
+ const out=makeCanvas(600,800),g=out.getContext('2d');
+ g.fillStyle='#0c0d19';g.fillRect(0,0,600,800);
+ g.save();g.beginPath();g.rect(40,74,520,484);g.clip();
+ if(art){
+  if(layout==='bleed')cropArt(g,art,0,0,600,800,layout,crops);
+  else cropArt(g,art,40,74,520,484,layout,crops);
+ }else g.drawImage(front(D,'Prismatic'),36,124,528,386,40,74,520,484);
+ g.restore();
+ g.drawImage(border,0,0,600,800);
+ function label(value,x,y,width,size,align='center',color='#fff1db',style='bold'){
+  if(value==null)return;
+  g.font=style+' '+size+'px Georgia, serif';g.textAlign=align;
+  g.fillStyle=color;g.shadowColor='#050414';g.shadowBlur=3;g.fillText(value,x,y,width);
+ }
+ label(D.title,300,82,311,31);
+ label(D.subtitle,300,110,220,12);
+ const rank=Array.from(D.rank||D.badge||'').slice(0,8);
+ rank.forEach((v,i)=>label(v.toUpperCase(),82,151+(i-(rank.length-1)/2)*Math.min(24,118/rank.length),28,22));
+ label(D.emblem,508,86,44,31);label(D.type,508,111,46,12);
+ label([D.symbol,D.badge].join(' '),65,565,65,13);
+ label(D.points?D.points+' PTS':D.type,536,565,65,13);
+ g.fillStyle="#161927";g.fillRect(69,588,462,82);
+ // Keep the binder's provenance baselines fixed on neutral exports.
+ [['COLLECTOR',D.collector,'SOURCE',D.source],['EVENT',D.event,'SUIT',D.suit],['TIMESTAMP',D.timestamp,'CARD RANK',D.rank]].forEach(([a,b,c,d],i)=>{
+  const y=602+i*26;
+  label(a,72,y,66,11,'left','#e4c898');label(b==null?null:'• '+b,144,y,166,13,'left');
+  label(c,324,y,82,11,'left','#e4c898');label(d==null?null:'• '+d,416,y,112,13,'left');
+ });
+ label(D.flavour,300,735,434,14,'center','#fff3df','italic');
+ label('CARD '+D.number,471,770,109,12);
+ return out;
+}
+window.PvMRender={runedFrame,runedFront,front,back,makeCanvas,cover};
 })();
