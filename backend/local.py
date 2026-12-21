@@ -1,0 +1,211 @@
+"""Loopback-only development server and synthetic drop adapter."""
+import argparse
+import json
+from getpass import getpass
+import secrets
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import Response, JSONResponse, FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from backend.standings import event_window, standings
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from backend import catalogue as library
+from backend.accounts import approve, install_accounts, verified_character
+from backend.collection import Collection
+from backend.draws import STANDARD_V1
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = json.loads((ROOT / "tests/fixtures/collection.json").read_text(encoding="utf-8"))
+
+
+class SyntheticDrop(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source: Literal["fixture"]
+    sourceId: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+    characterId: str = Field(pattern=r"^(character-[ab]|[a-f0-9]{32})$")
+    itemId: str = Field(pattern=r"^(synthetic-unique|[1-9][0-9]*)$")
+    quantity: int = Field(gt=0)
+    encounter: Literal["TzKal-Zuk"]
+    occurredAt: str
+    receivedAt: str
+
+
+def record_drop(store, data, *, event=None):
+    drop = SyntheticDrop.model_validate(data)
+    for value in (drop.occurredAt, drop.receivedAt):
+        stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        if value != stamp.isoformat() + "Z":
+            raise ValueError("Expected a zero-padded UTC timestamp in seconds")
+    if drop.receivedAt < drop.occurredAt:
+        raise ValueError("Receipt predates drop")
+    if not drop.characterId.startswith("character-"):
+        with store.connect() as db:
+            if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop.characterId,)).fetchone():
+                raise ValueError("Unverified character")
+    rule = STANDARD_V1 if drop.itemId == "synthetic-unique" else "mapped-v1"
+    return store.accept(drop.model_dump(), evidence="synthetic", rule=rule, event=event)
+
+
+def seed(store):
+    team = FIXTURE["team"]
+    with store.connect(write=True) as db:
+        db.execute("INSERT INTO teams VALUES(?) ON CONFLICT DO NOTHING", (team["id"],))
+        for player in team["members"]:
+            db.execute("INSERT INTO players VALUES(?,?) ON CONFLICT DO NOTHING",
+                       (player, team["id"]))
+            db.execute("INSERT INTO characters VALUES(?,?) ON CONFLICT DO NOTHING",
+                       (player.replace("player-", "character-"), player))
+
+
+def make_app(store, tokens, event=None):
+    app = FastAPI(title="PvM TCG local collection", version="1", docs_url=None,
+                  redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_body(request, exc):
+        # FastAPI defaults can echo raw credentials in validation errors.
+        return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
+
+    identify = install_accounts(app, store, tokens)
+
+    @app.get("/api/v1/packs")
+    def packs(player: str = Depends(identify)):
+        return store.pending(player)
+
+    @app.post("/api/v1/packs/{pack_id}/open")
+    async def open_pack(pack_id: str, request: Request, player: str = Depends(identify)):
+        if await request.body():
+            raise HTTPException(422, "Opening a pack takes no request body")
+        try:
+            return await run_in_threadpool(store.open_pack, player, pack_id)
+        except LookupError:
+            raise HTTPException(404, "Pack not found") from None
+
+    @app.get("/api/v1/binder")
+    def personal(player: str = Depends(identify)):
+        return store.binder(player)
+
+    @app.get("/api/v1/team/binder")
+    def team(player: str = Depends(identify)):
+        return store.binder(player, team=True)
+
+    @app.get("/api/v1/hiscores")
+    def hiscores(player: str = Depends(identify)):
+        return standings(store, player, event)
+
+    @app.get("/")
+    def website():
+        html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace('data-mode="demo"', 'data-mode="server"'))
+
+    @app.get("/data/base-set.json")
+    def catalogue():
+        data = json.loads(library.BASE.read_text(encoding="utf-8"))
+        with store.connect() as db:
+            for row in db.execute("""SELECT design_id,flavour FROM card_designs
+                                     WHERE design_id IN (SELECT design_id FROM design_assets)"""):
+                data["designs"][row[0]].update(installed=True, flavour=row[1] or "")
+        return data
+
+    @app.get("/data/designs/{design_id}/{face}")
+    def image(design_id: str, face: Literal["thumb", "front", "back"]):
+        import base64
+        with store.connect() as db:
+            row = db.execute("SELECT json_extract(asset,?) FROM design_assets WHERE design_id=?",
+                             ("$." + face, design_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Missing design")
+        header, encoded = row[0].split(",", 1)
+        return Response(base64.b64decode(encoded), media_type=header[5:].split(";")[0])
+
+    for directory in ("studio", "renderer", "assets/frames", "website"):
+        app.mount("/" + directory, StaticFiles(directory=ROOT / directory, html=True))
+
+    app.mount("/participant", StaticFiles(directory=ROOT / "participant"))
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, default=Path.home() / ".pvm-tcg/local.sqlite")
+    commands = parser.add_subparsers(dest="action", required=True)
+    serve = commands.add_parser("serve")
+    serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
+    serve.add_argument("--event")
+    serve.add_argument("--start")
+    serve.add_argument("--end")
+    serve.add_argument("--port", type=int, default=8001)
+    drop = commands.add_parser("drop")
+    drop.add_argument("source_id")
+    drop.add_argument("--item", default="synthetic-unique")
+    drop.add_argument("--event")
+    mapping = commands.add_parser("map-item")
+    mapping.add_argument("item")
+    mapping.add_argument("number", type=int)
+    mapping.add_argument("material")
+    install = commands.add_parser("install-design")
+    install.add_argument("path", type=Path)
+    target = drop.add_mutually_exclusive_group()
+    target.add_argument("--character", choices=["character-a", "character-b"], default="character-a")
+    target.add_argument("--rsn")
+    create_team = commands.add_parser("create-team")
+    create_team.add_argument("name")
+    verify = commands.add_parser("verify")
+    verify.add_argument("username")
+    verify.add_argument("sender")
+    verify.add_argument("--team", required=True)
+    args = parser.parse_args()
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    store = Collection(args.db)
+    seed(store)
+    if args.action in ("map-item", "install-design"):
+        try:
+            print(library.install(store, args.path) if args.action == "install-design"
+                  else library.map_item(store, args.item, args.number, args.material))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    elif args.action == "create-team":
+        name = args.name.strip()
+        if not 1 <= len(name) <= 48:
+            parser.error("Use a team name of 1–48 characters")
+        with store.connect(write=True) as db:
+            db.execute("INSERT INTO teams VALUES(?) ON CONFLICT DO NOTHING", (name,))
+    elif args.action == "verify":
+        try:
+            approve(store, args.username, args.sender, getpass("In-game code: ").strip(), args.team)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print("Character linked")
+    elif args.action == "drop":
+        try:
+            character = verified_character(store, args.rsn) if args.rsn is not None else args.character
+            pack = record_drop(store, dict(FIXTURE["drop"], sourceId=args.source_id,
+                                           characterId=character, itemId=args.item), event=args.event)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps(pack))
+    else:
+        tokens = {}
+        if args.demo_tokens:
+            tokens = {secrets.token_urlsafe(32): p for p in FIXTURE["team"]["members"]}
+        for token, player in tokens.items():
+            print(f"{player} local token: {token}", flush=True)
+        try:
+            event = event_window(args.event, args.start, args.end)
+        except ValueError as exc:
+            parser.error(str(exc))
+        uvicorn.run(make_app(store, tokens, event), host="127.0.0.1", port=args.port,
+                    proxy_headers=False)
+
+
+if __name__ == "__main__":
+    main()

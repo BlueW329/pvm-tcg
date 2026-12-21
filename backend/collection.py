@@ -1,0 +1,143 @@
+"""Persistent collection operations. Each request owns its SQLite connection."""
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from backend.draws import pack_design
+from backend import catalogue
+
+
+class Collection:
+    def __init__(self, path):
+        self.path = path
+        with self.connect(write=True) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
+                          "004_draw_seeds.sql", "005_catalogue.sql")
+            if not 0 <= version <= len(migrations):
+                raise RuntimeError(f"Unknown database version {version}")
+            for index in range(version, len(migrations)):
+                migration = Path(__file__).parent / "migrations" / migrations[index]
+                # autocommit=True keeps the explicit BEGIN across executescript.
+                db.executescript(migration.read_text(encoding="utf-8"))
+                if migrations[index] == "005_catalogue.sql":
+                    catalogue.migrate(db)
+                db.execute(f"PRAGMA user_version={index + 1}")
+            if version >= 5:
+                catalogue.sync(db)
+
+    @contextmanager
+    def connect(self, *, write=False):
+        db = sqlite3.connect(self.path, autocommit=True, timeout=10)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            # Obtain the writer lock before checking an award or opened state.
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+            db.execute("COMMIT")
+        finally:
+            db.close()  # Rolls back an unfinished transaction on errors.
+
+    def accept(self, drop, *, evidence, rule, encounter_id=None, event=None):
+        """Trusted adapter input only. This rule awards one pack per drop."""
+        with self.connect(write=True) as db:
+            if encounter_id is None and rule != "mapped-v1":
+                encounter_id = "tzkal-zuk"
+            db.execute("""
+                INSERT INTO drops(source,sourceId,characterId,itemId,quantity,encounter,
+                                  occurredAt,receivedAt,evidence,encounter_id)
+                VALUES(:source,:sourceId,:characterId,:itemId,:quantity,:encounter,
+                       :occurredAt,:receivedAt,:evidence,:encounter_id)
+                ON CONFLICT(source,sourceId) DO NOTHING
+            """, {**drop, "evidence": evidence, "encounter_id": encounter_id})
+            row = db.execute("""
+                SELECT d.*, c.playerId FROM drops d JOIN characters c ON c.id=d.characterId
+                WHERE source=:source AND sourceId=:sourceId
+            """, drop).fetchone()
+            if (encounter_id and row["encounter_id"] != encounter_id) or any(
+                    row[k] != v for k, v in drop.items() if k not in ("receivedAt", "encounter")):
+                raise ValueError("Source identity reused for a different drop")
+            key = f"single-drop/{row['id']}"
+            prior = db.execute("SELECT id FROM packs WHERE awardKey=?", (key,)).fetchone()
+            if prior:
+                return self._pack(db, prior["id"])
+            mapped = db.execute("SELECT design_id FROM item_designs WHERE item_id=?", (row["itemId"],)).fetchone()
+            if rule == "mapped-v1" and not mapped:
+                raise ValueError("Unmapped item ID")
+            if rule == "mapped-v1" and not encounter_id:
+                # A shared Joker alone cannot identify which boss dropped the item.
+                links = db.execute("""SELECT encounter_id FROM design_encounters
+                                      WHERE design_id=?""", (mapped[0],)).fetchall()
+                db.execute("""UPDATE drops SET encounter_id=?,encounter=? WHERE id=?""",
+                           (links[0][0] if len(links) == 1 else None,
+                            "Item " + row["itemId"], row["id"]))
+            pack_id = uuid4().hex
+            # A delayed sync must not shift a reward into a different spotlight.
+            db.execute("""
+                INSERT INTO packs(id,playerId,awardKey,rule,earnedAt,event,fixed_design) VALUES(?,?,?,?,?,?,?)
+            """, (pack_id, row["playerId"], key, rule, row["occurredAt"], event,
+                  mapped[0] if rule == "mapped-v1" else None))
+            db.execute("INSERT INTO pack_drops VALUES(?,?)", (pack_id, row["id"]))
+            return self._pack(db, pack_id)
+
+    @staticmethod
+    def _pack(db, pack_id):
+        row = db.execute("SELECT id,playerId,earnedAt,openedAt FROM packs WHERE id=?", (pack_id,)).fetchone()
+        sources = db.execute("""
+            SELECT sourceId FROM drops JOIN pack_drops ON drops.id=dropId
+            WHERE packId=? ORDER BY dropId
+        """, (pack_id,))
+        return {**row, "sourceIds": [s[0] for s in sources],
+                "state": "opened" if row["openedAt"] else "pending"}
+
+    def pending(self, player):
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT id FROM packs WHERE playerId=? AND openedAt IS NULL ORDER BY earnedAt, rowid
+            """, (player,))
+            return [self._pack(db, row[0]) for row in rows]
+
+    def open_pack(self, player, pack_id):
+        with self.connect(write=True) as db:
+            pack = db.execute("SELECT * FROM packs WHERE id=? AND playerId=?",
+                              (pack_id, player)).fetchone()
+            if not pack:
+                raise LookupError("Pack not found")
+            if pack["openedAt"] is None:
+                design_id = pack_design(db, pack)
+                now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
+                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at)
+                              VALUES(?,?,0,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now))
+            return {"pack": self._pack(db, pack_id),
+                    "copies": self._copies(db, "p.id=?", pack_id)}
+
+    @staticmethod
+    def _copies(db, condition, key):
+        # The owner is the recipient of the pack for this non-trading MVP.
+        rows = db.execute(f"""
+            SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.owner_id AS ownerId,
+                   c.obtained_at AS obtainedAt,p.earnedAt,p.openedAt,d.kind,p.event,
+                   COALESCE(v.name,c.owner_id) AS collector,
+                   (SELECT COALESCE(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
+                    LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
+                    WHERE pd.packId=p.id ORDER BY pd.dropId LIMIT 1) AS source
+            FROM card_copies c JOIN packs p ON p.id=c.packId
+            JOIN players m ON m.id=c.owner_id JOIN card_designs d ON d.design_id=c.design_id
+            LEFT JOIN characters ch ON ch.playerId=m.id AND ch.id IN (SELECT characterId FROM verified_names)
+            LEFT JOIN verified_names v ON v.characterId=ch.id
+            WHERE {condition} ORDER BY c.rowid
+        """, (key,))
+        return [dict(row) for row in rows]
+
+    def binder(self, player, *, team=False):
+        with self.connect() as db:
+            condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.owner_id=?"
+            cards = self._copies(db, condition, player)
+            def distinct(kind):
+                return len({c["designId"] for c in cards if c["kind"] == kind})
+            return {"copies": cards, "standardDesigns": distinct("standard"),
+                    "jokerDesigns": distinct("joker")}

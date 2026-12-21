@@ -16,8 +16,8 @@
   "expected": {
     "beforeOpen": { "pendingPacks": 1, "copies": 0 },
     "afterOpen": {
-      "pack": { "id": "pack-01", "playerId": "player-a", "sourceIds": ["drop-01"], "state": "opened" },
-      "copies": [{ "id": "copy-01", "packId": "pack-01", "designId": "base-209", "ownerId": "player-a" }],
+      "pack": { "id": "pack-01", "playerId": "player-a", "sourceIds": ["drop-01"], "earnedAt": "2026-12-21T19:42:00Z", "state": "opened" },
+      "copies": [{ "id": "copy-01", "packId": "pack-01", "designId": "base-209", "ownerId": "player-a", "earnedAt": "2026-12-21T19:42:00Z" }],
       "binderCopyIds": { "player-a": ["copy-01"], "player-b": [], "test-team": ["copy-01"] }
     }
   }

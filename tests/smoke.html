@@ -6,7 +6,7 @@
 <script src="../renderer/pvm-binder.js"></script>
 <script>
 const frame=document.querySelector('#editor'), grid=document.querySelector('#grid');
-frame.onload=()=>{
+frame.onload=async()=>{
   const log=document.querySelector('#result');
   try {
     const api=frame.contentWindow.PvMCard;
@@ -25,7 +25,45 @@ frame.onload=()=>{
       if(hits[0].getAttribute('aria-pressed')!=='true')throw Error('Flip');
       view.setLite(true);view.setLite(false);
     }
-    log.textContent='PASS · fields, six exports, 9 and 18 slots, flip, low power';
+    api.selectBorder('runed');
+    const runed=PvMBinder.validate(api.exportWeb());
+    if(runed.front===cards[5].front||runed.finish.mask===cards[5].finish.mask)throw Error('Missing border or foil');
+    const border=frame.contentWindow.PvMRender.runedFrame();
+    await api.setBorderImage(await new Promise(resolve=>border.toBlob(resolve)));
+    if(!api.snapshot().borderImage||api.snapshot().border!=='custom')throw Error('Missing project border');
+    api.layout('bleed');
+    PvMBinder.validate(api.exportWeb());
+    api.layout('window');
+    const control=id=>frame.contentDocument.getElementById(id);
+    control('depth').value='65';control('depth').oninput();
+    const textures=new Set();
+    for(const style of Object.keys(frame.contentWindow.PvMFinish.colors)){
+      control('preset').value=style;control('preset').onchange();
+      const card=PvMBinder.validate(api.exportWeb());
+      textures.add(card.finish.texture);
+    }
+    if(textures.size!==5)throw Error('Missing foil patterns');
+    control('loop').value='loop';control('loop').onchange();
+    const project=api.snapshot();
+    if(project.options.depth!=='65'||project.options.loop!=='loop')throw Error('Finish settings');
+    const blob=await api.exportGif();
+    const img=new Image();
+    img.src=URL.createObjectURL(blob);
+    try{
+      await img.decode();
+      if(img.naturalWidth!==360||img.naturalHeight!==480)throw Error('GIF dimensions');
+    }finally{URL.revokeObjectURL(img.src)}
+    control('loop').value='once';control('loop').onchange();
+    const d=await api.lookupDesign();
+    api.set({collector:'Alpha',event:'Event A',timestamp:'Time A',source:'First'});
+    const a=api.exportDesign(d);
+    api.set({collector:'Beta',event:'Event B',timestamp:'Time B',source:'Second'});
+    const b=api.exportDesign(d);
+    if(JSON.stringify(a)!==JSON.stringify(b)||'collector' in a.fields)throw Error('Personal data in template');
+    PvMBinder.mount(grid,[a,a],{copies:['Alpha','Beta'].map(collector=>({designId:d.designId,collector}))});
+    const marks=grid.querySelectorAll('.pvm-stamp');
+    if(marks.length!==2||marks[0].toDataURL()===marks[1].toDataURL())throw Error('Copy stamps');
+    log.textContent='PASS · GIF, textures, neutral export and two collectors · fields, six exports, 9 and 18 slots, flip, low power';
   }catch(err){log.textContent='FAIL · '+err;throw err}
 };
 frame.src='../studio/index.html';

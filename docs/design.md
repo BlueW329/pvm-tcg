@@ -4,7 +4,7 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 
 ## Catalogue
 
-[Base set](../data/base-set.json) stores each encounter once per suit and rank. Read rows from Ace down to 2, left to right in Spades (Melee), Diamonds (Ranged), Hearts (Magic), Clubs (Necromancy) order. The first slot is Zuk. The 52 slots repeat in each material. The suit is thematic and never restricts how a player fights.
+[Base set](../data/base-set.json) maps permanent encounter and design IDs to editable labels and metadata. The 280 explicit design keys base-001 through base-280 retain their original identities regardless of JSON order, name or rank. Never renumber or recycle these keys. The five material decks each have 52 slots. Prismatic has 20. Slots and global numbers are lookup fields. A design may link to multiple encounters. For example, base-009 (Araxxi) and base-262 (Araxxor) share the araxxor encounter. Base-275 links both yakamaru and beastmaster-durzag. The suit is thematic.
 
 | Material | Design numbers | Rarity | Conditional chance |
 | --- | --- | --- | --- |
@@ -16,6 +16,10 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 
 The 20 Elder God Jokers, numbered 261/260 through 280/260, have a prismatic finish. A player can reach 260/260 with zero Jokers. Jokers capture familiar PvM disasters, such as the team arguing about who clicked early at Croesus, Torag hammering a player into the ground, or confusion over Het at Amascut. Keep punchlines short enough to read in the inspector.
 
+## Reproducible standard packs
+
+The local prototype draws one of the 260 standard designs per new pack using the material weights above. Each player has a private seed. The source record identifies the pack independently of when it opens or which other packs have opened. The same player, source record, slot and stored rule yield the same design. Duplicate designs remain possible. See [recovery details](../backend/README.md#reproducible-draws).
+
 ## Original single-card acquisition proposal
 
 Keep these values as a baseline for simulation. Event rewards now target packs. Pack size, drop thresholds and per-pack probabilities remain open. The weights in the catalogue apply to a standard card draw.
@@ -26,6 +30,10 @@ Keep these values as a baseline for simulation. Event rewards now target packs. 
 4. Save the outcome and consumed fragments in one transaction. Repeating a request cannot reroll it. A duplicate creates a separate copy and adds no new design credit.
 
 Keep original collector, source, UTC drop and reveal timestamps, event if applicable, set number, flavour text and artwork credit. Store a stable copy ID. Display only verified encounter details. The current editor uses sample text and renders a snapshot. Real ownership, player statistics and event rankings need a separate service.
+
+## Boss spotlights (planned)
+
+Use timed boosts for specific group bosses to help clan members find teammates. The server records when each pack was earned, even while sealed. Future rewards should use the qualifying encounter and the spotlight active at that UTC instant. Players can open packs at their convenience. Spotlight duration, eligible bosses and boosted card weights remain open.
 
 ## Clan events after the MVP
 
