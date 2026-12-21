@@ -202,3 +202,6 @@ td,th{padding:12px 5px}
 .review summary small,.review p{color:#c3cede;font-size:13px}
 .review details button{border:1px solid #c27570;color:#ffc6bd}
 .review label{min-width:0}
+
+.syncBox{padding:16px 0;border-block:1px solid #536072;margin:16px 0}
+#syncReport{white-space:pre-line;font-size:14px;line-height:1.55;color:#c3cede}

@@ -3,7 +3,6 @@ import argparse
 import json
 from getpass import getpass
 import secrets
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +12,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response, JSONResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from backend.standings import event_window, standings
-from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -21,38 +19,20 @@ from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
 from backend.moderation import install_moderation, set_role
-from backend.draws import STANDARD_V1
+from backend.synthetic import award, validate_drop
+from backend.tracker import Tracker, install_tracker
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = json.loads((ROOT / "tests/fixtures/collection.json").read_text(encoding="utf-8"))
 
 
-class SyntheticDrop(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    source: Literal["fixture"]
-    sourceId: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    characterId: str = Field(pattern=r"^(character-[ab]|[a-f0-9]{32})$")
-    itemId: str = Field(pattern=r"^(synthetic-unique|[1-9][0-9]*)$")
-    quantity: int = Field(gt=0)
-    encounter: Literal["TzKal-Zuk"]
-    occurredAt: str
-    receivedAt: str
-
-
 def record_drop(store, data, *, event=None):
-    drop = SyntheticDrop.model_validate(data)
-    for value in (drop.occurredAt, drop.receivedAt):
-        stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
-        if value != stamp.isoformat() + "Z":
-            raise ValueError("Expected a zero-padded UTC timestamp in seconds")
-    if drop.receivedAt < drop.occurredAt:
-        raise ValueError("Receipt predates drop")
-    if not drop.characterId.startswith("character-"):
+    drop = validate_drop(data)
+    if not drop["characterId"].startswith("character-"):
         with store.connect() as db:
-            if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop.characterId,)).fetchone():
+            if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop["characterId"],)).fetchone():
                 raise ValueError("Unverified character")
-    rule = STANDARD_V1 if drop.itemId == "synthetic-unique" else "mapped-v1"
-    return store.accept(drop.model_dump(), evidence="synthetic", rule=rule, event=event)
+    return award(store, drop, event=event)
 
 
 def seed(store):
@@ -66,8 +46,8 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None):
-    app = FastAPI(title="PvM TCG local collection", version="1", docs_url=None,
+def make_app(store, tokens, event=None, *, tracker=None):
+    app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -78,6 +58,8 @@ def make_app(store, tokens, event=None):
 
     identify = install_accounts(app, store, tokens)
     install_moderation(app, store, identify)
+    if tracker:
+        install_tracker(app, tracker, identify)
 
     @app.get("/api/v1/packs")
     def packs(player: str = Depends(identify)):
@@ -107,7 +89,8 @@ def make_app(store, tokens, event=None):
     @app.get("/")
     def website():
         html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html.replace('data-mode="demo"', 'data-mode="server"'))
+        mode = 'data-mode="server"' + (' data-tracker="fixture"' if tracker else '')
+        return HTMLResponse(html.replace('data-mode="demo"', mode))
 
     @app.get("/data/base-set.json")
     def catalogue():
@@ -140,8 +123,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path.home() / ".pvm-tcg/local.sqlite")
     commands = parser.add_subparsers(dest="action", required=True)
+    example = commands.add_parser("fixture-example")
+    example.add_argument("--rsn", required=True)
+    example.add_argument("path", type=Path)
     serve = commands.add_parser("serve")
     serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
+    serve.add_argument("--fixture-feed", type=Path, help="Local synthetic feed JSON for manual and scheduled checks")
     serve.add_argument("--event")
     serve.add_argument("--start")
     serve.add_argument("--end")
@@ -176,6 +163,15 @@ def main():
         try:
             print(library.install(store, args.path) if args.action == "install-design"
                   else library.map_item(store, args.item, args.number, args.material))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    elif args.action == "fixture-example":
+        try:
+            cid = verified_character(store, args.rsn)
+            records = [dict(FIXTURE["drop"], seq=n, characterId=cid, sourceId=f"sample-{cid}-{n}")
+                       for n in (1, 2)]
+            with args.path.open("x", encoding="utf-8") as output:
+                json.dump({cid: dict(through=2, records=records)}, output, indent=2)
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
     elif args.action == "create-team":
@@ -214,7 +210,8 @@ def main():
             event = event_window(args.event, args.start, args.end)
         except ValueError as exc:
             parser.error(str(exc))
-        uvicorn.run(make_app(store, tokens, event), host="127.0.0.1", port=args.port,
+        tracker = Tracker(store, args.fixture_feed, event) if args.fixture_feed else None
+        uvicorn.run(make_app(store, tokens, event, tracker=tracker), host="127.0.0.1", port=args.port,
                     proxy_headers=False)
 
 

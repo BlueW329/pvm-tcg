@@ -1,4 +1,5 @@
 """Run with python -m tests.browser_check from a checkout with Playwright and Chrome."""
+import json
 import secrets
 import socket
 import tempfile
@@ -14,6 +15,7 @@ from backend.accounts import approve, verified_character
 from backend.collection import Collection
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
+from backend.tracker import Tracker
 
 
 def check(page, url, password):
@@ -29,6 +31,13 @@ def check(page, url, password):
     page.fill("[name=password]", password)
     page.click("form button.gold")
     page.click("#profile")
+    page.click("#syncDrops")
+    expect(page.locator("#syncReport")).to_contain_text("First missing record 2")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("1")
+    page.click("#syncDrops")
+    expect(page.locator("#syncReport")).to_contain_text("0 new packs")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("1")
+    print("PASS fixture sync, gap reporting and deduplication")
     page.click("#reviewTeam")
     page.fill("#lookupAward input", FIXTURE["drop"]["sourceId"])
     page.click("#lookupAward button")
@@ -47,7 +56,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         store = Collection(Path(tmp) / "browser.sqlite")
         seed(store)
-        app = make_app(store, {})
+        feed = Path(tmp) / "feed.json"
+        app = make_app(store, {}, tracker=Tracker(store, feed))
         # Expose only the browser test resources in this throwaway app.
         app.mount("/tests", StaticFiles(directory="tests"))
         app.mount("/data", StaticFiles(directory="data"))
@@ -58,6 +68,9 @@ def main():
                 link = client.post("character", json=dict(name=name), headers={"Authorization":"Bearer "+token})
                 approve(store, username, name, link.json()["code"], "test-team")
         set_role(store, "Team Lead", "moderator")
+        cid = verified_character(store, "Team Lead")
+        record = dict(FIXTURE["drop"], characterId=cid, sourceId="browser-sync", seq=1)
+        feed.write_text(json.dumps({cid: dict(through=2, records=[record])}))
         drop = dict(FIXTURE["drop"], characterId=verified_character(store, "Test Hero"))
         pack = record_drop(store, drop)
         store.open_pack(pack["playerId"], pack["id"])

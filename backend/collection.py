@@ -1,6 +1,6 @@
 """Persistent collection operations. Each request owns its SQLite connection."""
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -15,7 +15,8 @@ class Collection:
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
-                          "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql")
+                          "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql",
+                          "007_fixture_sync.sql")
             if not 0 <= version <= len(migrations):
                 raise RuntimeError(f"Unknown database version {version}")
             for index in range(version, len(migrations)):
@@ -41,9 +42,9 @@ class Collection:
         finally:
             db.close()  # Rolls back an unfinished transaction on errors.
 
-    def accept(self, drop, *, evidence, rule, encounter_id=None, event=None):
+    def accept(self, drop, *, evidence, rule, encounter_id=None, event=None, transaction=None):
         """Trusted adapter input only. This rule awards one pack per drop."""
-        with self.connect(write=True) as db:
+        with (self.connect(write=True) if transaction is None else nullcontext(transaction)) as db:
             if encounter_id is None and rule != "mapped-v1":
                 encounter_id = "tzkal-zuk"
             db.execute("""

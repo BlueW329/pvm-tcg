@@ -142,10 +142,37 @@ function reviewAwards(){
   form.onsubmit=e=>{e.preventDefault();run(search)};
   run(search);
 }
+function trackerPanel(){
+  const output=$('syncReport'),button=$('syncDrops');
+  const stamp=seconds=>utc(new Date(seconds*1000).toISOString());
+  function report(r){
+    if(!r){output.textContent='No checks yet.';return}
+    const lines=[r.added+' new packs · '+r.missing+' missing',
+      'Checked '+stamp(r.checkedAt),'Next check '+stamp(r.nextCheck)];
+    if(r.firstMissing)lines.push('First missing record '+r.firstMissing);
+    if(r.issueCount)lines.push(r.issueCount+' to review',...r.issues);
+    output.textContent=lines.join('\\n');
+  }
+  async function check(manual){
+    button.disabled=true;
+    try{
+      const result=await api(manual?'tracker/sync':'tracker',manual?null:undefined);
+      if(!output.isConnected)return;
+      report(result);
+      if(manual)await refresh();
+    }catch(error){output.textContent=error.message}
+    finally{button.disabled=false}
+  }
+  button.onclick=()=>run(()=>check(true));
+  check(false);
+}
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  ${user.character&&document.documentElement.dataset.tracker==='fixture'?
+    '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
     modal.close();page=0;deck='Bronze';section='personal';
