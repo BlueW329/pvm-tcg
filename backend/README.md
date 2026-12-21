@@ -6,7 +6,7 @@ Run from the repository root with Python 3.12. This is a local development servi
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r backend/requirements-test.txt
-python -m unittest -v backend.test_collection backend.test_accounts
+python -m unittest discover -s backend -p 'test_*.py'
 python -m backend.local drop demo-01
 python -m backend.local serve --demo-tokens
 ```
@@ -39,10 +39,23 @@ The local MVP allows one verified name per account. The operator assigns the exi
 
 Passwords use salted [scrypt](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) with N=32768, r=8 and p=3. Sessions and verification codes are stored as digests. Login and registration share a limit of 10 attempts per minute per client IP. Keep the prototype local. Public deployment still needs HTTPS, browser session handling, recovery and proxy-aware rate limits.
 
+## Website and hiscores
+
+Open [the website](http://127.0.0.1:8001/) with the local server running. Sign in again after a reload because browser tokens stay in memory. Use the refresh button to fetch new awards. For additional teams, run `python -m backend.local create-team "Dawn Guard"` before verifying members.
+
+Without an event, hiscores show all-time collection progress. To scope the board to a single UTC window, start the server with the following options.
+
+```sh
+python -m backend.local serve --event "Winter Clan League" --start 2026-12-18T00:00:00Z --end 2026-12-25T00:00:00Z
+```
+
+All verified characters participate. Team membership is assumed fixed. Unique standard designs from opened packs earned in [start, end) determine rank. An opening after the end still updates this provisional board. Shared designs count once per team. Ties share rank and Jokers are informational. This local view does not implement signups, roster snapshots, final settlement or poker scoring.
+
 ## API contract
 
 | Method and route under /api/v1 | Result |
 | --- | --- |
+| GET /hiscores | Event window or null, ranked players and teams |
 | GET /packs | Pending packs for the authenticated player, earliest earned first |
 | POST /packs/{id}/open | Empty request body. Returns `{pack, copies}` on first open and on retries |
 | GET /binder | Personal `{copies, standardDesigns, jokerDesigns}` |

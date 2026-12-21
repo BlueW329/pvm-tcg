@@ -10,7 +10,9 @@ from typing import Literal
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from backend.standings import event_window, standings
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -63,7 +65,7 @@ def seed(store):
                    (design["id"], design["setNumber"]))
 
 
-def make_app(store, tokens):
+def make_app(store, tokens, event=None):
     app = FastAPI(title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -96,6 +98,20 @@ def make_app(store, tokens):
     def team(player: str = Depends(identify)):
         return store.binder(player, team=True)
 
+    @app.get("/api/v1/hiscores")
+    def hiscores(player: str = Depends(identify)):
+        return standings(store, player, event)
+
+    @app.get("/")
+    def website():
+        html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace('data-mode="demo"', 'data-mode="server"'))
+
+    @app.get("/data/base-set.json")
+    def catalogue():
+        return FileResponse(ROOT / "data/base-set.json")
+
+    app.mount("/participant", StaticFiles(directory=ROOT / "participant"))
     return app
 
 
@@ -105,12 +121,17 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     serve = commands.add_parser("serve")
     serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
+    serve.add_argument("--event")
+    serve.add_argument("--start")
+    serve.add_argument("--end")
     serve.add_argument("--port", type=int, default=8001)
     drop = commands.add_parser("drop")
     drop.add_argument("source_id")
     target = drop.add_mutually_exclusive_group()
     target.add_argument("--character", choices=["character-a", "character-b"], default="character-a")
     target.add_argument("--rsn")
+    create_team = commands.add_parser("create-team")
+    create_team.add_argument("name")
     verify = commands.add_parser("verify")
     verify.add_argument("username")
     verify.add_argument("sender")
@@ -119,7 +140,13 @@ def main():
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Collection(args.db)
     seed(store)
-    if args.action == "verify":
+    if args.action == "create-team":
+        name = args.name.strip()
+        if not 1 <= len(name) <= 48:
+            parser.error("Use a team name of 1–48 characters")
+        with store.connect(write=True) as db:
+            db.execute("INSERT INTO teams VALUES(?) ON CONFLICT DO NOTHING", (name,))
+    elif args.action == "verify":
         try:
             approve(store, args.username, args.sender, getpass("In-game code: ").strip(), args.team)
         except ValueError as exc:
@@ -139,7 +166,11 @@ def main():
             tokens = {secrets.token_urlsafe(32): p for p in FIXTURE["team"]["members"]}
         for token, player in tokens.items():
             print(f"{player} local token: {token}", flush=True)
-        uvicorn.run(make_app(store, tokens), host="127.0.0.1", port=args.port,
+        try:
+            event = event_window(args.event, args.start, args.end)
+        except ValueError as exc:
+            parser.error(str(exc))
+        uvicorn.run(make_app(store, tokens, event), host="127.0.0.1", port=args.port,
                     proxy_headers=False)
 
 

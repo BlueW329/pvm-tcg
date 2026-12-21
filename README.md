@@ -6,9 +6,17 @@
 
 Track RuneScape 3 drops, award personal packs and show the same earned cards in individual and team binders. Collection standings show progress. The current alpha supports editing and inspection with demonstration data. The [local server](backend/) persists synthetic drops, packs and card ownership. Live tracking is still planned.
 
-Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fixtures/collection.json). Next, connect the binder demo to the local collection API. Keep [poker, trading and competitive events](docs/team-events.md) for a later release.
+Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fixtures/collection.json). The [participant site](participant/) uses the local collection API. Keep [poker, trading and competitive events](docs/team-events.md) for a later release.
 
-## Try it locally
+## Participant website
+
+Follow the [server setup](backend/README.md) and open [PvM TCG](http://127.0.0.1:8001/) for the account-backed site. Register a local test account and verify a simulated character using the operator command. For a quick tour without accounts, visit [the sample binder](http://127.0.0.1:8001/participant/index.html). Its five practice packs and leaderboard are isolated from the database.
+
+Switch decks, drag horizontally, swipe, use arrow keys or tap the page buttons. Select a card to inspect it and tap again to flip. A narrow viewport shows one nine-pocket sheet. A wide viewport shows two. Low power and reduced motion skip the animated turn. Profile → Reset preview restores the practice packs.
+
+The participant site uses a single generated placeholder illustration sheet for 12 fantasy motifs shared across the catalogue. It does not import editable card files. Replace the art mapping in participant/model.js and art() in participant/site.js when the neutral studio assets are ready. The views registry maps navigation entries to render functions.
+
+## Try the original prototypes locally
 
 Open [studio/index.html](studio/index.html) or [website/index.html](website/index.html) from a local checkout. Both run without a build step or external libraries. Keep the directory structure intact.
 
@@ -30,6 +38,7 @@ Open [Studio](http://127.0.0.1:8000/studio/), [Binder](http://127.0.0.1:8000/web
 | Path | Purpose |
 | --- | --- |
 | [studio](studio/) | Card editor, custom masks, field bindings and export |
+| [participant](participant/) | Participant website, binders, packs and hiscores |
 | [website](website/) | Collection demo and import controls |
 | [renderer](renderer/) | Shared card drawing and lightweight binder |
 | [assets](assets/) | Material palettes and reverse artwork guidance |

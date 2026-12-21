@@ -1,0 +1,261 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const main=$('main'), modal=$('modal'), detail=$('detail');
+const demo=document.documentElement.dataset.mode==='demo';
+const narrow=matchMedia('(max-width: 720px)'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let token='', user, cards, preview, data, page=0, deck='Bronze', section='personal', group='players';
+let lite=false, busy=false, notice, turning=false;
+const icons={
+  personal:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  team:'M16 21v-2a6 6 0 0 0-12 0v2 M10 3a4 4 0 1 0 .01 0 M17 4q6 3 0 7m1 3q4 1 4 7',
+  packs:'M4 3h16v18H4z M4 6h16M4 18h16M12 8l3 4-3 4-3-4z',
+  scores:'M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 1h10',
+  left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', down:'M6 9l6 6 6-6',
+  refresh:'M20 10a8 8 0 1 0 0 5M20 4v6h-6'
+};
+const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
+const esc=v=>String(v).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
+const utc=v=>v.slice(0,16).replace('T',' ')+' UTC';
+const num=n=>String(n).padStart(3,'0');
+const decks=['Bronze','Steel','Mithril','Rune','Dragon','Prismatic'];
+const pages=()=>narrow.matches?9:18;
+const motion=()=>!lite&&!reduced.matches;
+const views={personal:['My binder',binder],team:['Team binder',binder],packs:['Packs',packs],scores:['Hiscores',scores]};
+function status(msg){
+  clearTimeout(notice); $('status').textContent=msg; $('status').hidden=false;
+  notice=setTimeout(()=>$('status').hidden=true,4200);
+}
+function show(html){detail.innerHTML=html;if(!modal.open)modal.showModal()}
+$('close').onclick=()=>modal.close();
+$('lite').onclick=()=>{
+  lite=!lite; document.body.classList.toggle('lite',lite); $('lite').setAttribute('aria-pressed',String(lite));
+};
+async function api(path,body){
+  const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    body:body?JSON.stringify(body):undefined});
+  if(res.status===204)return;
+  const result=await res.json();
+  if(!res.ok){
+    if(res.status===401&&token){token='';data=null;modal.close();login()}
+    throw Error(result.detail||'Request failed');
+  }
+  return result;
+}
+async function run(action){
+  if(busy)return;
+  busy=true;
+  try{await action()}catch(error){status(error.message)}finally{busy=false}
+}
+function login(register=false){
+  $('nav').replaceChildren();$('profile').hidden=true;
+  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>${register?'Create account':'Sign in'}</h1>
+    <label>Username<input name="username" required pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username"></label>
+    <label>PvM TCG password<input name="password" type="password" required minlength="${register?15:1}" maxlength="256" autocomplete="${register?'new':'current'}-password"></label>
+    <p>Use a separate password for PvM TCG. ${register?'Choose at least 15 characters.':''}</p>
+    <button class="gold">${register?'Register':'Sign in'}</button>
+    <button type="button" id="switch">${register?'Already registered? Sign in':'Create account'}</button></form>`;
+  $('switch').onclick=()=>login(!register);
+  main.querySelector('form').onsubmit=e=>{
+    e.preventDefault(); const body=Object.fromEntries(new FormData(e.target));
+    run(async()=>{token=(await api(register?'register':'login',body)).token;await refresh()});
+  };
+}
+function link(){
+  main.innerHTML=`<form><h1>Link character</h1><label>RuneScape name<input name="name" required maxlength="12"></label>
+  <button class="gold">Get verification code</button><p id="code">Send your code and PvM TCG username privately to the clan admin in-game from this character.</p>
+  <button type="button" id="check">Check verification</button></form>`;
+  main.querySelector('form').onsubmit=e=>{
+    e.preventDefault();const name=e.target.elements.name.value;
+    run(async()=>{const r=await api('character',{name});$('code').textContent=
+      'Message the admin in-game as '+r.name+' with '+user.username+' and code '+r.code+'. Expires in 15 minutes.'});
+  };
+  $('check').onclick=()=>run(async()=>{
+    const me=await api('me');if(me.character)await refresh();else status('Waiting for admin verification.');
+  });
+}
+async function refresh(){
+  user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:await api('me');
+  const name=user.character||user.username;
+  $('profile').hidden=false;
+  $('profile').innerHTML=`<b>${esc(name[0])}</b><span>${esc(name)}</span>${icon('down')}`;
+  if(!user.character)return link();
+  if(demo)data=preview.snapshot();
+  else{
+    const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
+    if(!data){
+      const first=cards.find(c=>personal.copies.some(x=>x.designId===c.id));
+      if(first){deck=first.deck;page=Math.floor(((first.number-1)%52)/pages())}
+      else if(packs.length)section='packs';
+    }
+    data={packs,personal:personal.copies,team:team.copies,scores};
+  }
+  draw();
+}
+$('profile').onclick=()=>{
+  show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  $('exit').onclick=()=>run(async()=>{
+    modal.close();page=0;deck='Bronze';section='personal';
+    if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';data=null;login()}
+  });
+};
+function go(key){section=key;draw()}
+function draw(){
+  $('nav').innerHTML=Object.entries(views).map(([k,[title]])=>
+    `<button data-nav="${k}" aria-current="${section===k?'page':'false'}">${icon(k)}${title}${k==='packs'&&data.packs.length?'<b>'+data.packs.length+'</b>':''}</button>`).join('');
+  views[section][1]();
+}
+$('nav').onclick=e=>{const key=e.target.closest('button')?.dataset.nav;if(key)go(key)};
+function heading(right=''){
+  return `<div class="heading"><h1>${views[section][0]}</h1>${right}<button id="refresh" title="Refresh" aria-label="Refresh">${icon('refresh')}</button></div>`;
+}
+function art(c,count=1){
+  const x=(c.art%4)*100/3,y=Math.floor(c.art/4)*50;
+  return `<span class="card ${c.deck}" style="--pos:${x}% ${y}%">
+    <i>${c.rank==='Joker'?'★':c.rank.length>2?c.rank[0]:c.rank}<br>${c.symbol}</i>
+    ${count>1?'<strong>×'+count+'</strong>':''}<span>${esc(c.name)}</span></span>`;
+}
+function binder(){
+  const copies=data[section], owned=new Set(copies.map(c=>c.designId));
+  const list=cards.filter(c=>c.deck===deck);
+  const size=pages(), total=Math.ceil(list.length/size);
+  page=Math.min(page,total-1);
+  const collected=list.filter(c=>owned.has(c.id)).length;
+  const standard=cards.filter(c=>c.number<=260&&owned.has(c.id)).length;
+  main.innerHTML=heading(`<div class="progress"><span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter></div>`)+
+    `<div class="toolbar"><label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${decks.map(d=>`<option ${d===deck?'selected':''}>${d}</option>`).join('')}</select>${icon('down')}</label>
+     <span>${collected} / ${list.length}</span><div class="pages"><button aria-label="Previous page" data-turn="-1" ${page===0?'disabled':''}>${icon('left')}</button>
+     <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div></div>
+     <div id="book" aria-label="${deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
+  $('deck').onchange=e=>{deck=e.target.value;page=0;binder();$('deck').focus()};
+  const book=$('book');
+  function sheet(offset){
+    const leaf=document.createElement('div'); leaf.className='leaf';
+    for(let i=0;i<9;i++){
+      const c=list[offset+i];
+      if(!c){leaf.innerHTML+='<div class="blank">✧</div>';continue}
+      const count=copies.filter(x=>x.designId===c.id).length;
+      leaf.innerHTML+=`<button class="slot" data-card="${c.number}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
+    }
+    return leaf;
+  }
+  book.append(sheet(page*size));if(size===18)book.append(sheet(page*size+9));
+  let drag=null, block=false;
+  function paint(dir,amount){
+    const leaf=dir>0?book.lastElementChild:book.children[1];
+    if(!motion()||!leaf)return;
+    for(const n of book.querySelectorAll('.leaf'))if(n!==leaf)n.removeAttribute('style');
+    leaf.style.transformOrigin=dir>0?'left':'right';
+    leaf.style.transform='rotateY('+(-dir*amount*88)+'deg)';
+    return leaf;
+  }
+  function turn(dir,amount=0,cancel=false){
+    if(turning)return;
+    if(page+dir<0||page+dir>=total)cancel=true;
+    const leaf=paint(dir,amount);
+    const finish=()=>{turning=false;if(!book.isConnected)return;if(cancel){leaf?.removeAttribute('style');return}
+      page+=dir;binder();const next=main.querySelector('[data-turn="'+dir+'"]');
+      if(!next.disabled)next.focus({preventScroll:true});
+    };
+    if(!leaf)return finish();
+    turning=true;
+    const anim=leaf.animate([{transform:leaf.style.transform},{transform:'rotateY('+(cancel?0:-dir*90)+'deg)'}],
+      {duration:cancel?130:210,easing:'ease-in',fill:'forwards'});
+    anim.onfinish=()=>{anim.cancel();if(!book.isConnected){turning=false;return}finish();
+      if(!cancel&&$('book')&&motion()){
+        const next=dir>0?$('book').children[1]:$('book').lastElementChild;
+        next.animate([{transform:'rotateY('+dir*88+'deg)'},{transform:'rotateY(0deg)'}],
+          {duration:210,easing:'ease-out'});
+        next.style.transformOrigin=dir>0?'right':'left';
+      }};
+  }
+  for(const btn of main.querySelectorAll('[data-turn]'))btn.onclick=()=>turn(Number(btn.dataset.turn));
+  book.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||turning)return;
+    block=false;drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+    e.target.setPointerCapture(e.pointerId);
+  };
+  book.onpointermove=e=>{
+    if(drag?.id!==e.pointerId||!e.buttons)return;
+    const dx=drag.x-e.clientX;
+    if(!block&&(Math.abs(dx)<9||Math.abs(dx)<Math.abs(drag.y-e.clientY)))return;
+    block=true;
+    drag.dir=dx>=0?1:-1;drag.amount=Math.min(.95,Math.abs(dx)/(book.clientWidth*.44));
+    paint(drag.dir,drag.amount);
+  };
+  book.onpointerup=book.onpointercancel=book.onlostpointercapture=e=>{
+    if(drag?.id!==e.pointerId)return;
+    const d=drag;drag=null;
+    if(block)turn(d.dir,d.amount,e.type!=='pointerup'||d.amount<.21);
+  };
+  book.onclick=e=>{
+    const slot=e.target.closest('[data-card]');
+    if(slot&&(!block||!e.detail))inspect(cards[slot.dataset.card-1],copies);
+  };
+}
+function inspect(c,copies,reveal=false){
+  const found=copies.filter(x=>x.designId===c.id);
+  show(`<small>${reveal?'PACK OPENED':c.deck.toUpperCase()+' · #'+num(c.number)}</small>
+    <h2>${esc(c.name)}</h2>
+    ${found.length?`<button id="flip" aria-label="Flip card" aria-pressed="false">${art(c)}<span class="reverse">✧<br>PvM TCG</span></button>`:'<div class="empty">♢</div>'}
+    <p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
+    <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
+    <div class="history">${found.map(x=>`<div>${esc(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate')} · ${utc(x.earnedAt)}</div>`).join('')}</div>
+    ${reveal?'<button class="gold" id="find">View in binder</button>':''}`);
+  const flip=$('flip');
+  if(flip){
+    flip.onclick=()=>flip.setAttribute('aria-pressed',String(flip.getAttribute('aria-pressed')!=='true'));
+    flip.onpointermove=e=>{
+      if(!motion()||e.pointerType!=='mouse')return;
+      const rect=flip.getBoundingClientRect();
+      flip.style.setProperty('--shine',((e.clientX-rect.left)/rect.width*160-30)+'%');
+    };
+    flip.onpointerleave=()=>flip.style.removeProperty('--shine');
+  }
+  if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor(((c.number-1)%52)/pages());go('personal')};
+}
+function packs(){
+  main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article><div class="wrapper"><b>✧</b>PvM TCG<small>BASE SET</small></div>
+    <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
+    '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
+    const pack=data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
+    try{
+      const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
+      await refresh();
+      const c=cards.find(c=>c.id===result.copies[0].designId);
+      if(c)inspect(c,data.personal,true);
+    }finally{btn.disabled=false;btn.textContent='Open pack'}
+  }));
+}
+function scores(){
+  const {event}=data.scores;
+  main.innerHTML=heading()+`<section class="panel">
+    <small>${event?utc(event.start)+' – '+utc(event.end):'ALL TIME'}</small>
+    <h2>${event?esc(event.name):'Collection standings'}</h2><p>Unique standard cards determine rank. Jokers are shown separately.</p>
+    <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
+    <table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Cards</th><th>Jokers</th></tr></thead>
+    <tbody>${data.scores[group].map(row=>`<tr class="${row.mine?'mine':''}"><td>${row.position}</td><td>${esc(row.name)}${row.mine?' ✦':''}</td><td>${row.standard}</td><td>${row.joker}</td></tr>`).join('')}</tbody></table></section>`;
+}
+main.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  if(b.id==='refresh')run(refresh);
+  if(b.hasAttribute('data-back'))go('personal');
+  if(b.dataset.group){group=b.dataset.group;scores()}
+});
+document.addEventListener('keydown',e=>{
+  if(modal.open||!$('book')||e.target.matches('input,select')||e.altKey||e.ctrlKey)return;
+  const dir={ArrowLeft:-1,ArrowRight:1}[e.key];
+  if(dir)main.querySelector('[data-turn="'+dir+'"]').click();
+});
+narrow.onchange=()=>{if($('book')){page=narrow.matches?page*2:Math.floor(page/2);binder()}};
+$('mode').textContent=demo?'Preview · Sample data':'PvM TCG · Local server';
+run(async()=>{
+  const r=await fetch('/data/base-set.json');
+  if(!r.ok)throw Error('Catalogue unavailable');
+  cards=catalogue(await r.json());
+  if(demo){preview=sample(cards);await refresh()}else login();
+});
