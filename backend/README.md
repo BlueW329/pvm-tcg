@@ -98,3 +98,19 @@ No server, credentials or network calls are needed to run the prototypes. Keep t
 ## Team event responsibilities after the MVP
 
 See [team events](../docs/team-events.md). Keep the source adapter independent of the reward rules. Persist the lineage from a qualifying personal drop through pack and card copy to team hand and score. Use unique award and round keys to make retries safe. Check roster membership, timing, ownership, trading reservations and played status on the server. Derive the team binder from individual copies. Use the same scoring function for preview and settlement, with rules fixed before signup.
+
+## Catalogue operations
+
+Migration 005 retains the original design, copy and pack identifiers. The catalogue holds 280 permanent design keys and 52 encounter keys. Use [Studio](http://127.0.0.1:8001/studio/) to export a neutral design, then run these examples from the project root using an isolated local database. Item 1234 is a synthetic example.
+
+```sh
+python -m backend.local install-design /path/to/base-209.design.json
+python -m backend.local map-item 1234 1 Dragon
+python -m backend.local drop test-001 --item 1234 --character character-a --event "Winter League"
+python -m backend.local map-item 1234 15 Prismatic
+python -m backend.local drop test-002 --item 1234 --character character-b
+```
+
+The operator chooses the material tier and either the deck slot (1–52, or 1–20 for Prismatic) or global number. Common and Uncommon each cover two tiers, so use the precise material. Changing a mapping affects only future awards. Item-linked test packs retain a fixed design. Ordinary drops without --item use the existing seeded standard rule. Back up mappings and issued awards together for historical recovery.
+
+Shared artwork is stored once per design. Installing an asset replaces that template for all copies and grants no ownership. The participant site requests only thumbnails for visible owned designs, with the full face and back available on inspection. An event supplied on the synthetic drop is recorded on the pack. Missing events render as a dash. The copy timestamp is the opening time, distinct from earnedAt for spotlights. Shared encounter rewards show the item ID when the precise source is unavailable.

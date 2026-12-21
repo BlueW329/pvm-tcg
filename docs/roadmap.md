@@ -33,7 +33,7 @@ Use the fixture as an input and expected result, not a production drop table. Ke
 
 - **Tracker → backend.** Translate source records into a common format. Keep source identity, original UTC time, received time and evidence quality. The tracker cannot choose cards or issue awards.
 - **Backend → binder.** Return design IDs, copy IDs and permitted provenance fields. Derive team inventory from eligible member copies. Use unique standard designs for provisional progress and show Jokers separately. Define roster changes before allowing mid-event transfers.
-- **Studio → asset library.** Current web exports contain rasterised text. Generate a neutral asset and render variable collector, event and timestamp fields at display time before mass authoring. Keep the old scan format viewable. Never treat editable JSON as evidence of ownership.
+- **Studio → asset library.** Export design creates a neutral asset. The binder stamps variable fields from the selected copy. Keep the old scan format viewable. Never treat editable JSON as evidence of ownership.
 - **Admin → backend.** Reuse the same award and reversal logic. Record actor, reason, time and affected records. Start with lookup, sync status, retry and correction. Add a settings dashboard only when a real need appears.
 
 ## How to work each change

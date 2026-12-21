@@ -47,3 +47,13 @@ The studio exposes window.PvMCard. Set window.PVM_CARD before its script to pref
     stop();
 
 setArtwork(file, 'window') and setBack(file) accept image blobs and return promises. Await them before export. get() returns all field names. bind('collector', input) links an input and returns a cleanup function. Field changes also dispatch pvm:change. The binder deliberately displays rendered text, so update fields in the studio before publishing a new web card. Changing fields in web JSON alone cannot rewrite pixels. Do not treat exported collector names or timestamps as proof of ownership.
+
+## Neutral catalogue designs
+
+1. Open the Studio from the local server at /studio/ or from disk. For file-only use, click **Load catalogue** and select data/base-set.json.
+2. Select the frame tier, enter a deck slot or matching set number and choose **Load design**. For example, Dragon 1 and Dragon 209 both load the Ace of Spades. Prismatic 15 selects the shared Mazcab Joker. Loading replaces identity fields, so do this before writing custom flavour text.
+3. Paste approved art, adjust the crops, edit the finish and save an editable project. Use **Export design** for a neutral .design.json file. It omits collector, event, timestamp and source from the fields, thumbnail and front. Use clean source artwork and backs. A complete scan can contain baked-in personal information and is excluded from neutral export.
+4. Open a single design in the standalone viewer at /website/ to preview two collectors. Export web continues to produce a personal pvm-web-1 snapshot.
+5. Install the design through the [local operator command](../backend/README.md#catalogue-operations). Reload the participant site to see the shared image. Choose a copy in its history to update the provenance strip.
+
+The Studio API exposes `await PvMCard.lookupDesign()` and `PvMCard.exportDesign(design)`. For the standalone binder use `PvMBinder.mount(root, [design,design], {copies:[copyA,copyB]})`. Each copy supplies designId, collector, obtainedAt in UTC, event and source. The optional provenance overlay uses a small static canvas. The single active foil layer remains shared.

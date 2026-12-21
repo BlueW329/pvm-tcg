@@ -6,18 +6,18 @@ const vm = require('node:vm');
 const set = require('../data/base-set.json');
 
 test('five full decks and twenty bonus cards', () => {
-  assert.deepEqual(set.slots.map(r=>r.rank), 'Ace King Queen Jack 10 9 8 7 6 5 4 3 2'.split(' '));
-  assert.deepEqual(set.suits, ['Spades','Diamonds','Hearts','Clubs']);
-  const names = set.slots.flatMap(row=>{
-    assert.equal(row.encounters.length,4);
-    return row.encounters;
-  });
-  assert.equal(new Set(names).size,52);
-  assert.equal(names[0],'TzKal-Zuk');
-  assert.deepEqual(Object.keys(set.materials),['Bronze','Steel','Mithril','Rune','Dragon']);
-  assert.deepEqual(Object.keys(set.jokers).map(Number),Array.from({length:20},(_,i)=>261+i));
-  assert.equal(set.jokers[279],'TzKal-Zuk');
-  assert.equal(new Set(Object.values(set.jokers)).size,20);
+  assert.equal(Object.keys(set.encounters).length,52);
+  assert.equal(Object.keys(set.designs).length,280);
+  const all=Object.values(set.designs);
+  assert.equal(new Set(all.map(d=>d.number)).size,280);
+  for(const material of [...Object.keys(set.materials),'Prismatic']){
+    const deck=all.filter(d=>d.material===material);
+    assert.equal(new Set(deck.map(d=>d.slot)).size,material==='Prismatic'?20:52);
+    for(const d of deck)for(const id of d.encounter_ids)assert.ok(set.encounters[id]);
+  }
+  assert.deepEqual(set.designs['base-009'].encounter_ids,set.designs['base-262'].encounter_ids);
+  assert.deepEqual(set.designs['base-275'].encounter_ids,['yakamaru','beastmaster-durzag']);
+  assert.equal(set.designs['base-279'].encounter_ids[0],'tzkal-zuk');
 });
 
 test('standard weights sum to 100 and palettes match', () => {

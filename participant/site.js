@@ -85,7 +85,7 @@ async function refresh(){
     const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
     if(!data){
       const first=cards.find(c=>personal.copies.some(x=>x.designId===c.id));
-      if(first){deck=first.deck;page=Math.floor(((first.number-1)%52)/pages())}
+      if(first){deck=first.deck;page=Math.floor((first.slot-1)/pages())}
       else if(packs.length)section='packs';
     }
     data={packs,personal:personal.copies,team:team.copies,scores};
@@ -110,7 +110,11 @@ $('nav').onclick=e=>{const key=e.target.closest('button')?.dataset.nav;if(key)go
 function heading(right=''){
   return `<div class="heading"><h1>${views[section][0]}</h1>${right}<button id="refresh" title="Refresh" aria-label="Refresh">${icon('refresh')}</button></div>`;
 }
-function art(c,count=1){
+function art(c,count=1,face='thumb'){
+  if(c.installed)return `<span class="card ${c.deck} custom">
+    <img alt="" draggable="false" src="/data/designs/${esc(c.id)}/${face}">
+    ${count>1?'<strong>×'+count+'</strong>':''}</span>`;
+
   const x=(c.art%4)*100/3,y=Math.floor(c.art/4)*50;
   return `<span class="card ${c.deck}" style="--pos:${x}% ${y}%">
     <i>${c.rank==='Joker'?'★':c.rank.length>2?c.rank[0]:c.rank}<br>${c.symbol}</i>
@@ -136,7 +140,11 @@ function binder(){
       const c=list[offset+i];
       if(!c){leaf.innerHTML+='<div class="blank">✧</div>';continue}
       const count=copies.filter(x=>x.designId===c.id).length;
-      leaf.innerHTML+=`<button class="slot" data-card="${c.number}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
+      leaf.innerHTML+=`<button class="slot" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
+    }
+    for(const node of leaf.querySelectorAll('.custom')){
+      const id=node.parentElement.dataset.card;
+      PvMBinder.stamp(node,copies.find(x=>x.designId===id));
     }
     return leaf;
   }
@@ -191,7 +199,7 @@ function binder(){
   };
   book.onclick=e=>{
     const slot=e.target.closest('[data-card]');
-    if(slot&&(!block||!e.detail))inspect(cards[slot.dataset.card-1],copies);
+    if(slot&&(!block||!e.detail))inspect(cards.find(c=>c.id===slot.dataset.card),copies);
   };
 }
 // The server has already committed the reward. All reveal controls are local.
@@ -247,11 +255,11 @@ function inspect(c,copies,reveal=false){
   show(`<div id="reward" class="${c.deck}">
     <small class="result">${reveal?badge+' · '+c.deck.toUpperCase():c.deck.toUpperCase()+' · #'+num(c.number)}</small>
     <h2>${esc(c.name)}</h2>
-    ${found.length?`<button id="flip" aria-label="Flip card" aria-pressed="false">${art(c)}<span class="reverse">✧<br>PvM TCG</span></button>`:'<div class="empty">♢</div>'}
+    ${found.length?`<button id="flip" aria-label="Flip card" aria-pressed="false">${art(c,1,'front')}<span class="reverse${c.installed?' custom':''}">${c.installed?'<img alt="" src="/data/designs/'+esc(c.id)+'/back">':'✧<br>PvM TCG'}</span></button>`:'<div class="empty">♢</div>'}
     ${reveal?'<div id="reveal" hidden><button class="gold">Reveal card</button><button class="skip">Skip animation</button></div>':''}
     <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
     <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
-    <div class="history">${found.map(x=>`<div>${esc(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate')} · ${utc(x.earnedAt)}</div>`).join('')}</div>
+    <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
     ${reveal?'<button class="gold" id="find">View in binder</button>':''}</div></div>`);
   const flip=$('flip');
   if(flip){
@@ -263,8 +271,19 @@ function inspect(c,copies,reveal=false){
     };
     flip.onpointerleave=()=>flip.style.removeProperty('--shine');
   }
+  if(flip){
+    const rows=detail.querySelectorAll('[data-copy]');
+    function select(i){
+      const copy=found[i];
+      if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
+      $('origin').textContent=[copy.event,copy.source].filter(Boolean).join(' · ');
+      rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    }
+    select(reveal?found.length-1:0);
+    rows.forEach((b,i)=>b.onclick=()=>select(i));
+  }
   if(reveal&&flip)stageReveal(flip,c);
-  if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor(((c.number-1)%52)/pages());go('personal')};
+  if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
 }
 function packs(){
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+

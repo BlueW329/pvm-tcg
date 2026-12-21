@@ -1,13 +1,10 @@
 'use strict';
 // Catalogue and isolated preview data. Only the API can issue participant copies.
 function catalogue(set) {
-  const decks = [...Object.keys(set.materials), 'Prismatic'];
-  return Array.from({length:280}, (_,i)=>{
-    const slot=i%52, row=set.slots[Math.floor(slot/4)], joker=i>=260;
-    return {number:i+1, id:'base-'+String(i+1).padStart(3,'0'), deck:decks[Math.floor(i/52)],
-      name:joker?set.jokers[i+1]:row.encounters[i%4], symbol:joker?'✦':'♠♦♥♣'[i%4],
-      rank:joker?'Joker':row.rank, suit:joker?'Wildcard':set.suits[i%4], art:joker?i%12:slot===15?7:slot===17?2:slot%12};
-  });
+  const symbols={Spades:'♠',Diamonds:'♦',Hearts:'♥',Clubs:'♣',Wildcard:'✦'};
+  return Object.entries(set.designs).map(([id,d])=>({
+    ...d,id,deck:d.material,name:d.title||set.encounters[d.encounter_ids[0]],symbol:symbols[d.suit]
+  })).sort((a,b)=>a.number-b.number);
 }
 // Practice only. Real player seeds and draws never leave the server.
 async function practiceDraw(seed,source,id){
@@ -39,7 +36,8 @@ async function sample(cards) {
   const original=[1,2,4,5,6,7,9,10,11,12,16,18,21,28,30,41,53,56,58,66,106,109,158,210,262];
   const extra=[3,8,13,14,19,25,55,61,72,107,114,135,157,164,188,209,211,269];
   const date=n=>new Date(Date.UTC(2026,11,20,8,n*7%720)).toISOString();
-  const copy=(n,owner='Noir')=>({designId:cards[n-1].id,ownerId:owner,earnedAt:date(n),openedAt:date(n)});
+  const byNumber=new Map(cards.map(c=>[c.number,c.id]));
+  const copy=(n,owner='Noir')=>({designId:byNumber.get(n),ownerId:owner,earnedAt:date(n),openedAt:date(n)});
   const reward=id=>({...copy(rewards.get(id)),earnedAt:date(id),openedAt:date(id)});
   function snapshot() {
     const mine=original.concat(opened.map(id=>rewards.get(id))), team=[...mine,...extra];

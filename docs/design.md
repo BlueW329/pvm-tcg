@@ -4,7 +4,7 @@ The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individ
 
 ## Catalogue
 
-[Base set](../data/base-set.json) stores each encounter once per suit and rank. Read rows from Ace down to 2, left to right in Spades (Melee), Diamonds (Ranged), Hearts (Magic), Clubs (Necromancy) order. The first slot is Zuk. The 52 slots repeat in each material. The suit is thematic and never restricts how a player fights.
+[Base set](../data/base-set.json) maps permanent encounter and design IDs to editable labels and metadata. The 280 explicit design keys base-001 through base-280 retain their original identities regardless of JSON order, name or rank. Never renumber or recycle these keys. The five material decks each have 52 slots. Prismatic has 20. Slots and global numbers are lookup fields. A design may link to multiple encounters. For example, base-009 (Araxxi) and base-262 (Araxxor) share the araxxor encounter. Base-275 links both yakamaru and beastmaster-durzag. The suit is thematic.
 
 | Material | Design numbers | Rarity | Conditional chance |
 | --- | --- | --- | --- |

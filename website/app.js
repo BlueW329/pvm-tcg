@@ -26,6 +26,14 @@ let cards=[],view;
 function display(){
  const n=Number($('count').value);$('binder').classList.toggle('nine',n===9);
  const page=cards.length?cards.slice(0,n):Array.from({length:n},(_,i)=>samples[i%samples.length]);
+ if(page.length===1&&page[0].format==='pvm-design-1'){
+   const design=page[0];
+   const copies=['Noir','Ash'].map((collector,i)=>({collector,designId:design.designId,
+     event:i?'Summer League':'Winter League',source:'Preview',timestamp:i?'14 Jun · 08:15 UTC':'21 Dec · 19:42 UTC'}));
+   view=PvMBinder.mount($('binder'),[design,design],{lite:$('lite').checked,copies});
+   $('msg').textContent='One shared design · Two sample collectors · Preview only';
+   return;
+ }
  view=PvMBinder.mount($('binder'),page,{lite:$('lite').checked});
  $('msg').textContent=cards.length?'Showing '+page.length+' of '+cards.length+' selected cards':'Demo · Six sample frames repeated to preview '+n+' slots'
 }
@@ -35,7 +43,7 @@ async function openFiles(files){
  try{
  if(!files.length)return;
  if(files.length>18)throw Error('Choose up to 18 web cards.');
- const next=[];for(const f of files){if(f.size>8000000)throw Error('Use Export web, not the editable project.');next.push(PvMBinder.validate(JSON.parse(await f.text())))}
+ const next=[];for(const f of files){if(f.size>8000000)throw Error('Choose a design or web card under 8 MB.');next.push(PvMBinder.validate(JSON.parse(await f.text())))}
  cards=next;display()
  }catch(e){$('msg').textContent=e.message}
 }
