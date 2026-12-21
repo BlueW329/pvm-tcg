@@ -2,7 +2,11 @@
 
 **0.1.0-alpha · Private prototype**
 
-PvM TCG turns RuneScape 3 boss drops into a collection of five standard playing-card decks and 20 illustrated comedy Jokers. The working prototypes cover card creation and inspection. The binder starts with demonstration records. Player accounts, live drops and trading are still planned.
+## Project goal
+
+Track RuneScape 3 drops as automatically as possible. Players earn personal card packs and build individual and team binders. Each day, teams play a poker hand using event cards and score points towards the final standings.
+
+Read the [event design and proposed scoring rules](docs/team-events.md) and [roadmap](docs/roadmap.md). The base set contains five playing-card decks and 20 illustrated comedy Jokers. The alpha currently supports card creation and inspection with demo data. Live drop tracking, packs, teams and scoring are planned.
 
 ## Try it locally
 

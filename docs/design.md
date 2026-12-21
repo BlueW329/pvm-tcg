@@ -1,6 +1,6 @@
 # Base set and collection rules
 
-The goal is a permanent card binder with optional clan events. Each copy is a souvenir of an encounter. There are no playable battles in this release.
+The goal is an automated drop tracker with permanent personal binders, shared event binders and daily team poker hands. See [the event design](team-events.md) for the intended player experience and open rules. Each copy is a souvenir of an encounter. There are no playable battles in this release.
 
 ## Catalogue
 
@@ -16,7 +16,9 @@ The goal is a permanent card binder with optional clan events. Each copy is a so
 
 The 20 Elder God Jokers, numbered 261/260 through 280/260, have a prismatic finish. A player can reach 260/260 with zero Jokers. Jokers capture familiar PvM disasters, such as the team arguing about who clicked early at Croesus, Torag hammering a player into the ground, or confusion over Het at Amascut. Keep punchlines short enough to read in the inspector.
 
-## Proposed acquisition
+## Original single-card acquisition proposal
+
+Keep these values as a baseline for simulation. Event rewards now target packs. Pack size, drop thresholds and per-pack probabilities remain open. The weights in the catalogue apply to a standard card draw.
 
 1. A distinct eligible personal drop earns one encounter fragment and an independent 10% chance of one extra Prismatic fragment. Seven regular fragments bank two reveals with one left over.
 2. When the player selects Uncover, spend three matching fragments. Eligible pools roll their Joker first at 1 in 10,000. Otherwise use the standard weights above. Resolve a shared dungeon slot using its published pool rules. Final drop mappings and weights need playtesting.

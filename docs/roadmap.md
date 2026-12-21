@@ -6,6 +6,10 @@
 - Binder demo with 9 or 18 slots, inspection, tilt, flip and low-power mode.
 - Draft 280-design catalogue, local checks and a browser smoke test.
 
+## Next milestone · one simulated event
+
+Follow the [team event design](team-events.md) with synthetic drops. Demonstrate two locked rosters, personal pack awards, a shared binder per team, two daily hands and cumulative standings. Replay a duplicate drop and a reset job to verify that neither adds extra credit. Compare pack sizes and measure how often a team lacks five playable cards. Test late drops, unused cards, Jokers and trades involving reserved copies.
+
 ## Next work independent of drop tracking
 
 1. Finalise six frame designs, a shared reverse and a consistent credit line. Collect clan screenshots with permission. Brief illustrators on all 20 comedy scenes.
