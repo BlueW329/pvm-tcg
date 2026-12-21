@@ -140,7 +140,7 @@ class CollectionTests(unittest.TestCase):
     def test_failure_rolls_back(self):
         pack = record_drop(self.store, self.drop)
         with self.store.connect() as db:
-            db.execute("CREATE TRIGGER fail BEFORE INSERT ON copies BEGIN SELECT RAISE(ABORT,'fail'); END")
+            db.execute("CREATE TRIGGER fail BEFORE INSERT ON card_copies BEGIN SELECT RAISE(ABORT,'fail'); END")
         with self.assertRaises(sqlite3.IntegrityError):
             self.store.open_pack("player-a", pack["id"])
         self.assertEqual(self.get("packs"), [pack])

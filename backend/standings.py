@@ -19,13 +19,13 @@ def standings(store, player, event):
     with store.connect() as db:
         team = db.execute("SELECT teamId FROM players WHERE id=?", (player,)).fetchone()[0]
         rows = db.execute("""
-            SELECT m.id, m.teamId, COALESCE(v.name, m.id) AS name, c.designId, d.kind
+            SELECT m.id, m.teamId, COALESCE(v.name, m.id) AS name, c.design_id AS designId, d.kind
             FROM players m
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
             LEFT JOIN packs p ON p.playerId=m.id AND p.earnedAt>=? AND p.earnedAt<?
-            LEFT JOIN copies c ON c.packId=p.id
-            LEFT JOIN designs d ON d.id=c.designId
+            LEFT JOIN card_copies c ON c.packId=p.id
+            LEFT JOIN card_designs d ON d.design_id=c.design_id
             WHERE v.name IS NOT NULL OR m.id=?
         """, (event["start"] if event else "", event["end"] if event else "Z", player)).fetchall()
 

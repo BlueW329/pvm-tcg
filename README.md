@@ -14,7 +14,7 @@ Follow the [server setup](backend/README.md) and open [PvM TCG](http://127.0.0.1
 
 Switch decks, drag horizontally, swipe, use arrow keys or tap the page buttons. Select a card to inspect it and tap again to flip. A narrow viewport shows one nine-pocket sheet. A wide viewport shows two. Low power and reduced motion skip the animated turn. Profile → Reset preview restores the practice packs.
 
-The participant site uses a single generated placeholder illustration sheet for 12 fantasy motifs shared across the catalogue. It does not import editable card files. Replace the art mapping in participant/model.js and art() in participant/site.js when the neutral studio assets are ready. The views registry maps navigation entries to render functions.
+The participant site uses a single generated placeholder illustration sheet for 12 fantasy motifs shared across the catalogue. It does not import editable card files. Install [neutral Studio designs](docs/studio.md#neutral-catalogue-designs) by permanent ID to replace placeholders. The views registry maps navigation entries to render functions.
 
 ## Try the original prototypes locally
 

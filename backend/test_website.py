@@ -24,7 +24,7 @@ class WebsiteTests(TestCase):
         self.assertIn('data-mode="server"', self.client.get("/").text)
         for path in ["site.css", "site.js", "model.js", "ridge.svg", "art.webp"]:
             self.assertEqual(self.client.get("/participant/" + path).status_code, 200)
-        self.assertEqual(len(self.client.get("/data/base-set.json").json()["slots"]), 13)
+        self.assertEqual(len(self.client.get("/data/base-set.json").json()["designs"]), 280)
         self.assertEqual(self.client.get("/backend/local.py").status_code, 404)
         self.assertEqual(self.client.get("/api/v1/hiscores").status_code, 401)
 

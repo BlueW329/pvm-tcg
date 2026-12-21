@@ -187,3 +187,9 @@ td,th{padding:12px 5px}
 #reward.Prismatic .reverse{background:linear-gradient(130deg,#37255d,#144867,#582e62);border-color:#adfff9}
 #reward.Prismatic .sparks i:nth-child(3n){background:#89ffff;box-shadow:0 0 12px #00ffd9}
 #reward.Prismatic .sparks i:nth-child(3n+1){background:#ffc7fe;box-shadow:0 0 12px #ff82f7}
+.card.custom:before,#flip .reverse.custom:before{display:none}
+.custom img{display:block;width:100%;height:100%;pointer-events:none}
+.card.custom,.reverse.custom{border:0}
+.history button{display:block;margin:auto}
+.history button[aria-pressed=true]{color:var(--gold)}
+#origin{font-size:13px;margin:6px auto}

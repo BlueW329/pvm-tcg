@@ -11,6 +11,9 @@
 <label>Image placement<select id="placement"><option value="window">Framed · editable</option><option value="bleed">Full art · editable</option><option value="full">Complete scan · image only</option><option value="overlay">Complete scan · replace record panel</option></select></label>
 <p id="info">Drop a PNG, JPEG or WebP onto the preview.</p><details id="cropdetails"><summary>Position &amp; crop</summary><div id="crop"></div><button id="resetCrop">Centre artwork</button></details>
 <h3>Frame template</h3><select id="frame" hidden><option>Bronze</option><option>Steel</option><option>Mithril</option><option>Rune</option><option>Dragon</option><option>Prismatic</option></select><div id="tiers"></div><p>Choose a material to apply its frame, finish and rarity. Rank and set number stay editable.</p>
+<h3>Catalogue</h3><label>Deck slot or set number<input id="lookupNumber" type="number" min="1" max="280" value="278"></label>
+<div class="row"><button id="lookup">Load design</button><button id="loadCatalogue">Load catalogue</button></div>
+<p>Select a frame and number, then load the design before editing. Offline, load data/base-set.json once.</p>
 <details><summary>Reverse artwork</summary><p>Flip the card to paste onto its back, or choose a file here. Use a 3:4 image for an uncropped back.</p><div class="row"><button id="backImage">Load back</button><button id="defaultBack">Default back</button></div></details><div id="form"></div><button id="defaults">Restore sample fields</button></article>
 <article id="effects" hidden><h3>Motion</h3><div class="row"><label>Handling<select id="motion"><option>Tilt</option><option>Free spin</option></select></label><label>Frame limit<select id="fps"><option>30</option><option>60</option><option>15</option></select></label></div>
 <h3>Foil</h3><select id="preset" aria-label="Foil preset"></select><div id="lighting"></div>
@@ -39,7 +42,7 @@ const webCard = api.exportWeb();
 // off() removes the change listener</pre>
 <p>bind accepts a selector or input element and returns an unbind function. Page events are pvm:change (detail.card, detail.keys) and pvm:ready. Send pvm:set with a partial record in detail. Hooks exchange text fields only. Use setArtwork with a File or Blob for images.</p>
 <p>Save project includes fields, artwork, finish and mask. Open JSON file restores it. Nothing is sent to a server.</p></article>
-<footer><button id="web" class="primary">Export web</button><button id="png">Export PNG</button><button id="save">Save project</button></footer></aside></main><div id="notice" role="status"></div>
+<footer><button id="design" class="primary">Export design</button><button id="web">Export web</button><button id="png">Export PNG</button><button id="save">Save project</button></footer></aside></main><div id="notice" role="status"></div>
 <script src="../assets/frames/palettes.js"></script>
 <script src="../renderer/card.js"></script>
 <script src="app.js"></script>

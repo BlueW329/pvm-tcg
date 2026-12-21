@@ -50,3 +50,13 @@ test('upgrading preserves previously opened practice packs',async()=>{
   demo.reset();
   assert.equal(demo.open(209).copies[0].designId,'base-209');
 });
+test('catalogue order, names and ranks do not define card identity',()=>{
+  const set=structuredClone(require('../data/base-set.json'));
+  set.designs=Object.fromEntries(Object.entries(set.designs).reverse());
+  set.encounters.araxxor='Renamed';
+  set.designs['base-009'].rank='Changed';
+  const byId=new Map(scope.catalogue(set).map(c=>[c.id,c]));
+  assert.equal(byId.get('base-009').name,'Renamed');
+  assert.equal(byId.get('base-262').name,'Araxxor');
+  assert.equal(byId.get('base-275').name,'Liberation of Mazcab');
+});

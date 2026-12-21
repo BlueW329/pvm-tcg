@@ -6,7 +6,7 @@
 <script src="../renderer/pvm-binder.js"></script>
 <script>
 const frame=document.querySelector('#editor'), grid=document.querySelector('#grid');
-frame.onload=()=>{
+frame.onload=async()=>{
   const log=document.querySelector('#result');
   try {
     const api=frame.contentWindow.PvMCard;
@@ -25,7 +25,16 @@ frame.onload=()=>{
       if(hits[0].getAttribute('aria-pressed')!=='true')throw Error('Flip');
       view.setLite(true);view.setLite(false);
     }
-    log.textContent='PASS · fields, six exports, 9 and 18 slots, flip, low power';
+    const d=await api.lookupDesign();
+    api.set({collector:'Alpha',event:'Event A',timestamp:'Time A',source:'First'});
+    const a=api.exportDesign(d);
+    api.set({collector:'Beta',event:'Event B',timestamp:'Time B',source:'Second'});
+    const b=api.exportDesign(d);
+    if(JSON.stringify(a)!==JSON.stringify(b)||'collector' in a.fields)throw Error('Personal data in template');
+    PvMBinder.mount(grid,[a,a],{copies:['Alpha','Beta'].map(collector=>({designId:d.designId,collector}))});
+    const marks=grid.querySelectorAll('.pvm-stamp');
+    if(marks.length!==2||marks[0].toDataURL()===marks[1].toDataURL())throw Error('Copy stamps');
+    log.textContent='PASS · neutral export and two collectors · fields, six exports, 9 and 18 slots, flip, low power';
   }catch(err){log.textContent='FAIL · '+err;throw err}
 };
 frame.src='../studio/index.html';

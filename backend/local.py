@@ -10,13 +10,14 @@ from typing import Literal
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi.responses import Response, JSONResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from backend.standings import event_window, standings
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
 from backend.draws import STANDARD_V1
@@ -30,14 +31,14 @@ class SyntheticDrop(BaseModel):
     source: Literal["fixture"]
     sourceId: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     characterId: str = Field(pattern=r"^(character-[ab]|[a-f0-9]{32})$")
-    itemId: Literal["synthetic-unique"]
+    itemId: str = Field(pattern=r"^(synthetic-unique|[1-9][0-9]*)$")
     quantity: int = Field(gt=0)
     encounter: Literal["TzKal-Zuk"]
     occurredAt: str
     receivedAt: str
 
 
-def record_drop(store, data):
+def record_drop(store, data, *, event=None):
     drop = SyntheticDrop.model_validate(data)
     for value in (drop.occurredAt, drop.receivedAt):
         stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
@@ -49,12 +50,12 @@ def record_drop(store, data):
         with store.connect() as db:
             if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop.characterId,)).fetchone():
                 raise ValueError("Unverified character")
-    return store.accept(drop.model_dump(), evidence="synthetic", rule=STANDARD_V1)
+    rule = STANDARD_V1 if drop.itemId == "synthetic-unique" else "mapped-v1"
+    return store.accept(drop.model_dump(), evidence="synthetic", rule=rule, event=event)
 
 
 def seed(store):
     team = FIXTURE["team"]
-    design = FIXTURE["design"]
     with store.connect(write=True) as db:
         db.execute("INSERT INTO teams VALUES(?) ON CONFLICT DO NOTHING", (team["id"],))
         for player in team["members"]:
@@ -62,8 +63,6 @@ def seed(store):
                        (player, team["id"]))
             db.execute("INSERT INTO characters VALUES(?,?) ON CONFLICT DO NOTHING",
                        (player.replace("player-", "character-"), player))
-        db.execute("INSERT INTO designs VALUES(?,?,'standard') ON CONFLICT DO NOTHING",
-                   (design["id"], design["setNumber"]))
 
 
 def make_app(store, tokens, event=None):
@@ -110,7 +109,26 @@ def make_app(store, tokens, event=None):
 
     @app.get("/data/base-set.json")
     def catalogue():
-        return FileResponse(ROOT / "data/base-set.json")
+        data = json.loads(library.BASE.read_text(encoding="utf-8"))
+        with store.connect() as db:
+            for row in db.execute("""SELECT design_id,flavour FROM card_designs
+                                     WHERE design_id IN (SELECT design_id FROM design_assets)"""):
+                data["designs"][row[0]].update(installed=True, flavour=row[1] or "")
+        return data
+
+    @app.get("/data/designs/{design_id}/{face}")
+    def image(design_id: str, face: Literal["thumb", "front", "back"]):
+        import base64
+        with store.connect() as db:
+            row = db.execute("SELECT json_extract(asset,?) FROM design_assets WHERE design_id=?",
+                             ("$." + face, design_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Missing design")
+        header, encoded = row[0].split(",", 1)
+        return Response(base64.b64decode(encoded), media_type=header[5:].split(";")[0])
+
+    for directory in ("studio", "renderer", "assets/frames", "website"):
+        app.mount("/" + directory, StaticFiles(directory=ROOT / directory, html=True))
 
     app.mount("/participant", StaticFiles(directory=ROOT / "participant"))
     return app
@@ -128,6 +146,14 @@ def main():
     serve.add_argument("--port", type=int, default=8001)
     drop = commands.add_parser("drop")
     drop.add_argument("source_id")
+    drop.add_argument("--item", default="synthetic-unique")
+    drop.add_argument("--event")
+    mapping = commands.add_parser("map-item")
+    mapping.add_argument("item")
+    mapping.add_argument("number", type=int)
+    mapping.add_argument("material")
+    install = commands.add_parser("install-design")
+    install.add_argument("path", type=Path)
     target = drop.add_mutually_exclusive_group()
     target.add_argument("--character", choices=["character-a", "character-b"], default="character-a")
     target.add_argument("--rsn")
@@ -141,7 +167,13 @@ def main():
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Collection(args.db)
     seed(store)
-    if args.action == "create-team":
+    if args.action in ("map-item", "install-design"):
+        try:
+            print(library.install(store, args.path) if args.action == "install-design"
+                  else library.map_item(store, args.item, args.number, args.material))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    elif args.action == "create-team":
         name = args.name.strip()
         if not 1 <= len(name) <= 48:
             parser.error("Use a team name of 1–48 characters")
@@ -157,7 +189,7 @@ def main():
         try:
             character = verified_character(store, args.rsn) if args.rsn is not None else args.character
             pack = record_drop(store, dict(FIXTURE["drop"], sourceId=args.source_id,
-                                           characterId=character))
+                                           characterId=character, itemId=args.item), event=args.event)
         except ValueError as exc:
             parser.error(str(exc))
         print(json.dumps(pack))

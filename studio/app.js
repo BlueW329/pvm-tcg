@@ -250,7 +250,7 @@ async function setArtwork(file,where='window'){
  art=file?await decode(file,1600):null;crops={window:neutral(),bleed:neutral()};$('placement').value=where;placement()
 }
 const safe=fn=>async(...args)=>{try{await fn(...args)}catch(e){say(e.message)}};
-function picker(id,cb){click(id,()=>{const f=document.createElement('input');f.type='file';f.accept=id==='load'?'.json':'image/png,image/webp,image/jpeg';f.onchange=safe(()=>cb(f.files[0]));f.click()})}
+function picker(id,cb){click(id,()=>{const f=document.createElement('input');f.type='file';f.accept=['load','loadCatalogue'].includes(id)?'.json':'image/png,image/webp,image/jpeg';f.onchange=safe(()=>cb(f.files[0]));f.click()})}
 picker('upload',file=>setArtwork(file,$('placement').value));click('clearArt',()=>setArtwork(null));
 picker('uploadMask',async file=>{const img=await decode(file,640),c=custom.getContext('2d');c.fillStyle='black';c.fillRect(0,0,240,320);c.drawImage(img,0,0,240,320);mask()});
 window.ondragover=e=>e.preventDefault();window.ondrop=safe(e=>{e.preventDefault();return receive(e.dataTransfer.files[0])});
@@ -264,7 +264,7 @@ async function readImage(data){if(!data)return null;if(!/^data:image\/png;base64
 picker('load',async file=>{
  if(file.size>24000000)throw Error('Project exceeds 24 MB');
  const data=JSON.parse(await file.text());
- if(data.format==='pvm-web-1')throw Error('Open the editable project JSON here. Use web files in the binder.');
+ if(['pvm-web-1','pvm-design-1'].includes(data.format))throw Error('Open the editable project JSON here. Use web files in the binder.');
  if([1,2].includes(data.version)){
  if(data.version===1)data.options.frame='Prismatic';
  const fields=validate(data.fields),o=data.options;
@@ -330,8 +330,61 @@ function exportWeb(){
 }
 click('web',()=>{const card=exportWeb();download(new Blob([JSON.stringify(card)],{type:'application/json'}),(D.number+'-'+card.frame+'-'+card.layout).replace(/[^a-z0-9-]/gi,'-')+'.web.json');say('Web card exported · Open it in the binder')})
 
+let catalogue;
+async function lookupDesign(){
+ if(!catalogue){
+  if(location.protocol==='file:')throw Error('Choose base-set.json using Load catalogue first.');
+  const response=await fetch('../data/base-set.json');
+  if(!response.ok)throw Error('Catalogue unavailable');
+  catalogue=await response.json();
+ }
+ const number=Number($('lookupNumber').value), material=$('frame').value;
+ const match=Object.entries(catalogue.designs).find(([,d])=>
+   d.material===material&&(d.slot===number||d.number===number));
+ if(!match)throw Error('Choose a matching set number or a slot in this material.');
+ const [designId,d]=match;
+ return {...d,designId,title:d.title||catalogue.encounters[d.encounter_ids[0]]};
+}
+picker('loadCatalogue',async file=>{
+ if(!file)return;
+ const data=JSON.parse(await file.text());
+ if(!data.designs||!data.encounters)throw Error('Choose data/base-set.json');
+ catalogue=data;say('Catalogue loaded');
+});
+click('lookup',safe(async()=>{
+ const d=await lookupDesign();
+ const [symbol,type]=({Spades:['♠','Melee'],Diamonds:['♦','Ranged'],Hearts:['♥','Magic'],
+   Clubs:['♣','Necro'],Wildcard:['✦','Wild']})[d.suit];
+ set({title:d.title,number:d.number+'/260',rank:d.rank,suit:d.suit,symbol,type,
+   badge:d.rank==='Joker'?'JKR':d.rank.length>2?d.rank[0]:d.rank,
+   flavour:d.flavour,subtitle:'',points:'',edition:'Base set'});
+ say('Loaded '+d.designId+' · '+d.title);
+}));
+function exportDesign(design){
+ if(!design||design.material!==$('frame').value||D.rank!==design.rank||D.suit!==design.suit||
+    Number(D.number.split('/')[0])!==design.number)throw Error('Load the matching card number and frame first.');
+ if(!['window','bleed'].includes(layoutName()))throw Error('Neutral exports require framed or full art. Scans may contain personal data.');
+ const fields=get();
+ for(const key of ['collector','event','timestamp','source'])delete fields[key];
+ const neutral=window.PvMRender.front(fields,$('frame').value,layoutName(),art,crops);
+ const card=exportWeb();
+ if(mode()==='auto-luma'){
+  try{
+   sourceCtx.drawImage(neutral,0,0,240,320);mask();
+   card.finish.mask=maskCanvas.toDataURL();
+  }finally{sourceCtx.drawImage(base,0,0,240,320);mask()}
+ }
+ return {...card,format:'pvm-design-1',designId:design.designId,fields,
+  front:compact(neutral,600,.94),thumb:compact(neutral,270)};
+}
+click('design',safe(async()=>{
+ const card=exportDesign(await lookupDesign());
+ download(new Blob([JSON.stringify(card)],{type:'application/json'}),card.designId+'.design.json');
+ say('Neutral design exported');
+}));
+
 pattern();draw();mask();sync();placement();
-window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,layout,snapshot,exportWeb});
+window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,layout,snapshot,exportWeb,lookupDesign,exportDesign});
 window.addEventListener('pvm:set',e=>{try{set(e.detail)}catch(err){say(err.message)}});
 if(window.PVM_CARD)set(window.PVM_CARD);
 window.dispatchEvent(new CustomEvent('pvm:ready',{detail:window.PvMCard}));

@@ -291,11 +291,11 @@ ctx.fillText([D.material,D.rarity,D.rank,D.points && D.points+' PTS'].filter(Boo
           ctx.fillStyle = '#fcd34d';
           ctx.fillText(r[0], 54, y);
           ctx.fillStyle = '#e2e8f0';
-          ctx.fillText('• ' + r[1], 144, y, 166);
+          if(r[1]!=null)ctx.fillText('• ' + r[1], 144, y, 166);
           ctx.fillStyle = '#fcd34d';
           ctx.fillText(r[2], 324, y);
           ctx.fillStyle = '#e2e8f0';
-          ctx.fillText('• ' + r[3], 416, y, 133);
+          if(r[3]!=null)ctx.fillText('• ' + r[3], 416, y, 133);
         });
 
         // Divider + Flavor Quote
