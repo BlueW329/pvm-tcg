@@ -1,5 +1,6 @@
 # PvM TCG contributor notes
 
+- Prioritise the collection MVP in docs/roadmap.md. The poker and trading design is deferred. Build the persistent flow against fixtures before coupling to a live tracker.
 - Check docs/design.md and docs/roadmap.md before changing gameplay. Keep experimental rules labelled. Preserve issued card IDs when editing the catalogue.
 - Use small feature branches from main and review changes before merging. Keep the prototypes usable without a frontend build or online dependencies.
 - Edit renderer/card.js for shared drawing and assets/frames/palettes.js for material styles. Avoid copying code into a second standalone HTML build. Preserve the existing PvMCard API, version 1 and 2 project loading, and pvm-web-1 display format. Version breaking changes explicitly.

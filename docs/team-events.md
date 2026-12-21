@@ -1,6 +1,8 @@
 # Team events and daily hands
 
-## Project goal
+> Future phase. Follow the [MVP delivery plan](roadmap.md) first.
+
+## Long-term goal
 
 Automate the journey from a player's RuneScape 3 drop to a scored team hand. A verified drop earns progress towards a personal pack. Cards from that pack build both the player's collection and their team's event binder. Each team plays one poker hand per day from cards acquired during the event. Daily hand points accumulate on the event leaderboard.
 

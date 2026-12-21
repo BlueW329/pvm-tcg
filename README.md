@@ -2,11 +2,11 @@
 
 **0.1.0-alpha · Private prototype**
 
-## Project goal
+## MVP goal
 
-Track RuneScape 3 drops as automatically as possible. Players earn personal card packs and build individual and team binders. Each day, teams play a poker hand using event cards and score points towards the final standings.
+Track RuneScape 3 drops, award personal packs and show the same earned cards in individual and team binders. Collection standings show progress. The current alpha supports editing and inspection with demonstration data. Live tracking and persistent ownership are still planned.
 
-Read the [event design and proposed scoring rules](docs/team-events.md) and [roadmap](docs/roadmap.md). The base set contains five playing-card decks and 20 illustrated comedy Jokers. The alpha currently supports card creation and inspection with demo data. Live drop tracking, packs, teams and scoring are planned.
+Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fixtures/collection.json). The next implementation task is a persistent drop → pack → copy flow using synthetic input. Keep [poker, trading and competitive events](docs/team-events.md) for a later release.
 
 ## Try it locally
 

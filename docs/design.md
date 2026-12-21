@@ -1,6 +1,6 @@
 # Base set and collection rules
 
-The goal is an automated drop tracker with permanent personal binders, shared event binders and daily team poker hands. See [the event design](team-events.md) for the intended player experience and open rules. Each copy is a souvenir of an encounter. There are no playable battles in this release.
+The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individual and team collections. Each copy is a souvenir of an encounter. Daily poker and competitive play belong to the [later event design](team-events.md).
 
 ## Catalogue
 
@@ -27,7 +27,7 @@ Keep these values as a baseline for simulation. Event rewards now target packs. 
 
 Keep original collector, source, UTC drop and reveal timestamps, event if applicable, set number, flavour text and artwork credit. Store a stable copy ID. Display only verified encounter details. The current editor uses sample text and renders a snapshot. Real ownership, player statistics and event rankings need a separate service.
 
-## Clan events
+## Clan events after the MVP
 
 Close signup before eligible activity begins. Lock the roster, publish UTC boundaries and take a baseline. Only in-window drops count, including every fragment contributing to a reveal. Keep personal inventory separate from competitive progress.
 
