@@ -193,3 +193,12 @@ td,th{padding:12px 5px}
 .history button{display:block;margin:auto}
 .history button[aria-pressed=true]{color:var(--gold)}
 #origin{font-size:13px;margin:6px auto}
+
+#reviewTeam{display:block;margin:14px auto;padding:10px;color:var(--gold)}
+.review{text-align:left;overflow-wrap:anywhere}
+.review form{margin:12px 0;padding:0;border:0;background:none;box-shadow:none;width:100%}
+.review details{border-top:1px solid #536072;padding:12px 0}
+.review summary{cursor:pointer}
+.review summary small,.review p{color:#c3cede;font-size:13px}
+.review details button{border:1px solid #c27570;color:#ffc6bd}
+.review label{min-width:0}

@@ -20,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.moderation import install_moderation, set_role
 from backend.draws import STANDARD_V1
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +77,7 @@ def make_app(store, tokens, event=None):
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
 
     identify = install_accounts(app, store, tokens)
+    install_moderation(app, store, identify)
 
     @app.get("/api/v1/packs")
     def packs(player: str = Depends(identify)):
@@ -159,6 +161,9 @@ def main():
     target.add_argument("--rsn")
     create_team = commands.add_parser("create-team")
     create_team.add_argument("name")
+    role = commands.add_parser("set-role")
+    role.add_argument("name")
+    role.add_argument("role", choices=["member", "moderator"])
     verify = commands.add_parser("verify")
     verify.add_argument("username")
     verify.add_argument("sender")
@@ -179,6 +184,12 @@ def main():
             parser.error("Use a team name of 1–48 characters")
         with store.connect(write=True) as db:
             db.execute("INSERT INTO teams VALUES(?) ON CONFLICT DO NOTHING", (name,))
+    elif args.action == "set-role":
+        try:
+            set_role(store, args.name, args.role)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print("Team role updated")
     elif args.action == "verify":
         try:
             approve(store, args.username, args.sender, getpass("In-game code: ").strip(), args.team)

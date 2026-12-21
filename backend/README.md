@@ -114,3 +114,16 @@ python -m backend.local drop test-002 --item 1234 --character character-b
 The operator chooses the material tier and either the deck slot (1–52, or 1–20 for Prismatic) or global number. Common and Uncommon each cover two tiers, so use the precise material. Changing a mapping affects only future awards. Item-linked test packs retain a fixed design. Ordinary drops without --item use the existing seeded standard rule. Back up mappings and issued awards together for historical recovery.
 
 Shared artwork is stored once per design. Installing an asset replaces that template for all copies and grants no ownership. The participant site requests only thumbnails for visible owned designs, with the full face and back available on inspection. An event supplied on the synthetic drop is recorded on the pack. Missing events render as a dash. The copy timestamp is the opening time, distinct from earnedAt for spotlights. Shared encounter rewards show the item ID when the precise source is unavailable.
+
+## Team award review
+
+Migration 006 gives existing players the member role by default. With a verified synthetic character, the local operator can grant or remove team review access.
+
+```sh
+python -m backend.local set-role "Test Hero" moderator
+python -m backend.local set-role "Test Hero" member
+```
+
+Run only the intended command. Refresh the participant site, open the account menu and choose **Review team awards**. Search by verified character name or exact source, pack or copy ID. An empty query shows the latest 50 awards. Expand a result to inspect the drop, receipt time, rule, event and copies. Enter a reason and confirm to reverse the entire award. This is permanent in the MVP.
+
+The API checks the signed-in moderator's current team on every lookup and reversal. GET `/api/v1/moderation/awards?q=...` returns up to 50 team records. POST `/api/v1/moderation/awards/{pack_id}/reverse` accepts only `{"reason":"Duplicate record"}`. It records the actor, team, timestamp, reason and pack in the same transaction. Repeating the operation returns 409. The original source identity, pack and copies remain available for audit. Replaying a reversed drop returns its original pack with state `reversed`. No new pack is issued. Refresh other open clients to see updated totals.

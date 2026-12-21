@@ -15,7 +15,7 @@ class Collection:
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
-                          "004_draw_seeds.sql", "005_catalogue.sql")
+                          "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql")
             if not 0 <= version <= len(migrations):
                 raise RuntimeError(f"Unknown database version {version}")
             for index in range(version, len(migrations)):
@@ -90,19 +90,20 @@ class Collection:
             SELECT sourceId FROM drops JOIN pack_drops ON drops.id=dropId
             WHERE packId=? ORDER BY dropId
         """, (pack_id,))
+        reversed_award = db.execute("SELECT 1 FROM award_reversals WHERE packId=?", (pack_id,)).fetchone()
         return {**row, "sourceIds": [s[0] for s in sources],
-                "state": "opened" if row["openedAt"] else "pending"}
+                "state": "reversed" if reversed_award else "opened" if row["openedAt"] else "pending"}
 
     def pending(self, player):
         with self.connect() as db:
             rows = db.execute("""
-                SELECT id FROM packs WHERE playerId=? AND openedAt IS NULL ORDER BY earnedAt, rowid
+                SELECT id FROM active_packs WHERE playerId=? AND openedAt IS NULL ORDER BY earnedAt, sequence
             """, (player,))
             return [self._pack(db, row[0]) for row in rows]
 
     def open_pack(self, player, pack_id):
         with self.connect(write=True) as db:
-            pack = db.execute("SELECT * FROM packs WHERE id=? AND playerId=?",
+            pack = db.execute("SELECT * FROM active_packs WHERE id=? AND playerId=?",
                               (pack_id, player)).fetchone()
             if not pack:
                 raise LookupError("Pack not found")
@@ -125,7 +126,7 @@ class Collection:
                    (SELECT COALESCE(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
                     LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
                     WHERE pd.packId=p.id ORDER BY pd.dropId LIMIT 1) AS source
-            FROM card_copies c JOIN packs p ON p.id=c.packId
+            FROM card_copies c JOIN active_packs p ON p.id=c.packId
             JOIN players m ON m.id=c.owner_id JOIN card_designs d ON d.design_id=c.design_id
             LEFT JOIN characters ch ON ch.playerId=m.id AND ch.id IN (SELECT characterId FROM verified_names)
             LEFT JOIN verified_names v ON v.characterId=ch.id

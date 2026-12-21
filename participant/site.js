@@ -45,7 +45,10 @@ async function api(path,body){
 async function run(action){
   if(busy)return;
   busy=true;
-  try{await action()}catch(error){status(error.message)}finally{busy=false}
+  try{await action()}catch(error){
+    if(modal.open&&$('reviewStatus'))$('reviewStatus').textContent=error.message;
+    else status(error.message)
+  }finally{busy=false}
 }
 function login(register=false){
   $('nav').replaceChildren();$('profile').hidden=true;
@@ -92,9 +95,58 @@ async function refresh(){
   }
   draw();
 }
+function reviewAwards(){
+  show(`<section class="review"><h2>Team awards</h2>
+    <form id="lookupAward"><label>Character, drop, pack or copy ID
+      <input name="query" maxlength="100" placeholder="Leave blank for recent awards">
+    </label><button class="gold">Search</button></form>
+    <p id="reviewStatus" role="status"></p><div id="awards"></div></section>`);
+  const form=$('lookupAward'),list=$('awards'),message=$('reviewStatus');
+  async function search(){
+    const query=form.elements.query.value.trim();
+    message.textContent='Checking team awards…';
+    list.replaceChildren();
+    const rows=await api('moderation/awards?q='+encodeURIComponent(query));
+    message.textContent=rows.length?'Showing '+rows.length+' of up to 50 recent matches.':'No matching awards in this team.';
+    for(const row of rows){
+      const entry=document.createElement('details');
+      const state=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
+      entry.innerHTML=`<summary><b>${esc(row.collector)}</b> · ${state}<br>
+        <small>${esc(utc(row.earnedAt))} · ${esc(row.drops[0]?.encounter||'Unknown')}</small></summary>
+        <p>Pack <code>${esc(row.id)}</code><br>${esc(row.event||'No event')} · ${esc(row.rule)}</p>
+        ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.sourceId)}<br>
+          ${esc(d.quantity)} × ${esc(d.itemId)} · ${esc(d.evidence)}<br>
+          Earned ${esc(d.occurredAt)}<br>Received ${esc(d.receivedAt)}</p>`).join('')}
+        ${row.openedAt?'<p>Opened '+esc(row.openedAt)+'</p>':''}
+        ${row.copies.map(c=>`<p>${esc(c.designId)} · Copy <code>${esc(c.copyId)}</code></p>`).join('')}
+        ${row.reversedAt?`<p>Reversed by ${esc(row.actor)} at ${esc(row.reversedAt)}</p><p>${esc(row.reason)}</p>`:
+          `<form><label>Reason for reversal<input name="reason" required maxlength="500"></label>
+          <p>Removes the pack and its cards from both binders and standings. This action is permanent.</p>
+          <button>Reverse award</button></form>`}`;
+      const correction=entry.querySelector('form');
+      if(correction)correction.onsubmit=e=>{
+        e.preventDefault();
+        const reason=correction.elements.reason.value.trim();
+        if(!reason){message.textContent='Enter a reason.';correction.elements.reason.focus();return}
+        if(!confirm('Reverse the award for '+row.collector+' earned '+utc(row.earnedAt)+'?'))return;
+        run(async()=>{
+          await api('moderation/awards/'+encodeURIComponent(row.id)+'/reverse',{reason});
+          correction.remove();
+          await refresh();
+          if(list.isConnected)await search();
+        });
+      };
+      list.append(entry);
+    }
+  }
+  form.onsubmit=e=>{e.preventDefault();run(search)};
+  run(search);
+}
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
     modal.close();page=0;deck='Bronze';section='personal';
     if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';data=null;login()}
