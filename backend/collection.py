@@ -11,13 +11,14 @@ class Collection:
         self.path = path
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                migration = Path(__file__).parent / "migrations/001_collection.sql"
+            migrations = ("001_collection.sql", "002_pack_earned_at.sql")
+            if not 0 <= version <= len(migrations):
+                raise RuntimeError(f"Unknown database version {version}")
+            for index in range(version, len(migrations)):
+                migration = Path(__file__).parent / "migrations" / migrations[index]
                 # autocommit=True keeps the explicit BEGIN across executescript.
                 db.executescript(migration.read_text(encoding="utf-8"))
-                db.execute("PRAGMA user_version=1")
-            elif version != 1:
-                raise RuntimeError(f"Unknown database version {version}")
+                db.execute(f"PRAGMA user_version={index + 1}")
 
     @contextmanager
     def connect(self, *, write=False):
@@ -53,14 +54,16 @@ class Collection:
             if prior:
                 return self._pack(db, prior["id"])
             pack_id = uuid4().hex
-            db.execute("INSERT INTO packs(id,playerId,awardKey,rule) VALUES(?,?,?,?)",
-                       (pack_id, row["playerId"], key, rule))
+            # A delayed sync must not shift a reward into a different spotlight.
+            db.execute("""
+                INSERT INTO packs(id,playerId,awardKey,rule,earnedAt) VALUES(?,?,?,?,?)
+            """, (pack_id, row["playerId"], key, rule, row["occurredAt"]))
             db.execute("INSERT INTO pack_drops VALUES(?,?)", (pack_id, row["id"]))
             return self._pack(db, pack_id)
 
     @staticmethod
     def _pack(db, pack_id):
-        row = db.execute("SELECT id,playerId,openedAt FROM packs WHERE id=?", (pack_id,)).fetchone()
+        row = db.execute("SELECT id,playerId,earnedAt,openedAt FROM packs WHERE id=?", (pack_id,)).fetchone()
         sources = db.execute("""
             SELECT sourceId FROM drops JOIN pack_drops ON drops.id=dropId
             WHERE packId=? ORDER BY dropId
@@ -71,7 +74,7 @@ class Collection:
     def pending(self, player):
         with self.connect() as db:
             rows = db.execute("""
-                SELECT id FROM packs WHERE playerId=? AND openedAt IS NULL ORDER BY rowid
+                SELECT id FROM packs WHERE playerId=? AND openedAt IS NULL ORDER BY earnedAt, rowid
             """, (player,))
             return [self._pack(db, row[0]) for row in rows]
 
@@ -95,7 +98,7 @@ class Collection:
     def _copies(db, condition, key):
         # The owner is the recipient of the pack for this non-trading MVP.
         rows = db.execute(f"""
-            SELECT c.id,c.packId,c.designId,p.playerId AS ownerId,p.openedAt,d.kind
+            SELECT c.id,c.packId,c.designId,p.playerId AS ownerId,p.earnedAt,p.openedAt,d.kind
             FROM copies c JOIN packs p ON p.id=c.packId
             JOIN players m ON m.id=p.playerId JOIN designs d ON d.id=c.designId
             WHERE {condition} ORDER BY c.rowid

@@ -30,16 +30,24 @@ Repeat the open request to retrieve the same result. Try player-b's token to see
 
 | Method and route under /api/v1 | Result |
 | --- | --- |
-| GET /packs | Pending packs for the authenticated player, oldest first |
+| GET /packs | Pending packs for the authenticated player, earliest earned first |
 | POST /packs/{id}/open | Empty request body. Returns `{pack, copies}` on first open and on retries |
 | GET /binder | Personal `{copies, standardDesigns, jokerDesigns}` |
 | GET /team/binder | Same shape for current team members combined |
 
-A pack has id, playerId, sourceIds, state and openedAt (UTC or null). A copy has id, packId, designId, ownerId, kind and openedAt. Count inventory with copies.length. Progress counts distinct design IDs by kind. The server derives ownership from the pack recipient and stores no artwork. Missing credentials return 401, missing or unowned packs return 404, and a nonempty open body returns 422.
+A pack has id, playerId, sourceIds, state, earnedAt and openedAt (UTC or null). A copy has id, packId, designId, ownerId, kind, earnedAt and openedAt. Count inventory with copies.length. Progress counts distinct design IDs by kind. The server derives ownership from the pack recipient and stores no artwork. Missing credentials return 401, missing or unowned packs return 404, and a nonempty open body returns 422.
+
+## Pack timing and future boss spotlights
+
+The backend sets `earnedAt` once from the qualifying drop's `occurredAt` in UTC. The tracker receipt time (`receivedAt`) measures sync delay. Opening sets only `openedAt`. Both binder views read the original earn time from the pack. Clients cannot supply it when opening.
+
+For a future boss spotlight, check the linked encounter and use `start <= earnedAt < end`. A 19:59 drop during a 19:00–20:00 UTC window qualifies even if received at 23:00 and opened tomorrow. A pack earned at 18:59 stays ordinary when opened at 19:30. A drop exactly at 20:00 falls outside the window.
+
+When implementing weighted draws, retain historical schedules and versioned reward rules so later edits cannot change unopened packs. The fixture still always awards Dragon Zuk.
 
 ## Persistence and limits
 
-SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. The first run applies migration 001 and seeds the team. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
+SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. Startup applies pending migrations and seeds the team. Migration 002 backfills pending and opened packs from their linked drops. A pack without source evidence aborts the upgrade and leaves the original database intact. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
 
 Only the local command supplies drops. The experimental fixture rule always grants one pack with one Dragon Zuk (base-209). Real eligibility, pack composition, login, character verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
 

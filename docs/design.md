@@ -27,6 +27,10 @@ Keep these values as a baseline for simulation. Event rewards now target packs. 
 
 Keep original collector, source, UTC drop and reveal timestamps, event if applicable, set number, flavour text and artwork credit. Store a stable copy ID. Display only verified encounter details. The current editor uses sample text and renders a snapshot. Real ownership, player statistics and event rankings need a separate service.
 
+## Boss spotlights (planned)
+
+Use timed boosts for specific group bosses to help clan members find teammates. The server records when each pack was earned, even while sealed. Future rewards should use the qualifying encounter and the spotlight active at that UTC instant. Players can open packs at their convenience. Spotlight duration, eligible bosses and boosted card weights remain open.
+
 ## Clan events after the MVP
 
 Close signup before eligible activity begins. Lock the roster, publish UTC boundaries and take a baseline. Only in-window drops count, including every fragment contributing to a reveal. Keep personal inventory separate from competitive progress.

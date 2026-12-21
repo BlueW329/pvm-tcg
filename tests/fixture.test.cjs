@@ -21,7 +21,9 @@ test('sample personal and team views reference the same owned copy', () => {
   assert.equal(linkedPlayer.characterId, drop.characterId);
   assert.equal(pack.playerId, linkedPlayer.playerId);
   assert.deepEqual(pack.sourceIds, [drop.sourceId]);
+  assert.equal(pack.earnedAt, drop.occurredAt);
   assert.equal(copies.length, 1);
+  assert.equal(copies[0].earnedAt, pack.earnedAt);
   assert.equal(copies[0].packId, pack.id);
   assert.equal(copies[0].designId, design.id);
   assert.equal(copies[0].ownerId, pack.playerId);

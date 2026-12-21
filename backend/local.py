@@ -34,7 +34,9 @@ class SyntheticDrop(BaseModel):
 def record_drop(store, data):
     drop = SyntheticDrop.model_validate(data)
     for value in (drop.occurredAt, drop.receivedAt):
-        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        if value != stamp.isoformat() + "Z":
+            raise ValueError("Expected a zero-padded UTC timestamp in seconds")
     if drop.receivedAt < drop.occurredAt:
         raise ValueError("Receipt predates drop")
     return store.accept(drop.model_dump(), evidence="synthetic", rule="fixture-zuk-v1")
