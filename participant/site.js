@@ -194,15 +194,65 @@ function binder(){
     if(slot&&(!block||!e.detail))inspect(cards[slot.dataset.card-1],copies);
   };
 }
+// The server has already committed the reward. All reveal controls are local.
+function packFoil(){
+  return `<span class="foil" aria-hidden="true">
+    <span class="pouch"><span class="crest">✦</span>PvM TCG<small>BASE SET</small></span>
+    <span class="seal"></span><span class="seam"></span></span>`;
+}
+
+function stageReveal(flip, c){
+  if(!motion())return;
+  const scene=$('reward');
+  scene.classList.add('sealed');
+  const normalFlip=flip.onclick;
+  const back=flip.querySelector('.reverse');
+  back.style.transition='none';
+  flip.setAttribute('aria-label','Reveal card');
+  flip.insertAdjacentHTML('beforeend',packFoil());
+  const prompt=$('reveal');
+  prompt.hidden=false;
+  const particles=document.createElement('span');
+  particles.className='sparks';
+  particles.setAttribute('aria-hidden','true');
+  for(let i=0;i<20;i++){
+    const spark=document.createElement('i');
+    spark.style.setProperty('--angle',i*18+'deg');
+    spark.style.setProperty('--radius',(52+(i*17)%32)+'cqw');
+    particles.append(spark);
+  }
+  flip.append(particles);
+  function reveal(skip){
+    if(!scene.classList.contains('sealed'))return;
+    scene.classList.remove('sealed');
+    prompt.remove();
+    flip.querySelector('.foil').remove();
+    flip.setAttribute('aria-label','Flip '+c.name);
+    if(!skip&&motion())scene.classList.add('unveiling');
+    flip.onclick=()=>{
+      scene.classList.remove('unveiling');
+      back.style.removeProperty('transition');
+      normalFlip();
+    };
+    flip.focus({preventScroll:true});
+  }
+  flip.onclick=prompt.querySelector('.gold').onclick=()=>reveal(false);
+  prompt.querySelector('.skip').onclick=()=>reveal(true);
+  flip.focus({preventScroll:true});
+}
+
 function inspect(c,copies,reveal=false){
   const found=copies.filter(x=>x.designId===c.id);
-  show(`<small>${reveal?'PACK OPENED':c.deck.toUpperCase()+' · #'+num(c.number)}</small>
+  const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
+  show(`<div id="reward" class="${c.deck}">
+    <small class="result">${reveal?badge+' · '+c.deck.toUpperCase():c.deck.toUpperCase()+' · #'+num(c.number)}</small>
     <h2>${esc(c.name)}</h2>
     ${found.length?`<button id="flip" aria-label="Flip card" aria-pressed="false">${art(c)}<span class="reverse">✧<br>PvM TCG</span></button>`:'<div class="empty">♢</div>'}
-    <p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
+    ${reveal?'<div id="reveal" hidden><button class="gold">Reveal card</button><button class="skip">Skip animation</button></div>':''}
+    <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
     <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
     <div class="history">${found.map(x=>`<div>${esc(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate')} · ${utc(x.earnedAt)}</div>`).join('')}</div>
-    ${reveal?'<button class="gold" id="find">View in binder</button>':''}`);
+    ${reveal?'<button class="gold" id="find">View in binder</button>':''}</div></div>`);
   const flip=$('flip');
   if(flip){
     flip.onclick=()=>flip.setAttribute('aria-pressed',String(flip.getAttribute('aria-pressed')!=='true'));
@@ -213,11 +263,12 @@ function inspect(c,copies,reveal=false){
     };
     flip.onpointerleave=()=>flip.style.removeProperty('--shine');
   }
+  if(reveal&&flip)stageReveal(flip,c);
   if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor(((c.number-1)%52)/pages());go('personal')};
 }
 function packs(){
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
-    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article><div class="wrapper"><b>✧</b>PvM TCG<small>BASE SET</small></div>
+    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil()}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
   main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
@@ -226,7 +277,7 @@ function packs(){
       const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
       await refresh();
       const c=cards.find(c=>c.id===result.copies[0].designId);
-      if(c)inspect(c,data.personal,true);
+      if(c){inspect(c,data.personal,true);modal.scrollTop=0}
     }finally{btn.disabled=false;btn.textContent='Open pack'}
   }));
 }
