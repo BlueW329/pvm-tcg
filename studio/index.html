@@ -25,7 +25,12 @@
 <p>Select a frame and number, then load the design before editing. Offline, load data/base-set.json once.</p>
 <details><summary>Reverse artwork</summary><p>Flip the card to paste onto its back, or choose a file here. Use a 3:4 image for an uncropped back.</p><div class="row"><button id="backImage">Load back</button><button id="defaultBack">Default back</button></div></details><div id="form"></div><button id="defaults">Restore sample fields</button></article>
 <article id="effects" hidden><h3>Motion</h3><div class="row"><label>Handling<select id="motion"><option>Tilt</option><option>Free spin</option></select></label><label>Frame limit<select id="fps"><option>30</option><option>60</option><option>15</option></select></label></div>
-<h3>Foil</h3><select id="preset" aria-label="Foil preset"></select><div id="lighting"></div>
+<div class="row"><label>Shimmer<select id="loop"><option value="once">Once</option><option value="loop">Loop · 2.4 s</option><option value="slow">Slow loop · 4.8 s</option></select></label><button id="playFinish">Play shimmer</button></div>
+<p>Choose Once to stop looping. Reduced motion pauses automatic shimmer.</p>
+<h3>Holo style</h3><select id="preset" aria-label="Foil preset"></select><div id="lighting"></div>
+<p>Surface relief follows the light and the foil mask. Try Art window to raise just the illustration.</p>
+<button id="gif">Export GIF</button>
+<p>360 × 480 · looping front face with your current finish. Includes visible collector details.</p>
 <h3>Mask</h3><select id="mode" aria-label="Foil mask"><option value="pvm-frame">Frame + highlights</option><option value="art-window">Art window</option><option value="full-art">Full art</option><option value="reverse-holo-mask">Reverse</option><option value="auto-luma">Auto luminance</option><option value="brush">Paint mask</option><option value="custom">Upload mask</option></select>
 <div id="luma" hidden></div><div id="brush" hidden><p>Paint directly on the flat preview. Select Done to inspect.</p><div class="row"><button id="paint">Paint</button><button id="erase">Erase</button><button id="done">Done</button></div><div id="size"></div><div class="row"><button id="fill">Fill</button><button id="empty">Clear</button><button id="invert">Invert</button></div></div>
 <button hidden id="uploadMask">Choose grayscale mask</button><p><button id="preview">Preview mask</button> <button id="css">Copy CSS approximation</button></p><p>White reflects light. Black stays matte. Choose Off under Foil for the lightest rendering.</p></article>
@@ -54,5 +59,7 @@ const webCard = api.exportWeb();
 <footer><button id="design" class="primary">Export design</button><button id="web">Export web</button><button id="png">Export PNG</button><button id="save">Save project</button></footer></aside></main><div id="notice" role="status"></div>
 <script src="../assets/frames/palettes.js"></script>
 <script src="../renderer/card.js"></script>
+<script src="finish.js"></script>
+<script src="gif.js"></script>
 <script src="app.js"></script>
 </html>

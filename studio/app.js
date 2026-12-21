@@ -120,12 +120,12 @@ function computeAutoLuminanceMask() {
 const ranges=[],num=id=>Number($(id).value);
 function range(parent,id,name,value,min=0,max=100){
  const lab=document.createElement('label');lab.innerHTML=name+'<output></output><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'">';$(parent).append(lab);ranges.push(id);
- $(id).oninput=()=>{lab.firstElementChild.value=$(id).value;if(parent==='luma')mask();else if(parent==='lighting'){pattern();shine()}};
+ $(id).oninput=()=>{lab.firstElementChild.value=$(id).value;if(parent==='luma')mask();else if(parent==='lighting'){if(id==='depth')updateRelief();else pattern();shine()}};
  lab.firstElementChild.value=value
 }
-for(const [id,n,v] of [['foil','Foil intensity',64],['etch','Etching',42],['sparkle','Sparkle density',44],['glare','Glare',55]])range('lighting',id,n,v)
+for(const [id,n,v] of [['foil','Foil intensity',64],['etch','Etching',42],['sparkle','Sparkle density',44],['glare','Glare',55],['depth','3D surface relief',0]])range('lighting',id,n,v)
 range('luma','luma-thresh','Threshold',42);range('luma','luma-contrast','Contrast (%)',180,50,350);range('size','radius','Brush diameter',36,4,110);
-const colors={'Prismatic Secret':['#ff89ba','#ffeb87','#54ffd6','#6dbaff','#d894ff'],'Cosmos Galaxy':['#4554e3','#e486f9','#81eaff'],'Cracked Ice':['#7fcaff','#eefbff','#87fff8'],'Radiant Hatch':['#ffbc82','#fbff89','#83d7fb'],'Gold Hyper Rare':['#ce7827','#fff381','#ffd34d'],'Dragon Foil':['#ef1433','#ff9950','#ffe695'],'Reverse Holo':['#7ecbff','#d987ff','#ffd692'],Off:[]};
+const colors={'Prismatic Secret':['#ff89ba','#ffeb87','#54ffd6','#6dbaff','#d894ff'],'Cosmos Galaxy':['#4554e3','#e486f9','#81eaff'],'Cracked Ice':['#7fcaff','#eefbff','#87fff8'],'Radiant Hatch':['#ffbc82','#fbff89','#83d7fb'],'Gold Hyper Rare':['#ce7827','#fff381','#ffd34d'],'Dragon Foil':['#ef1433','#ff9950','#ffe695'],'Reverse Holo':['#7ecbff','#d987ff','#ffd692'],...window.PvMFinish.colors,Off:[]};
 for(const name of Object.keys(colors))$('preset').add(new Option(name,name))
 let base,back,preview=false,painting=false,erase=false,auto=false,flipped=false,x=0,y=0,z=1,tx=0,ty=0,drag=null,req=0,last=-100,dirty=0;
 const mode=()=>$('mode').value,clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
@@ -141,10 +141,16 @@ function renderFace(fields){
  return decorated()?window.PvMRender.runedFront(fields,layoutName(),art,crops,selectedArt()):
   window.PvMRender.front(fields,$('frame').value,layoutName(),art,crops);
 }
-function replay(){
- if(!decorated()||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!colors[$('preset').value].length)return;
- glintStart=performance.now();wake();
+const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const period=()=>$('loop').value==='slow'?4800:2400;
+function replay(manual=false){
+ glintStart=null;sweep=0;
+ if((!reduced?.matches||manual)&&colors[$('preset').value].length)glintStart=performance.now();
+ wake();
 }
+reduced?.addEventListener?.('change',()=>replay());
+$('loop').onchange=()=>{if($('loop').value==='once'){glintStart=null;sweep=0;shine()}else replay()};
+click('playFinish',()=>{flat();replay(true)});
 function selectBorder(name){
  if(!['classic','runed','custom'].includes(name)||name==='custom'&&!imported)throw Error('Import a transparent border first');
  $('border').value=name;
@@ -165,12 +171,12 @@ async function setBorderImage(file){
  selectBorder('custom');
 }
 $('border').onchange=()=>selectBorder($('border').value);
-click('glint',()=>{flat();replay()});
+click('glint',()=>{flat();replay(true)});
 picker('borderImage',setBorderImage);
 function draw(){
  dirty=0; base=renderFace(D);
  $('glint').disabled=!decorated();
- if(!decorated()){glintStart=null;sweep=0}
+
  if(art&&['full','overlay'].includes(layoutName())){
   const face=makeCanvas(600,800),c=face.getContext('2d');c.fillStyle='#111';c.fillRect(0,0,600,800);
   const k=Math.min(600/art.width,800/art.height);c.drawImage(art,(600-art.width*k)/2,(800-art.height*k)/2,art.width*k,art.height*k);
@@ -178,7 +184,7 @@ function draw(){
  }
  $('front').replaceChildren(base,fx);base.setAttribute('aria-label',D.title+' · '+D.collector+' · '+D.number);
  back=reverseArt||window.PvMRender.back(D);$('rear').replaceChildren(back);
- sourceCtx.drawImage(base,0,0,240,320);
+ sourceCtx.drawImage(base,0,0,240,320);updateRelief();
  const current=decorated()?selectedArt():null;
  if(mode()==='auto-luma'||lastBorder!==current)mask();else shine();
  lastBorder=current;
@@ -197,7 +203,9 @@ function mask(){
 function pattern(){
  const t=texture.getContext('2d'),p=$('preset').value;
  let seed=341,rand=()=>((seed=seed*16807%2147483647)/2147483647);
- t.clearRect(0,0,240,320);t.strokeStyle='#fff';t.globalAlpha=num('etch')/290;t.lineWidth=.55;t.beginPath();
+ t.clearRect(0,0,240,320);
+ if(window.PvMFinish.pattern(t,p,num('etch'),num('sparkle'),rand))return;
+ t.strokeStyle='#fff';t.globalAlpha=num('etch')/290;t.lineWidth=.55;t.beginPath();
  for(let i=-320;i<560;i+=5){
  if(p==='Cracked Ice'){t.moveTo(rand()*240,rand()*320);t.lineTo(rand()*240,rand()*320)}
  else if(p==='Radiant Hatch'){t.moveTo(120,160);t.lineTo(120+260*Math.cos(i),160+260*Math.sin(i))}
@@ -205,16 +213,23 @@ function pattern(){
  }t.stroke();t.fillStyle='white';
  for(let i=0;i<num('sparkle')*(p==='Cosmos Galaxy'?18:5);i++){t.globalAlpha=rand();const u=rand()*240,v=rand()*320;t.fillRect(u,v,1,1);if(i%15===0){t.fillRect(u-2,v,5,.65);t.fillRect(u,v-2,.65,5)}}
 }
+let relief=null;
+function updateRelief(){relief=window.PvMFinish.relief(sourceCtx,layer,num('depth'))}
+function finish(){
+ return {palette:colors[$('preset').value],foil:num('foil'),glare:num('glare'),texture,alpha,relief};
+}
+function webTexture(face){
+ if(!num('depth'))return texture.toDataURL();
+ const out=layer(),g=out.getContext('2d');
+ g.drawImage(face,0,0,240,320);
+ const lights=window.PvMFinish.relief(g,layer,num('depth'));
+ g.clearRect(0,0,240,320);g.drawImage(texture,0,0);g.drawImage(lights[1],0,0);
+ return out.toDataURL();
+}
 function shine(){
  ctx.clearRect(0,0,240,320);
  if(preview||painting){ctx.globalAlpha=painting?.67:1;ctx.drawImage(maskCanvas,0,0);ctx.globalAlpha=1;return}
- const palette=colors[$('preset').value];if(!palette.length)return;
- const u=Math.sin(y*Math.PI/180),v=Math.sin(x*Math.PI/180),a=120-u*200+sweep*235,b=160+v*210+sweep*190;
- const g=ctx.createLinearGradient(a-98,b-66,a+98,b+66);
- g.addColorStop(0,'transparent');g.addColorStop(1,'transparent');palette.forEach((c,i)=>g.addColorStop((i+1)/(palette.length+1),c));
- ctx.globalAlpha=num('foil')/100*(.23+Math.min(.4,Math.hypot(u,v)));ctx.fillStyle=g;ctx.fillRect(0,0,240,320);ctx.drawImage(texture,0,0);
- const light=ctx.createRadialGradient(a,b,0,a,b,108);light.addColorStop(0,'white');light.addColorStop(1,'transparent');
- ctx.globalAlpha=num('glare')/100*(.15+Math.min(.55,Math.hypot(u,v)));ctx.fillStyle=light;ctx.fillRect(0,0,240,320);ctx.globalAlpha=1;ctx.globalCompositeOperation='destination-in';ctx.drawImage(alpha,0,0);ctx.globalCompositeOperation='source-over'
+ window.PvMFinish.paint(ctx,finish(),Math.sin(y*Math.PI/180),Math.sin(x*Math.PI/180),sweep);
 }
 function pose(){piece.style.transform='scale('+z+') rotateX('+x+'deg) rotateY('+y+'deg)';shine()}
 // No permanent frame loop. Pointer activity or an explicit auto tilt wakes the renderer.
@@ -226,9 +241,9 @@ function tick(t){
  if(auto){tx=10*Math.sin(t/850);ty=+flipped*180+16*Math.cos(t/1000)}
  let k=1-Math.exp(-dt/65);x+=(tx-x)*k;y+=(ty-y)*k;
  if(glintStart!==null){
-  const progress=clamp((t-glintStart)/2400,0,1);
+  const progress=Math.max(0,(t-glintStart)/period());
   sweep=Math.sin(2*Math.PI*progress);
-  if(progress===1||!decorated()){sweep=0;glintStart=null}
+  if(progress>=1&&($('loop').value==='once'||reduced?.matches)){sweep=0;glintStart=null}
  }
  const active=glintStart!==null||auto||Math.abs(tx-x)+Math.abs(ty-y)>.06;
  if(!active){x=tx;y=ty}pose();
@@ -257,7 +272,7 @@ piece.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;if(painting)retur
  tx=clamp(drag.a-(e.clientY-drag.y)*.19,free?-85:-24,free?85:24);
  ty=drag.b+(e.clientX-drag.x)*(free?.68:.21);if(!free)ty=clamp(ty,center-30,center+30);wake()};
 piece.onlostpointercapture=()=>{if(!drag)return;drag=null;if(painting)mask();else if($('motion').value==='Tilt'){tx=0;ty=+flipped*180;wake()}else flipped=Math.cos(ty*Math.PI/180)<0};
-$('motion').onchange=flat;$('preset').onchange=()=>{if($('preset').value==='Reverse Holo')$('mode').value='reverse-holo-mask';else if(mode()==='reverse-holo-mask')$('mode').value='pvm-frame';edit(false);pattern();mask()};
+$('motion').onchange=flat;$('preset').onchange=()=>{if($('preset').value==='Reverse Holo')$('mode').value='reverse-holo-mask';else if(mode()==='reverse-holo-mask')$('mode').value='pvm-frame';edit(false);pattern();mask();replay()};
 $('mode').onchange=()=>{if(mode()==='brush')painted.getContext('2d').drawImage(maskCanvas,0,0);edit(mode()==='brush');mask()};
 click('paint',()=>edit(true));click('erase',()=>edit(true,true));click('done',()=>{edit(false);setPreview(false)});click('preview',()=>setPreview(!preview));
 for(const id of ['empty','fill','invert'])click(id,()=>{const t=painted.getContext('2d');t.save();if(id==='invert')t.globalCompositeOperation='difference';t.fillStyle=id==='empty'?'black':'white';t.fillRect(0,0,240,320);t.restore();mask()})
@@ -316,8 +331,43 @@ picker('uploadMask',async file=>{const img=await decode(file,640),c=custom.getCo
 window.ondragover=e=>e.preventDefault();window.ondrop=safe(e=>{e.preventDefault();return receive(e.dataTransfer.files[0])});
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='PvM-'+name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 click('png',()=>{if(dirty){cancelAnimationFrame(dirty);draw()}const c=makeCanvas(600,800),t=c.getContext('2d'),rear=Math.cos(y*Math.PI/180)<0;t.drawImage(rear?back:base,0,0);if(!rear&&!preview&&!painting)t.drawImage(fx,0,0,600,800);c.toBlob(blob=>download(blob,rear?'back.png':'front.png'))});
+
+// Snapshot the layers before yielding, so edits cannot alter a partial GIF.
+async function exportGif(progress=()=>{}){
+ if(dirty){cancelAnimationFrame(dirty);draw()}
+ const f=finish();
+ if(!f.palette.length||(!f.foil&&!f.glare&&!f.relief))throw Error('Choose a visible foil finish first.');
+ function copyLayer(c){const out=layer();out.getContext('2d').drawImage(c,0,0);return out}
+ f.alpha=copyLayer(f.alpha);f.texture=copyLayer(f.texture);
+ const face=base,overlay=layer(),g=overlay.getContext('2d');
+ const w=360,h=480,card=makeCanvas(w,h),out=card.getContext('2d',{willReadFrequently:true});
+ const duration=period(),count=duration===4800?48:36;
+ function pixels(i){
+  window.PvMFinish.paint(g,f,0,0,Math.sin(2*Math.PI*i/count));
+  out.fillStyle='#10121c';out.fillRect(0,0,w,h);
+  out.drawImage(face,0,0,w,h);out.drawImage(overlay,0,0,w,h);
+  return out.getImageData(0,0,w,h).data;
+ }
+ const writer=window.PvMGif.writer(w,h,[0,1,2,-1,-2].map(n=>pixels(n*count/12)));
+ const time=i=>Math.round(i*duration/count/10);
+ for(let i=0;i<count;i++){
+  writer.add(pixels(i),time(i+1)-time(i));
+  progress(i+1,count);
+  await new Promise(resolve=>setTimeout(resolve,0));
+ }
+ return new Blob(writer.finish(),{type:'image/gif'});
+}
+click('gif',safe(async()=>{
+ const button=$('gif');button.disabled=true;
+ try{
+  button.textContent='Preparing…';
+  const blob=await exportGif((i,n)=>{button.textContent=Math.round(100*i/n)+'%'});
+  download(blob,'shimmer.gif');
+ }finally{button.disabled=false;button.textContent='Export GIF'}
+}));
+
 // Project snapshots are self-contained. No external URLs or executable data are imported.
-const options=['frame','preset','mode','motion','fps','placement',...ranges.filter(id=>!Object.hasOwn(neutral(),id))];
+const options=['loop','frame','preset','mode','motion','fps','placement',...ranges.filter(id=>!Object.hasOwn(neutral(),id))];
 function snapshot(){return {version:2,border:$('border').value,borderImage:$('border').value==='custom'?imported.toDataURL():undefined,crops:structuredClone(crops),reverse:reverseArt?.toDataURL(),fields:get(),options:Object.fromEntries(options.map(id=>[id,$(id).value])),art:art?.toDataURL(),mask:mode()==='brush'?painted.toDataURL():mode()==='custom'?custom.toDataURL():null}}
 click('save',()=>{download(new Blob([JSON.stringify(snapshot())],{type:'application/json'}),'project.json')});
 async function readImage(data){if(!data)return null;if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data))throw Error('Invalid project image');return decode(await (await fetch(data)).blob(),1600)}
@@ -327,7 +377,8 @@ picker('load',async file=>{
  if(['pvm-web-1','pvm-design-1'].includes(data.format))throw Error('Open the editable project JSON here. Use web files in the binder.');
  if([1,2].includes(data.version)){
  if(data.version===1)data.options.frame='Prismatic';
- const fields=validate(data.fields),o=data.options;
+ const fields=validate(data.fields),o={loop:'once',depth:'0',...data.options};
+ if(!Number.isFinite(+o.depth)||+o.depth<0||+o.depth>100)throw Error('Invalid relief depth');
  for(const id of options)if(!ranges.includes(id)&&![...$(id).options].some(opt=>opt.value===o[id]))throw Error('Unknown option: '+id);
  const img=await readImage(data.art),map=await readImage(data.mask);
  const rev=await readImage(data.reverse);
@@ -394,7 +445,7 @@ function exportWeb(){
  const mark=layer(),g=mark.getContext('2d');g.fillStyle='black';g.fillRect(0,0,240,320);g.drawImage(maskCanvas,0,0);
  return {format:'pvm-web-1',fields:get(),frame:$('frame').value,layout:layoutName(),
   front:compact(base,600,.94),thumb:compact(base,270),back:compact(back,450),
-  finish:{preset:$('preset').value,colors:[...colors[$('preset').value]],foil:num('foil'),glare:num('glare'),etch:num('etch'),sparkle:num('sparkle'),mask:mark.toDataURL(),texture:texture.toDataURL()}}
+  finish:{preset:$('preset').value,colors:[...colors[$('preset').value]],foil:num('foil'),glare:num('glare'),etch:num('etch'),sparkle:num('sparkle'),mask:mark.toDataURL(),texture:webTexture(base)}}
 }
 click('web',()=>{const card=exportWeb();download(new Blob([JSON.stringify(card)],{type:'application/json'}),(D.number+'-'+card.frame+'-'+card.layout).replace(/[^a-z0-9-]/gi,'-')+'.web.json');say('Web card exported · Open it in the binder')})
 
@@ -436,6 +487,7 @@ function exportDesign(design){
  for(const key of ['collector','event','timestamp','source'])delete fields[key];
  const neutral=renderFace(fields);
  const card=exportWeb();
+ if(num('depth'))card.finish.texture=webTexture(neutral);
  if(mode()==='auto-luma'){
   try{
    sourceCtx.drawImage(neutral,0,0,240,320);mask();
@@ -452,7 +504,7 @@ click('design',safe(async()=>{
 }));
 
 pattern();draw();mask();sync();placement();
-window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,selectBorder,setBorderImage,layout,snapshot,exportWeb,lookupDesign,exportDesign});
+window.PvMCard=Object.freeze({get,set,onChange,bind,setArtwork,setBack,setFrame,selectBorder,setBorderImage,layout,snapshot,exportGif,exportWeb,lookupDesign,exportDesign});
 window.addEventListener('pvm:set',e=>{try{set(e.detail)}catch(err){say(err.message)}});
 if(window.PVM_CARD)set(window.PVM_CARD);
 window.dispatchEvent(new CustomEvent('pvm:ready',{detail:window.PvMCard}));
