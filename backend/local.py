@@ -1,18 +1,21 @@
 """Loopback-only development server and synthetic drop adapter."""
 import argparse
 import json
+from getpass import getpass
 import secrets
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +26,7 @@ class SyntheticDrop(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     source: Literal["fixture"]
     sourceId: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    characterId: Literal["character-a", "character-b"]
+    characterId: str = Field(pattern=r"^(character-[ab]|[a-f0-9]{32})$")
     itemId: Literal["synthetic-unique"]
     quantity: int = Field(gt=0)
     encounter: Literal["TzKal-Zuk"]
@@ -39,6 +42,10 @@ def record_drop(store, data):
             raise ValueError("Expected a zero-padded UTC timestamp in seconds")
     if drop.receivedAt < drop.occurredAt:
         raise ValueError("Receipt predates drop")
+    if not drop.characterId.startswith("character-"):
+        with store.connect() as db:
+            if not db.execute("SELECT 1 FROM verified_names WHERE characterId=?", (drop.characterId,)).fetchone():
+                raise ValueError("Unverified character")
     return store.accept(drop.model_dump(), evidence="synthetic", rule="fixture-zuk-v1")
 
 
@@ -61,11 +68,12 @@ def make_app(store, tokens):
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
-    def identify(auth: Annotated[HTTPAuthorizationCredentials | None,
-                                 Depends(HTTPBearer(auto_error=False))]):
-        if not auth or auth.credentials not in tokens:
-            raise HTTPException(401, "Unknown local token", headers={"WWW-Authenticate": "Bearer"})
-        return tokens[auth.credentials]
+    @app.exception_handler(RequestValidationError)
+    async def invalid_body(request, exc):
+        # FastAPI defaults can echo raw credentials in validation errors.
+        return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
+
+    identify = install_accounts(app, store, tokens)
 
     @app.get("/api/v1/packs")
     def packs(player: str = Depends(identify)):
@@ -96,23 +104,39 @@ def main():
     parser.add_argument("--db", type=Path, default=Path.home() / ".pvm-tcg/local.sqlite")
     commands = parser.add_subparsers(dest="action", required=True)
     serve = commands.add_parser("serve")
+    serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
     serve.add_argument("--port", type=int, default=8001)
     drop = commands.add_parser("drop")
     drop.add_argument("source_id")
-    drop.add_argument("--character", choices=["character-a", "character-b"], default="character-a")
+    target = drop.add_mutually_exclusive_group()
+    target.add_argument("--character", choices=["character-a", "character-b"], default="character-a")
+    target.add_argument("--rsn")
+    verify = commands.add_parser("verify")
+    verify.add_argument("username")
+    verify.add_argument("sender")
+    verify.add_argument("--team", required=True)
     args = parser.parse_args()
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Collection(args.db)
     seed(store)
-    if args.action == "drop":
+    if args.action == "verify":
         try:
+            approve(store, args.username, args.sender, getpass("In-game code: ").strip(), args.team)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print("Character linked")
+    elif args.action == "drop":
+        try:
+            character = verified_character(store, args.rsn) if args.rsn is not None else args.character
             pack = record_drop(store, dict(FIXTURE["drop"], sourceId=args.source_id,
-                                           characterId=args.character))
+                                           characterId=character))
         except ValueError as exc:
             parser.error(str(exc))
         print(json.dumps(pack))
     else:
-        tokens = {secrets.token_urlsafe(32): p for p in FIXTURE["team"]["members"]}
+        tokens = {}
+        if args.demo_tokens:
+            tokens = {secrets.token_urlsafe(32): p for p in FIXTURE["team"]["members"]}
         for token, player in tokens.items():
             print(f"{player} local token: {token}", flush=True)
         uvicorn.run(make_app(store, tokens), host="127.0.0.1", port=args.port,

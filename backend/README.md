@@ -6,14 +6,14 @@ Run from the repository root with Python 3.12. This is a local development servi
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r backend/requirements-test.txt
-python -m unittest -v backend.test_collection
+python -m unittest -v backend.test_collection backend.test_accounts
 python -m backend.local drop demo-01
-python -m backend.local serve
+python -m backend.local serve --demo-tokens
 ```
 
 On Windows use `py -3.12 -m venv .venv` and activate with `.venv\Scripts\Activate.ps1` in PowerShell. Use [requirements.txt](requirements.txt) for runtime only.
 
-The service listens on 127.0.0.1 port 8001. It prints temporary bearer tokens for player-a and player-b on each start. Both belong to test-team. Use a second terminal and substitute player-a's token and the returned pack ID.
+The service listens on 127.0.0.1 port 8001. Only the optional --demo-tokens flag prints temporary bearer tokens for player-a and player-b. Both belong to test-team. Use a second terminal and substitute player-a's token and the returned pack ID.
 
 ```sh
 API=http://127.0.0.1:8001/api/v1
@@ -25,6 +25,19 @@ curl -H "$AUTH" "$API/team/binder"
 ```
 
 Repeat the open request to retrieve the same result. Try player-b's token to see the shared copy in the team view and an empty personal binder. With the virtual environment active, issue another drop with `python -m backend.local drop demo-02 --character character-b`. Reusing demo-01 for a different character fails because the fixture uses globally unique source IDs.
+
+## Participant accounts (local API)
+
+Use `python -m backend.local serve` to test without fixture tokens. Use synthetic names and fresh test passwords. Never enter Jagex credentials or Jagex security codes. Migration 003 adds accounts, sessions and character verification. Use a separate database for testing.
+
+1. POST `/api/v1/register` with JSON fields `username` (3–32 letters A–Z, digits, hyphens or underscores, case insensitive) and `password` (15–256 characters). Registration returns a bearer token. POST `/api/v1/login` with the same fields for a new session. Keep tokens in memory. Sessions expire after 24 hours. POST `/api/v1/logout` to revoke the current token.
+2. With the bearer token, POST `/api/v1/character` with `{"name":"Test Hero"}`. The response contains a code valid for 15 minutes. A new request replaces the old code. GET `/api/v1/me` shows the username, playerId and verified character. Until approval, both playerId and character are null and collection routes return 403.
+3. For the planned clan pilot, the applicant sends their own site username and PvM TCG code privately in-game to the designated admin. Never relay another person's code. The admin reads the actual sender name in the game client. For local testing simulate that exchange. The operator runs `python -m backend.local verify Collector "Test Hero" --team test-team` and enters the code at the prompt. No public approval endpoint exists.
+4. Simulate a qualifying drop with `python -m backend.local drop demo-03 --rsn "Test Hero"`. Check the pending pack with the participant token. The verified name maps to a stable internal character ID. A pending claim never reserves the name.
+
+The local MVP allows one verified name per account. The operator assigns the existing team at verification. Name changes, name reuse and recovery require further work before live tracking. Public activity alone does not establish ownership. See [RuneScape Adventurer’s Log](https://developer.runescape.com/platform/modules/adventurers-log/index.html).
+
+Passwords use salted [scrypt](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) with N=32768, r=8 and p=3. Sessions and verification codes are stored as digests. Login and registration share a limit of 10 attempts per minute per client IP. Keep the prototype local. Public deployment still needs HTTPS, browser session handling, recovery and proxy-aware rate limits.
 
 ## API contract
 
@@ -49,7 +62,7 @@ When implementing weighted draws, retain historical schedules and versioned rewa
 
 SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. Startup applies pending migrations and seeds the team. Migration 002 backfills pending and opened packs from their linked drops. A pack without source evidence aborts the upgrade and leaves the original database intact. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
 
-Only the local command supplies drops. The experimental fixture rule always grants one pack with one Dragon Zuk (base-209). Real eligibility, pack composition, login, character verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
+Only the local command supplies drops. The experimental fixture rule always grants one pack with one Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
 
 ## Planned drop ingestion
 

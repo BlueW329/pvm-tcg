@@ -11,7 +11,7 @@ class Collection:
         self.path = path
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            migrations = ("001_collection.sql", "002_pack_earned_at.sql")
+            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql")
             if not 0 <= version <= len(migrations):
                 raise RuntimeError(f"Unknown database version {version}")
             for index in range(version, len(migrations)):
