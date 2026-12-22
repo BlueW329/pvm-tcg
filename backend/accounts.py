@@ -76,13 +76,25 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
                 raise HTTPException(429, "Try again in a minute")
             db.execute("INSERT INTO auth_attempts VALUES(?,?)", (address, now))
 
-    def issue(db, username, response):
+    cookie_path = "/api/v1"
+    secure = bool(discord and discord.redirect.startswith("https://"))
+    cookie_name = "pvm_remember"
+
+    def issue(db, username, response, remember=False, previous=None):
         token = secrets.token_urlsafe(32)
         now = int(time())
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
-        db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), username, now + 86400))
+        lifetime = 14 * 86400 if remember else 86400
+        if previous:
+            db.execute("DELETE FROM sessions WHERE digest=?", (digest(previous),))
+            response.delete_cookie(cookie_name,path=cookie_path,secure=secure,httponly=True,samesite="strict")
+        db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), username, now + lifetime))
         response.headers["Cache-Control"] = "no-store"
-        return {"token": token, "expiresIn": 86400}
+        if remember:
+            response.set_cookie(cookie_name,token,max_age=lifetime,path=cookie_path,
+                                secure=secure,httponly=True,samesite="strict")
+            return {"remembered":True,"expiresIn":lifetime}
+        return {"token": token, "expiresIn": lifetime}
 
     @router.post("/register", status_code=201, dependencies=[Depends(limit)])
     def register(body: Credentials, response: Response):
@@ -110,10 +122,19 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
         with store.connect(write=True) as db:
             return issue(db, row["username"], response)
 
-    def bearer(auth: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
-        if not auth:
-            raise HTTPException(401, "Sign in required")
-        return auth.credentials
+    def bearer(request: Request, auth: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
+        if auth:
+            return auth.credentials
+        # Cookie authentication requires our same-origin API client, including reads.
+        if discord and request.headers.get("X-PvM-Login")=="discord" and "authorization" not in request.headers:
+            origin = str(request.base_url).rstrip("/")
+            if (request.headers.get("origin",origin)==origin and
+                    request.headers.get("sec-fetch-site","same-origin")=="same-origin" and
+                    discord.redirect == origin + "/api/v1/discord/callback"):
+                value = request.cookies.get(cookie_name)
+                if value and value not in fixture_tokens:
+                    return value
+        raise HTTPException(401, "Sign in required")
 
     def account(token: str = Depends(bearer)):
         with store.connect() as db:
@@ -149,9 +170,11 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
                     role="moderator" if moderator and not restricted else "member")
 
     @router.post("/logout", status_code=204)
-    def logout(token: str = Depends(bearer)):
+    def logout(request: Request, response: Response, token: str = Depends(bearer)):
         with store.connect(write=True) as db:
             db.execute("DELETE FROM sessions WHERE digest=?", (digest(token),))
+            if request.cookies.get(cookie_name)==token:
+                response.delete_cookie(cookie_name,path=cookie_path,secure=secure,httponly=True,samesite="strict")
 
     @router.post("/character")
     def link(body: Character, response: Response, user=Depends(account)):
@@ -180,6 +203,6 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
 
     if discord:
         from backend.discord_login import install_discord
-        install_discord(router, store, discord, limit, bearer, issue)
+        install_discord(router, store, discord, limit, bearer, issue, cookie_name)
     app.include_router(router)
     return identify

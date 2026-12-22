@@ -32,12 +32,12 @@ $('lite').onclick=()=>{
 };
 async function api(path,body){
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
-    headers:{...(path==='discord/finish'?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    headers:{...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined});
   if(res.status===204)return;
   const result=await res.json();
   if(!res.ok){
-    if(res.status===401&&token){token='';data=null;modal.close();login()}
+    if(res.status===401&&(token||user)){token='';user=null;data=null;modal.close();login()}
     throw Error(result.detail||'Request failed');
   }
   return result;
@@ -55,15 +55,15 @@ async function run(action){
 const discordEnabled=document.documentElement.dataset.discord==='enabled';
 function discordStart(linking){
   run(async()=>{
-    const result=await api(linking?'discord/link':'discord/start',null);
+    const result=await api(linking?'discord/link':('discord/start'+($('rememberDiscord').checked?'?remember=true':'')),null);
     location.assign(result.url);
   });
 }
 const auditTime=v=>esc(v.slice(0,19).replace('T',' '))+' UTC';
 function auditEntry(e){
   const trade=e.kind==='trade'||e.kind==='undo';
-  const label={ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
-  const parties=esc(e.first)+(trade?' ↔ '+esc(e.second):'');
+  const label={move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
+  const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam)+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
   const cause=e.ban?'Ban #'+esc(e.ban):'Pack correction';
   const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
   const cardLines=e.cards.map((c,i)=>`<li>
@@ -87,7 +87,7 @@ async function auditPanel(event){
   show(`<section class="review ledger"><h2>Competition audit</h2>
     <p>${esc(event.name)} · Newest changes first · All teams</p>
     <form id="auditSearch"><label>Player, card, reason or record ID<input name="q" maxlength="100" type="search"></label>
-    <label>Activity<select name="kind"><option value="">All activity</option><option value="ban">Bans</option>
+    <label>Activity<select name="kind"><option value="">All activity</option><option value="move">Team moves</option><option value="ban">Bans</option>
     <option value="pack">Reversed packs</option><option value="undo">Reversed trades</option>
     <option value="trade">Kept trades</option></select></label><button class="gold">Search</button></form>
     <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
@@ -122,16 +122,75 @@ async function auditPanel(event){
   $('auditBack').onclick=()=>run(competitionPanel);
   await load(true);
 }
+async function manageTeams(){
+  const {event,players,teams}=await api('competition/roster');
+  show(`<section class="review ledger"><h2>Manage teams</h2>
+    <p>${esc(event.name)} · Current roster</p>
+    <p>${teams.map(t=>esc(t.id)+' ('+t.size+')').join(' · ')}</p>
+    <form id="movePlayer">
+      <label>Player and current team<select name="player" required>
+        <option value="">Select a character</option>
+        ${players.filter(p=>!p.created).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}</option>`).join('')}
+      </select></label>
+      <label>Destination<select name="destination" required disabled></select></label>
+      <label id="newTeamLabel" hidden>New team name<input maxlength="32" name="newTeam" disabled></label>
+      <p id="moveImpact"></p>
+      <label>Reason for move<input name="reason" required maxlength="500"></label>
+      <button class="gold" disabled>Confirm team move</button>
+    </form>
+    <p id="reviewStatus" role="status"></p><button id="teamsBack">Back to competition admin</button></section>`);
+  const form=$('movePlayer'),{player,destination,newTeam,reason}=form.elements;
+  const submit=form.querySelector('button');
+  const selected=()=>players.find(p=>p.id===player.value);
+  const creating=()=>destination.value==='new';
+  destination.onchange=()=>{
+    $('newTeamLabel').hidden=newTeam.disabled=!creating();
+    newTeam.required=creating();
+    submit.disabled=!destination.value;
+  };
+  player.onchange=()=>{
+    const p=selected();
+    destination.disabled=!p;
+    destination.innerHTML='<option value="">Choose a team</option>'+teams.map((t,i)=>
+      t.id===p?.teamId?'':`<option value="${i}">${esc(t.id)} · ${t.size} members</option>`).join('')+
+      '<option value="new">Create a new team…</option>';
+    reason.value=newTeam.value='';
+    destination.onchange();
+    $('moveImpact').textContent=p?'All currently held cards follow this player. Both team binders and standings will update. '+
+      (p.admin?'Competition admin rights remain.':p.moderator?'Their team moderator access will be removed.':''):'';
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const p=selected(),toTeam=creating()?newTeam.value.trim():teams[destination.value]?.id;
+    if(!p||!toTeam||!reason.value.trim())return;
+    if(!confirm('Move '+p.name+' from '+p.teamId+' to '+toTeam+'?'))return;
+    run(async()=>{
+      submit.disabled=true;
+      try{
+        await api('competition/moves/'+encodeURIComponent(p.id),{
+          fromTeam:p.teamId,toTeam,create:creating(),version:p.version,reason:reason.value.trim(),
+          start:event.start,end:event.end});
+        await refresh();
+        if(form.isConnected){
+          await manageTeams();
+          $('reviewStatus').textContent=p.name+' moved from '+p.teamId+' to '+toTeam+'.';
+        }
+      }finally{submit.disabled=false}
+    });
+  };
+  $('teamsBack').onclick=()=>run(competitionPanel);
+}
 async function competitionPanel(){
   const {event,players}=await api('competition/roster');
   show(`<section class="review"><h2>Competition admin</h2>
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
-    <button id="auditOpen">View competition audit</button>
-    <label>Participant<select id="target"><option value="">Select a character</option>
+    <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
+    <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
     ${players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`);
   const target=$('target'),impact=$('impact');
+  $('teamsOpen').onclick=()=>run(manageTeams);
   $('auditOpen').onclick=()=>run(()=>auditPanel(event));
   target.onchange=()=>{
     impact.replaceChildren();
@@ -175,7 +234,7 @@ async function competitionPanel(){
 function login(register=false){
   $('nav').replaceChildren();$('profile').hidden=true;
   main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>${register?'Create account':'Sign in'}</h1>
-    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><p>Already have a password account? Sign in below first, then link Discord from your profile.</p>':''}
+    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><label class="remember"><input type="checkbox" id="rememberDiscord"> Keep me signed in for 14 days on this device</label><p>Already have a password account? Sign in below first, then link Discord from your profile.</p>':''}
     <label>Username<input name="username" required pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username"></label>
     <label>PvM TCG password<input name="password" type="password" required minlength="${register?15:1}" maxlength="256" autocomplete="${register?'new':'current'}-password"></label>
     <p>Use a separate password for PvM TCG. ${register?'Choose at least 15 characters.':''}</p>
@@ -210,8 +269,8 @@ function indexCopies(copies){
   }
   return groups;
 }
-async function refresh(){
-  user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:await api('me');
+async function refresh(existingUser=null){
+  user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:existingUser||await api('me');
   const name=user.character||user.username;
   $('profile').hidden=false;
   $('profile').innerHTML=`<b>${esc(name[0])}</b><span>${esc(name)}</span>${icon('down')}`;
@@ -329,7 +388,7 @@ $('profile').onclick=()=>{
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
     modal.close();page=0;deck='Bronze';section='personal';
-    if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';data=null;login()}
+    if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';user=null;data=null;login()}
   });
 };
 function go(key){section=key;draw()}
@@ -585,11 +644,14 @@ run(async()=>{
     history.replaceState(null,'',location.pathname);
     if(outcome==='finish'){
       try{
-        token=(await api('discord/finish',null)).token;
+        token=(await api('discord/finish',null)).token||'';
         await refresh();return;
       }catch{token=''}
     }
     status('Discord sign-in failed or expired. Check your account link and try again.');
+  }else if(discordEnabled){
+    const res=await fetch('/api/v1/me',{headers:{'X-PvM-Login':'discord'},cache:'no-store'});
+    if(res.ok){await refresh(await res.json());return}
   }
   login();
 });

@@ -231,3 +231,8 @@ td,th{padding:12px 5px}
 .ledger li{margin:12px 0;font-size:14px;line-height:1.55}
 .ledger .credits{color:var(--gold)}
 .review .refs,.review .refs p{font:12px/1.6 monospace;color:#acbdd2;user-select:text}
+form .remember{display:flex;align-items:center;font-size:14px;cursor:pointer}
+.remember input{width:18px;height:18px;flex-shrink:0;cursor:pointer;accent-color:var(--gold)}
+#newTeamLabel[hidden]{display:none}
+#movePlayer select{min-width:0}
+#teamsBack{color:var(--gold);padding:10px 0}

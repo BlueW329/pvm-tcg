@@ -26,7 +26,7 @@ def verify(path):
             raise ValueError("Broken database references")
         required = {
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
-            "held_cards", "live_swaps",
+            "held_cards", "live_swaps", "team_moves",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",
             "auth_attempts", "verified_names", "draw_seeds", "drops", "packs", "pack_drops",
             "encounters", "card_designs", "design_encounters", "card_copies", "item_designs",
@@ -39,6 +39,12 @@ def verify(path):
             "Banned award still active": """
                 SELECT 1 FROM active_packs p JOIN competition_bans b ON p.playerId=b.playerId
                 WHERE p.earnedAt>=b.starts AND p.earnedAt<b.ends""",
+            "Current owner disagrees with ledger": """
+                WITH moves AS (SELECT id,x AS copy,b AS holder FROM live_swaps
+                               UNION ALL SELECT id,y,a FROM live_swaps),
+                latest AS (SELECT copy,holder,row_number() OVER (PARTITION BY copy ORDER BY id DESC) AS pos FROM moves)
+                SELECT 1 FROM card_copies c LEFT JOIN latest ON copy=c.copy_id AND pos=1
+                WHERE c.current_owner_id IS NOT coalesce(holder,c.owner_id)""",
             "Missing player seed": """
                 SELECT 1 FROM players m LEFT JOIN draw_seeds s ON s.playerId=m.id
                 WHERE s.seed IS NULL OR length(s.seed)<>32""",

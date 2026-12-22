@@ -44,9 +44,12 @@ def plan(db, copies, player=None):
     if not revoked:
         return []
     changes = []
-    for row in db.execute("SELECT * FROM live_swaps ORDER BY id"):
-        if row["x"] not in revoked and row["y"] not in revoked:
-            continue
+    swaps = {}
+    for copy in revoked:
+        for row in db.execute("SELECT * FROM live_swaps WHERE x=? OR y=?", (copy,copy)):
+            swaps[row["id"]] = row
+    for key in sorted(swaps):
+        row = swaps[key]
         pair = (row["a"],row["b"])
         window = {"start":row["starts"],"end":row["ends"]}
         recipients = [p for p in pair if p!=player and not banned(db,p,window)]
@@ -55,9 +58,23 @@ def plan(db, copies, player=None):
 
 
 def unwind(db, changes, *, ban=None, pack=None):
+    touched = set()
     for trade_id, players in reversed(changes):
+        touched.update(db.execute("SELECT x,y FROM trade_swaps WHERE id=?", (trade_id,)).fetchone())
         db.execute("INSERT INTO trade_undo VALUES(?,?,?,?)", (trade_id,ban,pack,utc()))
         db.executemany("INSERT INTO trade_credits VALUES(?,?)", [(trade_id,p) for p in players])
+
+    # Each affected UID is repaired once, even when it moved thousands of times.
+    # A later legitimate transfer supersedes a reversed payment.
+    for copy in touched:
+        db.execute("""
+            UPDATE card_copies SET current_owner_id=coalesce((
+                SELECT holder FROM (
+                    SELECT id,b AS holder FROM live_swaps WHERE x=?
+                    UNION ALL SELECT id,a FROM live_swaps WHERE y=?
+                ) ORDER BY id DESC LIMIT 1
+            ),owner_id) WHERE copy_id=?
+        """,(copy,copy,copy))
 
 
 def authorize(db, actor, event):
@@ -66,6 +83,17 @@ def authorize(db, actor, event):
     if banned(db,actor,event) or not db.execute(
             "SELECT 1 FROM competition_admins WHERE playerId=?", (actor,)).fetchone():
         raise HTTPException(403,"Competition admin required")
+
+
+class Move(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    fromTeam: str = Field(min_length=1)
+    toTeam: str = Field(min_length=1)
+    version: int = Field(ge=0)
+    create: bool = False
+    reason: str = Field(min_length=1,max_length=500)
+    start: str
+    end: str
 
 
 class Ban(BaseModel):
@@ -93,7 +121,7 @@ def review(store, actor, player, event, reason=None, preview=None):
         packs = {r[0] for r in rows}
         copies = {r[1] for r in rows if r[1]}
         changes = plan(db,copies,player)
-        result = dict(name=target["name"],event=event,packs=len(packs),copies=len(copies),
+        result = dict(name=target["name"],teamId=target["teamId"],event=event,packs=len(packs),copies=len(copies),
                       trades=len(changes),bonuses=sum(len(r) for _,r in changes))
         if reason is None:
             return result
@@ -116,14 +144,55 @@ def install_competition(app,store,identify,event):
         with store.connect() as db:
             authorize(db,actor,event)
             rows = db.execute("""
-                SELECT m.id,m.teamId,v.name,b.reason,b.created,b.actor,coalesce(av.name,b.actor) AS actorName FROM players m
+                SELECT m.id,m.teamId,v.name,
+                    coalesce((SELECT max(id) FROM team_moves WHERE playerId=m.id),0) AS version,
+                    EXISTS(SELECT 1 FROM competition_admins WHERE playerId=m.id) AS admin,
+                    EXISTS(SELECT 1 FROM team_moderators WHERE playerId=m.id AND teamId=m.teamId) AS moderator,
+                    b.reason,b.created,b.actor,coalesce(av.name,b.actor) AS actorName FROM players m
                 JOIN characters c ON c.playerId=m.id JOIN verified_names v ON v.characterId=c.id
                 LEFT JOIN competition_bans b ON b.playerId=m.id AND b.starts=? AND b.ends=?
                 LEFT JOIN characters ac ON ac.playerId=b.actor AND ac.id IN (SELECT characterId FROM verified_names)
                 LEFT JOIN verified_names av ON av.characterId=ac.id
                 WHERE m.id<>? ORDER BY v.name
             """,(event["start"],event["end"],actor))
-            return dict(event=event,players=list(map(dict,rows)))
+            teams = db.execute("SELECT t.id,count(p.id) AS size FROM teams t LEFT JOIN players p ON p.teamId=t.id GROUP BY t.id ORDER BY t.id COLLATE NOCASE")
+            return dict(event=event,players=list(map(dict,rows)),teams=list(map(dict,teams)))
+
+    @app.post("/api/v1/competition/moves/{player}")
+    def move(player: str, body: Move, actor: str=Depends(identify)):
+        with store.connect(write=True) as db:
+            authorize(db,actor,event)
+            if (body.start,body.end)!=(event["start"],event["end"]):
+                raise HTTPException(409,"Competition changed. Reload the roster.")
+            if actor==player or banned(db,player,event):
+                raise HTTPException(409,"Cannot move yourself or a banned player")
+            target = db.execute("""
+                SELECT p.teamId,v.name,coalesce((SELECT max(id) FROM team_moves WHERE playerId=p.id),0) AS version
+                FROM players p JOIN characters c ON c.playerId=p.id
+                JOIN verified_names v ON v.characterId=c.id WHERE p.id=?
+            """,(player,)).fetchone()
+            if not target:
+                raise HTTPException(404,"Verified participant not found")
+            if target["teamId"]!=body.fromTeam or target["version"]!=body.version:
+                raise HTTPException(409,"Player already moved. Reload the roster.")
+            if body.create:
+                if len(body.toTeam)>32 or not body.toTeam.isprintable():
+                    raise HTTPException(422,"Use a printable team name up to 32 characters")
+                if db.execute("SELECT 1 FROM teams WHERE id=? COLLATE NOCASE",(body.toTeam,)).fetchone():
+                    raise HTTPException(409,"Team already exists. Reload the roster.")
+                db.execute("INSERT INTO teams VALUES(?)",(body.toTeam,))
+            if body.toTeam==body.fromTeam or not db.execute("SELECT 1 FROM teams WHERE id=?",(body.toTeam,)).fetchone():
+                raise HTTPException(409,"Choose a different existing team")
+            db.execute("UPDATE players SET teamId=? WHERE id=?", (body.toTeam,player))
+            # A team moderator's grant must never silently follow them or revive on return.
+            db.execute("DELETE FROM team_moderators WHERE playerId=?", (player,))
+            db.execute("""INSERT INTO team_moderators SELECT playerId,? FROM competition_admins
+                          WHERE playerId=?""",(body.toTeam,player))
+            move_id = db.execute("""
+                INSERT INTO team_moves(starts,ends,playerId,actor,fromTeam,toTeam,reason,created)
+                VALUES(?,?,?,?,?,?,?,?)
+            """,(body.start,body.end,player,actor,body.fromTeam,body.toTeam,body.reason,utc())).lastrowid
+            return dict(name=target["name"],teamId=body.toTeam,version=move_id)
 
     @app.get("/api/v1/competition/bans/{player}")
     def preview(player: str, actor: str=Depends(identify)):

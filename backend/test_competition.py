@@ -191,3 +191,78 @@ class CompetitionTests(unittest.TestCase):
         entries = first["entries"]+last["entries"]
         self.assertEqual(len({r["ref"] for r in entries}),27)
         self.assertTrue(all(r["reason"]=="Invalid entry" for r in entries))
+
+    def test_stored_owner_after_five_thousand_transfers(self):
+        from backend.recovery import verify
+        a,b = self.card("a","first"), self.card("b","second")
+        with self.store.connect(write=True) as db:
+            db.executemany("INSERT INTO trade_swaps(starts,ends,a,b,x,y,created) VALUES(?,?,?,?,?,?,?)",
+                ((self.event["start"],self.event["end"],"player-a","player-b",x,y,self.event["start"])
+                 for x,y in [(a,b),(b,a)]*2500))
+            plan = db.execute("EXPLAIN QUERY PLAN SELECT * FROM held_cards WHERE holder='player-a'")
+            self.assertIn("current_inventory"," ".join(row[3] for row in plan))
+        self.assertEqual(self.held("a"),{a})
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        with self.store.connect() as db:
+            self.assertEqual(tuple(db.execute("SELECT owner_id,current_owner_id FROM card_copies WHERE copy_id=?",(a,)).fetchone()),
+                             ("player-a","player-b"))
+        verify(self.store.path)
+        self.assertEqual(self.ban().json()["trades"],5001)
+        self.assertEqual(self.held("b"),{b})
+        verify(self.store.path)
+
+    def test_moves_recheck_access_and_reject_concurrent_changes(self):
+        from concurrent.futures import ThreadPoolExecutor
+        a,b = self.card("a","first"),self.card("b","second")
+        set_role(self.store,"Hero a","moderator")
+        url="competition/moves/player-a"
+        body=dict(fromTeam="test-team",toTeam="West",version=0,reason="Balance",create=True,
+                  start=self.event["start"],end=self.event["end"])
+        self.assertEqual(self.client.post(url,headers={"Authorization":"Bearer a"},json=body).status_code,403)
+        preview=self.client.get(self.action,headers=self.auth).json()
+        def move(team):
+            return self.client.post(url,headers=self.auth,json=dict(body,toTeam=team))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(move,("West","East")))
+        self.assertEqual(sorted(r.status_code for r in results),[200,409])
+        success=next(r.json() for r in results if r.status_code==200)
+        self.assertEqual(self.client.post(self.action,headers=self.auth,json={"reason":"stale","preview":preview}).status_code,409)
+        self.assertEqual(self.held("a"),{a})
+        self.assertEqual([x["id"] for x in self.store.binder("player-b",team=True)["copies"]],[b])
+        self.assertEqual(self.client.get("moderation/awards",headers={"Authorization":"Bearer a"}).status_code,403)
+        with self.assertRaises(ValueError):
+            trade(self.store,self.event,"player-a",a,"player-b",b)
+        entry,=self.client.get("competition/audit?kind=move",headers=self.auth).json()["entries"]
+        self.assertEqual((entry["fromTeam"],entry["toTeam"],entry["moderator"]),("test-team",success["teamId"],"Hero d"))
+        back=dict(body,fromTeam=success["teamId"],toTeam="test-team",create=False,version=success["version"])
+        self.assertEqual(self.client.post(url,headers=self.auth,json=back).status_code,200)
+        self.assertEqual(move("South").status_code,409)
+        self.assertEqual(self.client.get("moderation/awards",headers={"Authorization":"Bearer a"}).status_code,403)
+
+    def test_upgrade_preserves_prior_swap(self):
+        from unittest.mock import patch
+        from backend.collection import MIGRATIONS
+        from backend.recovery import verify
+        path = self.store.path.with_name("prior.sqlite")
+        with patch("backend.collection.MIGRATIONS",MIGRATIONS[:9]):
+            prior=Collection(path)
+            seed(prior)
+            with prior.connect(write=True) as db:
+                for k in "ab":
+                    pack=record_id="prior-"+k
+                    db.execute("""INSERT INTO drops(source,sourceId,characterId,itemId,quantity,encounter,
+                        occurredAt,receivedAt,evidence) VALUES('manual',?,?,'1',1,'boss',?,?,'test')""",
+                        (record_id,self.char(k),self.event["start"],self.event["start"]))
+                    drop=db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                    db.execute("""INSERT INTO packs(id,playerId,awardKey,rule,earnedAt,openedAt)
+                                  VALUES(?,?,?,'v1',?,?)""",
+                               (pack,self.player(k),k,self.event["start"],self.event["start"]))
+                    db.execute("INSERT INTO pack_drops VALUES(?,?)",(pack,drop))
+                    db.execute("INSERT INTO card_copies VALUES(?,?,?,?,?,0)",
+                               (k,"base-001",self.player(k),self.event["start"],pack))
+            trade(prior,self.event,"player-a","a","player-b","b")
+        upgraded=Collection(path)
+        with upgraded.connect() as db:
+            self.assertEqual(dict(db.execute("SELECT copy_id,current_owner_id FROM card_copies")),
+                             {"a":"player-b","b":"player-a"})
+        verify(path)

@@ -212,14 +212,14 @@ Before inviting players, repeat the check on a slower physical laptop and a phon
 
 ## Discord sign-in
 
-Before upgrading, take a private backup with the previous version. Migrations 008 and 009 run on normal startup. Install the updated runtime requirements. This integration is optional. With no Discord settings, the existing password login continues unchanged.
+Before upgrading, take a private backup with the previous version. Migrations 008 through 010 run on normal startup. Install the updated runtime requirements. This integration is optional. With no Discord settings, the existing password login continues unchanged.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create or select an application. Under OAuth2, register the exact redirect URI `http://127.0.0.1:8001/api/v1/discord/callback` for local tests. Use the same host when opening the site. No bot or server permissions are required.
 2. Set `PVM_DISCORD_CLIENT_ID`, `PVM_DISCORD_CLIENT_SECRET` and `PVM_DISCORD_REDIRECT_URI` in the server process environment. Keep the secret out of the repo, chat, logs and frontend. There is no automatic .env loader. Restart the local server. Discord endpoints are absent unless all settings are configured. The server rejects incomplete configuration.
 3. New participants choose **Continue with Discord**. Existing users should sign in with their password and use **Profile → Link Discord** first. A Discord ID can belong to one local account only. Display names never trigger a merge. If someone accidentally created a second account, do not move their character or remove database records manually. Resolve the ownership conflict before enrollment.
 4. Verify the RuneScape character using the normal in-game code. The generated website username is shown with the instructions. New sessions reuse the same account, player, collection and draw seed. Any Discord user can initiate sign-in. Discord membership and clan eligibility are not verified by login.
 
-The server uses the [Discord authorization code flow](https://docs.discord.com/developers/topics/oauth2) with the identify scope, S256 PKCE and browser-bound state. It stores the Discord ID, account association and timestamps. OAuth access and refresh tokens are not stored. A short-lived, single-use cookie hands the browser a local session. Normal session tokens remain in memory. Reloading requires sign-in again. Recovery snapshots omit pending flows, handoffs, sessions and verification claims. Disable request query logging on any future proxy to keep callback codes out of logs. This setup is still for loopback testing.
+The server uses the [Discord authorization code flow](https://docs.discord.com/developers/topics/oauth2) with the identify scope, S256 PKCE and browser-bound state. It stores the Discord ID, account association and timestamps. OAuth access and refresh tokens are not stored. A short-lived, single-use cookie hands the browser a local session. Without **Keep me signed in**, the website holds a session token in memory and reloading requires sign-in. Opting in on Discord sign-in sets a local HttpOnly, SameSite=Strict cookie for a fixed 14 days (Secure under HTTPS). The database stores a digest. Sign out to revoke the session on this device. Leave it unchecked on shared devices. Recovery snapshots omit pending flows, handoffs, sessions and verification claims. Disable request query logging on any future proxy to keep callback codes out of logs. This setup is still for loopback testing.
 
 ## Competition disqualification
 
@@ -235,6 +235,16 @@ In **Profile → Competition admin**, select a participant, inspect the impact, 
 
 ### Reading the audit history
 
-Open **Profile → Competition admin → View competition audit**. Only competition admins can read this cross-team view. It lists bans, reversed packs and swaps in the configured competition, ordered by the most recent change in UTC. An undone swap shows the original trade time and who received each bonus token. A pack reversal identifies the recorded actor, which may be the admin whose ban automatically rejected a late award.
+Open **Profile → Competition admin → View competition audit**. Only competition admins can read this cross-team view. It lists team moves, bans, reversed packs and swaps in the configured competition, ordered by the most recent change in UTC. An undone swap shows the original trade time and who received each bonus token. A pack reversal identifies the recorded actor, which may be the admin whose ban automatically rejected a late award.
 
 Search by character, card title, reason or exact record ID. Expand a swap and choose **Trace this copy** to see just that physical card's swaps and any pack reversal. A valid payment can appear in both reversed and kept trades. The award label describes its current validity. Names and titles are current display values. Expand **Record IDs and exact time** for stable references. This is a read-only view over the existing ledgers. For ordinary awards, drops and supporting evidence, use **Review team awards** within your team.
+
+### Managing teams and ownership
+
+With an event configured, use **Profile → Competition admin → Manage teams**. Select a verified player, choose another team or create one with the move, enter a reason and confirm. Admins cannot move themselves or disqualified players. The roster shows current team sizes. Changes affect the single shared roster, including all currently held cards, future pack openings and standings. Refresh other open clients to see them. There are no separate historical roster snapshots yet.
+
+The operator grants access by player ID through the verified character using the role command above. A team move removes a team moderator's grant. Competition admins retain their global role and moderation of their new team. Moves record the actor, player, source, destination, UTC timestamp and reason in the competition audit. They never rewrite trade records.
+
+Migration 010 backfills current owners from the previous view. The immutable collector is card_copies.owner_id. The indexed current_owner_id is updated with the swap, and trade_swaps.x and y index the copy UIDs. Reversals repair only touched UIDs using surviving trades. Reversed awards remain excluded from inventory. Snapshot verification checks ownership against history.
+
+SQLite serializes writers from the first eligibility check through commit or rollback with BEGIN IMMEDIATE. No lock is held during the confirmation dialog. A stale team or move version rejects the change. Reload the roster before trying again. A competing writer can wait up to ten seconds for the lock.

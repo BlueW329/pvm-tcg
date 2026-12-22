@@ -98,3 +98,26 @@ class DiscordTests(unittest.TestCase):
         state = self.start(headers)
         self.client.post("logout",headers=headers)
         self.assertEqual(self.callback(state).headers["location"],"/?discord=failed")
+
+    def test_remember_cookie_expiry_logout_and_origin(self):
+        headers={"X-PvM-Login":"discord"}
+        def remember():
+            url=self.client.post("discord/start?remember=true").json()["url"]
+            self.callback(parse_qs(urlparse(url).query)["state"][0])
+            r=self.client.post("discord/finish",headers=headers)
+            self.assertEqual(r.json(),{"remembered":True,"expiresIn":1209600})
+            cookie=next(v for v in r.headers.get_list("set-cookie") if v.startswith("pvm_remember="))
+            for flag in ("HttpOnly","SameSite=strict","Max-Age=1209600","Path=/api/v1"):
+                self.assertIn(flag,cookie)
+            return self.client.cookies["pvm_remember"]
+        token=remember()
+        self.assertEqual(self.client.get("me",headers=headers).status_code,200)
+        self.assertEqual(self.client.get("me").status_code,401)
+        self.assertEqual(self.client.post("logout",headers=dict(headers,Origin="https://invalid.example")).status_code,401)
+        with patch("backend.accounts.time",return_value=10**10):
+            self.assertEqual(self.client.get("me",headers=headers).status_code,401)
+        self.assertEqual(self.client.post("logout",headers=headers).status_code,204)
+        self.assertNotIn("pvm_remember",self.client.cookies)
+        self.assertEqual(self.client.get("me",headers={"Authorization":"Bearer "+token}).status_code,401)
+        self.complete(self.start())
+        self.assertNotIn("pvm_remember",self.client.cookies)

@@ -12,7 +12,7 @@ from backend import catalogue
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
-    "008_discord.sql", "009_competition.sql",
+    "008_discord.sql", "009_competition.sql", "010_ownership.sql",
 )
 
 
@@ -118,8 +118,8 @@ class Collection:
                 design_id = pack_design(db, pack)
                 now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
-                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at)
-                              VALUES(?,?,0,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now))
+                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at,current_owner_id)
+                              VALUES(?,?,0,?,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now, player))
             return {"pack": self._pack(db, pack_id),
                     "copies": self._copies(db, "p.id=?", pack_id)}
 

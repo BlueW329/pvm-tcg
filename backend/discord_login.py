@@ -72,14 +72,14 @@ def resolve(db, uid, session, now):
     return username
 
 
-def install_discord(router, store, config, limit, bearer, issue):
+def install_discord(router, store, config, limit, bearer, issue, cookie_name):
     import base64
     import hashlib
     import sqlite3
     secure = config.redirect.startswith("https://")
     cookie = dict(httponly=True, secure=secure, samesite="lax", path=PATH)
 
-    def start(request, response, session=None):
+    def start(request, response, session=None, remember=False):
         if str(request.base_url).rstrip("/") + PATH + "/callback" != config.redirect:
             raise HTTPException(400, "Open the site at its configured Discord origin")
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
@@ -90,7 +90,7 @@ def install_discord(router, store, config, limit, bearer, issue):
             db.execute("DELETE FROM discord_handoffs WHERE expires<=?", (now,))
             if session and not db.execute("SELECT 1 FROM sessions WHERE digest=? AND expires>?", (session,now)).fetchone():
                 raise HTTPException(401, "Sign in first")
-            db.execute("INSERT INTO discord_flows VALUES(?,?,?,?)", (digest(state),digest(verifier),session,now+600))
+            db.execute("INSERT INTO discord_flows VALUES(?,?,?,?,?)", (digest(state),digest(verifier),session,now+600,int(remember)))
         response.set_cookie("pvm_flow",verifier,max_age=600,**cookie)
         response.headers.update(HEADERS)
         return {"url":"https://discord.com/oauth2/authorize?"+urlencode(dict(
@@ -98,8 +98,8 @@ def install_discord(router, store, config, limit, bearer, issue):
             state=state,code_challenge=challenge,code_challenge_method="S256"))}
 
     @router.post("/discord/start", dependencies=[Depends(limit)])
-    def begin(request: Request, response: Response):
-        return start(request,response)
+    def begin(request: Request, response: Response, remember: bool=False):
+        return start(request,response,remember=remember)
 
     @router.post("/discord/link", dependencies=[Depends(limit)])
     def link(request: Request, response: Response, token=Depends(bearer)):
@@ -113,7 +113,7 @@ def install_discord(router, store, config, limit, bearer, issue):
             return failed
         with store.connect(write=True) as db:
             flow = db.execute("""DELETE FROM discord_flows WHERE state_hash=? AND browser_hash=?
-                                 AND expires>? RETURNING link_session""",
+                                 AND expires>? RETURNING link_session,remember""",
                               (digest(state),digest(verifier),int(time()))).fetchone()
         if not flow:
             return failed
@@ -123,7 +123,7 @@ def install_discord(router, store, config, limit, bearer, issue):
             now = int(time())
             with store.connect(write=True) as db:
                 username = resolve(db,uid,flow[0],now)
-                db.execute("INSERT INTO discord_handoffs VALUES(?,?,?)", (digest(ticket),username,now+60))
+                db.execute("INSERT INTO discord_handoffs VALUES(?,?,?,?)", (digest(ticket),username,now+60,flow[1]))
         except (httpx.HTTPError,ValueError,TypeError,KeyError,sqlite3.IntegrityError):
             return failed
         response = RedirectResponse("/?discord=finish",303,headers=HEADERS)
@@ -136,9 +136,9 @@ def install_discord(router, store, config, limit, bearer, issue):
         if request.headers.get("X-PvM-Login") != "discord":
             raise HTTPException(401, "Discord login required")
         with store.connect(write=True) as db:
-            row = db.execute("DELETE FROM discord_handoffs WHERE digest=? AND expires>? RETURNING username",
+            row = db.execute("DELETE FROM discord_handoffs WHERE digest=? AND expires>? RETURNING username,remember",
                              (digest(request.cookies.get("pvm_ticket","")),int(time()))).fetchone()
             if not row:
                 raise HTTPException(401, "Discord login expired")
             response.delete_cookie("pvm_ticket",path=PATH)
-            return issue(db,row[0],response)
+            return issue(db,row[0],response,remember=bool(row[1]),previous=request.cookies.get(cookie_name))
