@@ -41,7 +41,8 @@ def configured_app(directory):
     def readiness():
         try:
             with store.connect() as db:
-                if db.execute("SELECT COUNT(*) FROM card_designs").fetchone()[0]==280:
+                if (db.execute("SELECT COUNT(*) FROM card_designs").fetchone()[0]==280
+                        and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 LIMIT 1").fetchone()):
                     return {"ready":True}
         except sqlite3.Error:
             pass
@@ -75,6 +76,7 @@ def backup(directory):
     backups=sorted(p for p in target.iterdir() if re.fullmatch(r"pilot-\d{8}-\d{6}-\d{6}\.sqlite",p.name))
     for old in backups[:-14]:
         old.unlink()
+        Path(str(old)+".teams").unlink(missing_ok=True)
     return target/name
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.collection import MIGRATIONS
+from backend import paired
 
 
 def open_readonly(path):
@@ -27,6 +28,7 @@ def verify(path):
         required = {
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
+            "paired_events", "paired_awards", "frozen_draws",
             "reforges", "forge_inputs", "consumed_cards", "copy_history",
             "leagues", "league_hands", "league_roles", "league_offers", "league_rewards",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
@@ -38,6 +40,9 @@ def verify(path):
         }
         if required.difference(row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")):
             raise ValueError("Missing PvM TCG tables or views")
+        if db.execute("SELECT 1 FROM paired_events").fetchone():
+            paired.attach(db, path)
+            paired.check(db)
         checks = {
             "Banned award still active": """
                 SELECT 1 FROM active_packs p JOIN competition_bans b ON p.playerId=b.playerId
@@ -88,7 +93,7 @@ def verify(path):
                 SELECT ingredient FROM consumed_cards GROUP BY ingredient HAVING count(*)>1""",
             "Pack and copy disagree": """
                 SELECT 1 FROM packs p LEFT JOIN card_copies c ON c.packId=p.id
-                LEFT JOIN league_rewards l ON l.pack=p.id
+                LEFT JOIN frozen_draws l ON l.pack=p.id
                 WHERE (p.openedAt IS NULL)<>(c.copy_id IS NULL) OR c.owner_id<>p.playerId
                    OR c.obtained_at<>p.openedAt OR c.design_id<>p.fixed_design
                    OR (l.pack IS NULL AND c.slot<>0)
@@ -125,6 +130,7 @@ def snapshot(source, destination):
     """SQLite's online backup API includes committed WAL data. Publish only after verification."""
     source, destination = Path(source), Path(destination)
     _require_unused(destination)
+    _require_unused(paired.team_path(destination))
     with closing(open_readonly(source)) as live:
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with TemporaryDirectory(dir=destination.parent) as tmp:
@@ -141,8 +147,15 @@ def snapshot(source, destination):
                     db.execute("DELETE FROM recovery_requests")
                     db.execute("DELETE FROM discord_flows")
                     db.execute("DELETE FROM discord_handoffs")
+                # Rebuild the team receipts from this exact snapshot, avoiding
+                # skew from copying two live files at different instants.
+                db.row_factory = sqlite3.Row
+                if db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS):
+                    paired.flush(db, staged, startup=True)
             report = verify(staged)
             _require_unused(destination)
             # Same-filesystem, atomic create. Unlike replace(), a racing file cannot be overwritten.
+            if paired.team_path(staged).exists():
+                os.link(paired.team_path(staged), paired.team_path(destination))
             os.link(staged, destination)
             return report

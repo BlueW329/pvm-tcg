@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Response, Request
 from pydantic import Field
 
 from backend.team_cards import team_eligible
-from backend import events
+from backend import events, paired
 from backend.reforge import RECIPES, reforge
 from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
 
@@ -71,6 +71,9 @@ def play(db, event, actor, cmd=None, *, settle=False):
     now = events.now()
     action = cmd.action if cmd else "view"
     admin = bool(db.execute("SELECT 1 FROM competition_admins WHERE playerId=?", (actor,)).fetchone())
+    if paired.enabled(db, event):
+        require(not cmd, "Competitive actions are disabled for two-pack events")
+        return dict(enabled=False, dual=True, admin=admin)
     if action in ("enable", "role"):
         events.organizer(db, actor)
     if action == "enable":

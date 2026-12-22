@@ -1,6 +1,6 @@
 # Stage 1 · One drop, two independent packs
 
-**Approved for new events.** The [rules](../backend/league_awards.py) and [synthetic example](../tests/fixtures/league-awards.json) define the initial award before trading and reforging. The live award path still uses the shared-copy model. [Stage 2](league-roadmap.md) will write the paired receipts to separate databases. Existing events keep their original receipts and rules.
+**Approved for new events.** The [rules](../backend/league_awards.py) and [synthetic example](../tests/fixtures/league-awards.json) define the initial award before trading and reforging. New events created with `dual: true` use paired receipts in separate databases. The default API mode remains shared for compatibility. Existing events keep their original receipts and rules.
 
 ## What an organiser should expect
 
@@ -24,7 +24,13 @@ Captains spend shared team tokens and reforge competitive copies. Players can in
 
 Run `python -m unittest backend.test_league_awards`. Each step's expected result is the next step's starting state. The four lists hold pending personal pack IDs, opened personal copy IDs, Red copy IDs and Blue copy IDs. For example, drop d1 awards two copies of the same design. Red receives t1/0 and t1/1 while p1 is still unopened. Opening p1 reveals p1/0 and p1/1. Neither ID is shared with Red.
 
-Use this same timeline for the persistence tests in stage 2. In-memory replay checks the rules. Concurrent requests, crash recovery and durable duplicate prevention still need database tests.
+Run `python -m unittest backend.test_paired` for the persistent timeline, concurrent approval and opening, failure between writes, restart and restore checks.
+
+## Delivery and recovery
+
+Schema 16 adds an immutable draw record and a pending delivery flag to the personal database. Approval commits these together with the original pack. Team receipts and separate physical copies live in the adjacent `.teams` SQLite database. Unassigned and retired receipts never count as playable holdings. A reversal preserves the receipt. Each write retries pending deliveries, and restarting the server reconciles the team store. Pending work makes the pilot health check return 503. Check the original submission after a timeout before trying again.
+
+Back up before upgrading. Keep both database files private. The backup and restore commands publish the primary file and its `.teams` companion for paired events. The companion is built from the same frozen approvals, assignments and corrections as the main snapshot. Run `verify-db` to check both. Evidence and registration files still need their own backups. Before enabling independent trades and spending in stage 5, extend recovery to preserve those future operations too.
 
 ## Website filter available now
 

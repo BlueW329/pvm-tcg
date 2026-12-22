@@ -27,6 +27,8 @@ def trade(store, event, a, x, b, y):
         web_event = db.execute("SELECT id FROM events WHERE start=? AND end=?",
                                (event["start"], event["end"])).fetchone()
         key = web_event[0] if web_event else None
+        if key and db.execute("SELECT 1 FROM paired_events WHERE event=?", (key,)).fetchone():
+            raise ValueError("Competitive actions are disabled for two-pack events")
         for player, card in ((a,x),(b,y)):
             owner = db.execute(f"""
                 SELECT m.teamId FROM held_cards c JOIN active_packs p ON p.id=c.packId

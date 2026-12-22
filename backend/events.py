@@ -46,6 +46,7 @@ class Input(BaseModel):
 
 
 class Competition(Input):
+    dual: bool = False
     name: str = Field(min_length=1,max_length=80)
     start: str
     end: str
@@ -123,6 +124,8 @@ def install_events(app,store,identify,legacy,directory=None):
             fields=[dict(id=f"q{i}",label=q) for i,q in enumerate(body.questions,1)]
             db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
                        (key,body.name,body.closes,body.start,body.end,json.dumps(fields),actor,now()))
+            if body.dual:
+                db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps({"version":"dual-v1"})))
             return lookup(db,key)
 
     @app.get("/api/v1/events/{key}/form")

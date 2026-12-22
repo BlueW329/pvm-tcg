@@ -23,6 +23,8 @@ def issue(store, player, batch, event, *, pilot=False):
             if not active or not event or event.get("id")!=active["id"]:
                 raise HTTPException(409,"Choose a competition currently in progress")
         if active:
+            if db.execute("SELECT 1 FROM paired_events WHERE event=?", (active["id"],)).fetchone():
+                raise HTTPException(409,"Practice packs are disabled for two-pack events")
             event=dict(active)
             if not db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
                               (event["id"],player)).fetchone():

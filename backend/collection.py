@@ -7,14 +7,14 @@ from uuid import uuid4
 
 from backend.team_cards import team_eligible
 from backend.draws import pack_design
-from backend import catalogue
+from backend import catalogue, paired
 
 
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
     "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql", "013_league.sql", "014_reforge.sql",
-    "015_team_moves.sql",
+    "015_team_moves.sql", "016_paired.sql",
 )
 
 
@@ -25,7 +25,8 @@ class OutsideRoster(ValueError):
 class Collection:
     def __init__(self, path):
         self.path = path
-        with self.connect(write=True) as db:
+        self.pairing = len(MIGRATIONS) >= 16
+        with self.connect(write=True, startup=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if not 0 <= version <= len(MIGRATIONS):
                 raise RuntimeError(f"Unknown database version {version}")
@@ -40,7 +41,7 @@ class Collection:
                 catalogue.sync(db)
 
     @contextmanager
-    def connect(self, *, write=False):
+    def connect(self, *, write=False, startup=False):
         db = sqlite3.connect(self.path, autocommit=True, timeout=10)
         try:
             db.row_factory = sqlite3.Row
@@ -49,6 +50,8 @@ class Collection:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
             db.execute("COMMIT")
+            if write and self.pairing:
+                paired.flush(db, self.path, startup=startup)
         finally:
             db.close()  # Rolls back an unfinished transaction on errors.
 
@@ -86,7 +89,7 @@ class Collection:
                            (links[0][0] if len(links) == 1 else None,
                             "Item " + row["itemId"], row["id"]))
             pack_id = uuid4().hex
-            match=db.execute("""SELECT e.name,r.playerId FROM events e
+            match=db.execute("""SELECT e.name,r.playerId,e.id FROM events e
                 LEFT JOIN registrations r ON r.eventId=e.id AND r.playerId=?
                 WHERE e.start<=? AND e.end>?""",(row["playerId"],row["occurredAt"],row["occurredAt"])).fetchone()
             if match:
@@ -99,7 +102,8 @@ class Collection:
             """, (pack_id, row["playerId"], key, rule, row["occurredAt"], event,
                   mapped[0] if rule == "mapped-v1" else None))
             db.execute("INSERT INTO pack_drops VALUES(?,?)", (pack_id, row["id"]))
-            if match and rule == "standard-v1":
+            dual = match and self.pairing and paired.freeze(db, match["id"], pack_id, encounter_id)
+            if match and not dual and rule == "standard-v1":
                 from backend.league import issue
                 issue(db, pack_id, row, encounter_id)
             return self._pack(db, pack_id)
@@ -148,7 +152,7 @@ class Collection:
                 raise LookupError("Pack not found")
             if pack["openedAt"] is None:
                 import json
-                frozen = db.execute("SELECT designs FROM league_rewards WHERE pack=?", (pack_id,)).fetchone()
+                frozen = db.execute("SELECT designs FROM frozen_draws WHERE pack=?", (pack_id,)).fetchone()
                 designs = json.loads(frozen[0]) if frozen else [pack_design(db, pack)]
                 now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
