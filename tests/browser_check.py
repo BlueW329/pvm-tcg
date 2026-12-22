@@ -428,7 +428,14 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#refresh")).to_be_enabled()
                 expect(player.locator('#dropsWorkspace [data-claims="queue"]')).to_have_attribute("aria-pressed","true")
                 fits(player)
-                player.click('[data-nav="packs"]')
+                # Start a real queue reload and leave during the same JS turn,
+                # before its response can resolve. A stale result must stay offscreen.
+                player.evaluate("""async () => {
+                    const pending=dropsMain();
+                    document.querySelector('[data-nav="packs"]').click();
+                    await pending;
+                }""")
+                expect(player.locator('dialog[open]')).to_have_count(0)
                 expect(player.locator(".packOrigin")).to_contain_text("TzKal-Zuk · Sword fragment")
                 player.locator("[data-open]").first.click()
                 expect(player.locator("#openNext")).to_contain_text("Open next pack (9)")

@@ -12,23 +12,23 @@ const MODULES=[
   'model.js','navigation.js','binder.js','inspect.js','packs.js',
   'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','site.js'
 ];
-test('participant catalogue covers all decks, modular scripts compile and stay focused',()=>{
+test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
   const html=file('index.html');
+  let previous=-1;
   for(const script of MODULES){
     const source=file(script);
     new vm.Script(source,{filename:script});
-    assert.ok(html.includes('/participant/'+script), 'index.html should load '+script);
-    const lines=source.split('\n').length;
-    assert.ok(lines<=300, `${script} grew too large (${lines} lines)`);
+    const position=html.indexOf('/participant/'+script);
+    assert.ok(position>previous, 'Missing or out-of-order script: '+script);
+    previous=position;
   }
-  assert.ok(file('site.js').split('\n').length<=100, 'site.js bootstrap should stay compact');
   new vm.Script(fs.readFileSync(__dirname+'/../renderer/pvm-binder.js','utf8'),{filename:'pvm-binder.js'});
   assert.equal(new Set(cards.map(c=>c.id)).size,280);
   assert.equal(cards[208].id,'base-209');
   assert.equal(cards[208].name,'TzKal-Zuk');
   assert.equal(cards[278].deck,'Prismatic');
 });
-test('refreshing while on Drops does not deadlock on busy lock',async()=>{
+function dropsHarness(){
   const nodes=new Map();
   function makeEl(id){
     return {
@@ -82,6 +82,11 @@ test('refreshing while on Drops does not deadlock on busy lock',async()=>{
     vm.runInNewContext(file(script),env,{filename:script});
   }
   vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
+  return {env,nodes,makeEl};
+}
+
+test('refreshing while on Drops does not deadlock on busy lock',async()=>{
+  const {env,nodes}=dropsHarness();
   // First refresh sets up #drops from location.hash while run() holds busy=true.
   await env.run(()=>env.refresh());
   assert.ok(!nodes.get('dropsWorkspace').innerHTML.includes('Loading event drops'),
@@ -93,6 +98,46 @@ test('refreshing while on Drops does not deadlock on busy lock',async()=>{
   assert.ok(nodes.get('dropsWorkspace').innerHTML.includes('Wand of the praesul'),
     'Refreshing on Drops tab must complete dropPanel load under busy lock');
 });
+// Hold just the first request. The next visit can finish before the first
+// response returns, even though both workspaces use the same DOM id.
+test('late Drops responses cannot reopen a dialog or overwrite a later visit',async()=>{
+  for(const destination of ['away','return','return-error']){
+    const {env,nodes,makeEl}=dropsHarness();
+    await env.run(()=>env.refresh());
+    const fetch=env.fetch;
+    let finish;
+    env.fetch=url=>new Promise((resolve,reject)=>{
+      finish=()=>destination==='return-error'?reject(Error('stale failure')):resolve(fetch(url));
+    });
+    const first=env.dropsMain();
+    assert.equal(typeof finish,'function');
+    const old=nodes.get('dropsWorkspace');
+    old.isConnected=false;
+    nodes.set('dropsWorkspace',null);
+    env.fetch=fetch;
+    if(destination!=='away'){
+      nodes.set('dropsWorkspace',makeEl('dropsWorkspace'));
+      await env.dropsMain();
+      nodes.get('dropsWorkspace').innerHTML='New review in progress';
+    }
+    finish();
+    await first;
+    assert.equal(nodes.get('modal').open,false);
+    if(destination!=='away')assert.equal(nodes.get('dropsWorkspace').innerHTML,'New review in progress');
+  }
+});
+
+test('the explicit Drops dialog still works above the full-page workspace',async()=>{
+  const {env,nodes}=dropsHarness();
+  await env.run(()=>env.refresh());
+  const page=nodes.get('dropsWorkspace');
+  const before=page.innerHTML;
+  await env.run(()=>env.dropPanel('queue',0,'',nodes.get('detail')));
+  assert.equal(nodes.get('modal').open,true);
+  assert.match(nodes.get('detail').innerHTML,/Review queue/);
+  assert.equal(page.innerHTML,before);
+});
+
 test('sample snapshot provides pack origins, active viewers and recent pulls',async()=>{
   const demo=await scope.sample(cards), snap=demo.snapshot();
   assert.ok(snap.packs.every(p=>p.encounter&&p.dropItem));

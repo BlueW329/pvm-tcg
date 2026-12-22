@@ -100,6 +100,7 @@ function discordStart(){
   });
 }
 function login(){
+  releaseDropImages($('dropsWorkspace'));
   clearInterval(hiscoreTimer);hiscoreTimer=0;
   selectedEvent='';eventList=[];$('eventBar').hidden=true;
   $('nav').replaceChildren();$('profile').hidden=true;
@@ -159,6 +160,7 @@ function drawNav(){
   }).join('');
 }
 async function draw(){
+  releaseDropImages($('dropsWorkspace'));
   drawNav();
   await viewRegistry()[section][1]();
 }
@@ -167,14 +169,16 @@ async function draw(){
 async function dropsMain(){
   if(!hasDropsTab()){go('personal');return}
   main.innerHTML=heading()+`<div id="dropsWorkspace" class="panel workspacePanel"><p>Loading event drops…</p></div>`;
+  const host=$('dropsWorkspace');
+  const event=selectedEvent;
   try{
-    await dropPanel(mainDropView,mainDropOffset,'','main');
+    await dropPanel(mainDropView,mainDropOffset,'',host);
   }catch(error){
-    const host=$('dropsWorkspace');
-    if(host&&host.isConnected){
+    // A previous visit must not replace a newer workspace with a retry message.
+    if(host && host===$('dropsWorkspace') && event===selectedEvent){
       host.innerHTML=`<p id="reviewStatus" role="status">${esc(error.message)}</p><button id="retryDrops" class="gold">Retry</button>`;
       $('retryDrops').onclick=()=>run(()=>dropsMain());
-    }else status(error.message,true);
+    }
   }
 }
 async function refresh(existingUser=null,options={}){

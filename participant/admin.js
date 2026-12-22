@@ -134,7 +134,7 @@ async function competitionPanel(){
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`,true);
   const target=$('target'),impact=$('impact');
-  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'','modal'));
+  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'',detail));
   $('reviewEvent').hidden=!event.id;
   $('reviewEvent').onclick=()=>reviewAwards(event);
   $('teamsOpen').onclick=()=>run(manageTeams);
