@@ -106,8 +106,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         return store.binder(player, team=True,event=event)
 
     @app.get("/api/v1/hiscores")
-    def hiscores(player: str = Depends(identify),event=Depends(selected_event)):
-        return standings(store, player, event)
+    def hiscores(background: bool = False, player: str = Depends(identify), event=Depends(selected_event)):
+        return standings(store, player, event, track_viewer=not background, include_viewers=True)
 
     @app.get("/")
     def website():

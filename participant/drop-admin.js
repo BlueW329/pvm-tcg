@@ -1,5 +1,7 @@
 'use strict';
-async function dropAdmin(offset=0,message=''){
+async function dropAdmin(offset=0,message='',host=null){
+  if(host)dropTarget=host;
+  const root=dropHost();
   const d=await api('claims/admin?offset='+offset);
   const event=eventList.find(x=>x.id===selectedEvent);
   dropScreen('Drop administration',`
@@ -21,20 +23,20 @@ async function dropAdmin(offset=0,message=''){
       <small>${utc(h.created)}</small></summary><p>${esc(h.reason)}</p>
       ${h.claimId?`<button data-audit-claim="${h.claimId}">Inspect submission</button>`:''}
       <p class="refs">${esc(JSON.stringify(h.details))}</p></details>`).join('')||'<p>No activity.</p>'}
-    <div id="dropPager"></div>`,message);
-  dropClick('reviewQueue',()=>dropPanel('queue'));
-  dropClick('cleanup',()=>batchPreview({action:'delete',limit:Number($('cleanupLimit').value)},event.name));
+    <div id="dropPager"></div>`,message,root);
+  dropClick('reviewQueue',()=>dropPanel('queue',0,'',root));
+  dropClick('cleanup',()=>batchPreview({action:'delete',limit:Number(dropNode('#cleanupLimit').value)},event.name,root));
   dropClick('retryFiles',async()=>{
     const r=await api('claims/retry-cleanup',{});
-    await dropAdmin(0,r.failed?'Some files could not be deleted. Check file permissions.':'Cleanup complete.');
+    await dropAdmin(0,r.failed?'Some files could not be deleted. Check file permissions.':'Cleanup complete.',root);
   });
-  for(const b of detail.querySelectorAll('[data-audit-claim]'))b.onclick=()=>run(async()=>{
-    await readDrop(b.dataset.auditClaim,await api('claims'),()=>dropAdmin(offset));
+  for(const b of dropHost().querySelectorAll('[data-audit-claim]'))b.onclick=()=>run(async()=>{
+    await readDrop(b.dataset.auditClaim,await api('claims'),()=>dropAdmin(offset,'',root));
   });
   // Role changes affect future reviews. Keep the historical correction action
   // available even for a banned player or someone whose grant was removed.
-  $('reviewer').onchange=e=>{
-    const p=d.players[e.target.value],node=$('reviewerActions');
+  dropNode('#reviewer').onchange=e=>{
+    const p=d.players[e.target.value],node=dropNode('#reviewerActions');
     node.replaceChildren();
     if(!p)return;
     if(!p.admin&&(!p.banned||p.granted)){
@@ -44,24 +46,26 @@ async function dropAdmin(offset=0,message=''){
         const reason=prompt(b.textContent+' for '+p.name+' in '+event.name+'? Enter an audit reason.');
         if(!reason?.trim())return;
         await api('claims/role/'+p.id,{grant:!p.granted,reason});
-        await dropAdmin(0,'Verifier access updated for '+p.name+'.');
+        await dropAdmin(0,'Verifier access updated for '+p.name+'.',root);
       });
       node.append(b);
     }
     if(p.approvals){
       const b=document.createElement('button');
       b.className='danger';b.textContent='Review revocation of '+p.approvals+' approvals';
-      b.onclick=()=>run(()=>batchPreview({action:'revoke',target:p.id},event.name));node.append(b);
+      b.onclick=()=>run(()=>batchPreview({action:'revoke',target:p.id},event.name,root));node.append(b);
     }
   };
-  pager(offset,d.more,25,n=>dropAdmin(n));
+  pager(offset,d.more,25,n=>dropAdmin(n,'',root));
 }
 
 // Use the server's impact report and confirmation phrase. The limit counts
 // submissions, while the deletion confirmation counts individual images.
-async function batchPreview(body,eventName){
+async function batchPreview(body,eventName,host=null){
+  if(host)dropTarget=host;
+  const root=dropHost();
   const res=await api('claims/batch',body),del=body.action==='delete',s=res.summary;
-  if(!res.count)return dropAdmin(0,'No eligible records remain.');
+  if(!res.count)return dropAdmin(0,'No eligible records remain.',root);
   const impact=del?`Permanently delete ${s.images} original screenshots and their previews from ${s.submissions} submissions (${(s.bytes/1048576).toFixed(1)} MiB of originals). This cannot be undone. Cards, decisions and hashes remain. Copies in separate backups are unaffected.`:
     `Revoke ${s.packs} awards verified by ${s.verifier}, including ${s.cards} opened cards across ${s.players} collectors. Undo ${s.trades} trades and issue ${s.compensation} compensation credits. This removes their verifier grant. Admin permissions are unchanged. This cannot be undone.`;
   dropScreen(del?'Delete original evidence?':'Revoke verified awards?',`
@@ -69,9 +73,9 @@ async function batchPreview(body,eventName){
     <button id="cancelBatch">Cancel and go back</button>
     <form id="confirmBatch"><label>Audit reason<input name="reason" maxlength="500" required></label>
     <label>Type <b>${esc(res.phrase)}</b> to continue<input name="confirmation" required autocomplete="off"></label>
-    <button class="danger" disabled>${del?'Delete permanently':'Revoke awards'}</button></form>`);
-  dropClick('cancelBatch',()=>dropAdmin());
-  const form=$('confirmBatch');
+    <button class="danger" disabled>${del?'Delete permanently':'Revoke awards'}</button></form>`,'',root);
+  dropClick('cancelBatch',()=>dropAdmin(0,'',root));
+  const form=dropNode('#confirmBatch');
   form.oninput=()=>form.querySelector('button').disabled=form.elements.confirmation.value!==res.phrase||!form.elements.reason.value.trim();
   form.onsubmit=e=>{
     e.preventDefault();
@@ -81,7 +85,7 @@ async function batchPreview(body,eventName){
       // changed, the server refuses the batch and requires a fresh preview.
       const result=await api('claims/batch',{...body,token:res.token,...Object.fromEntries(new FormData(form))});
       await refresh();
-      await dropAdmin(0,result.failed?'Some files could not be removed. Retry cleanup below.':del?'Evidence deleted.':'Awards revoked.');
+      await dropAdmin(0,result.failed?'Some files could not be removed. Retry cleanup below.':del?'Evidence deleted.':'Awards revoked.',root);
     });
   };
 }

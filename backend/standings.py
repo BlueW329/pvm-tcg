@@ -1,5 +1,11 @@
 """One optional collection event on the local server, with a fixed roster."""
 from datetime import datetime
+from threading import Lock
+from time import time as viewer_clock
+
+VIEWER_WINDOW = 600
+TIERS = ("Prismatic", "Dragon", "Rune", "Mithril", "Steel", "Bronze")
+_VIEWER_LOCK = Lock()
 
 
 def event_window(name, start, end):
@@ -15,15 +21,31 @@ def event_window(name, start, end):
     return dict(name=name, start=start, end=end)
 
 
-def standings(store, player, event):
+def _scope_key(event):
+    if not event:
+        return "all"
+    return event.get("id") or f"{event['name']}:{event['start']}:{event['end']}"
+
+
+def standings(store, player, event, *, track_viewer=False, include_viewers=False):
+    start_bound = event["start"] if event else ""
+    end_bound = event["end"] if event else "Z"
+    ban_start = event["start"] if event else None
+    ban_end = event["end"] if event else None
     with store.connect() as db:
         team = db.execute("SELECT teamId FROM players WHERE id=?", (player,)).fetchone()[0]
-        key=event.get("id") if event else None
+        key = event.get("id") if event else None
         if key:
-            registration=db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",(key,player)).fetchone()
-            team=registration[0] if registration else None
+            registration = db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?", (key, player)).fetchone()
+            team = registration[0] if registration else None
+        player_banned = bool(event and db.execute(
+            "SELECT 1 FROM competition_bans WHERE playerId=? AND starts=? AND ends=?",
+            (player, ban_start, ban_end)
+        ).fetchone())
         rows = db.execute("""
-            SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId, COALESCE(v.name, m.id) AS name, c.design_id AS designId, d.kind
+            SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId,
+                   COALESCE(v.name, m.id) AS name,
+                   c.design_id AS designId, d.kind, d.material, d.slot
             FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
@@ -34,8 +56,65 @@ def standings(store, player, event):
             WHERE (? IS NULL OR r.playerId IS NOT NULL) AND (v.name IS NOT NULL OR m.id=?) AND NOT EXISTS (
                 SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
             )
-        """, (key,key,event["start"] if event else "", event["end"] if event else "Z", key,player,
-              event["start"] if event else None,event["end"] if event else None)).fetchall()
+        """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
+
+        pulls = db.execute("""
+            SELECT COALESCE(v.name, m.id) AS collector,
+                   CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS team,
+                   d.title, d.material, d.kind, d.number, h.obtained_at AS obtainedAt
+            FROM held_cards h
+            JOIN active_packs p ON p.id=h.packId
+            JOIN card_designs d ON d.design_id=h.design_id
+            JOIN players m ON m.id=h.holder
+            LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
+            LEFT JOIN characters ch ON ch.playerId=m.id
+            LEFT JOIN verified_names v ON v.characterId=ch.id
+            WHERE p.earnedAt>=? AND p.earnedAt<?
+              AND (? IS NULL OR r.playerId IS NOT NULL)
+              AND (v.name IS NOT NULL OR m.id=?)
+              AND NOT EXISTS (
+                  SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+              )
+            ORDER BY h.obtained_at DESC, h.sequence DESC LIMIT 8
+        """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
+
+        viewers = []
+        if track_viewer or include_viewers:
+            scope = _scope_key(event)
+            now_ts = float(viewer_clock())
+            with _VIEWER_LOCK:
+                presence = getattr(store, "_hiscore_viewers", None)
+                if presence is None:
+                    presence = {}
+                    setattr(store, "_hiscore_viewers", presence)
+                expired = [k for k, ts in presence.items() if now_ts - ts > VIEWER_WINDOW]
+                for k in expired:
+                    del presence[k]
+                if track_viewer and not player_banned:
+                    presence[(scope, player)] = now_ts
+                active = sorted(
+                    ((pid, ts) for (sk, pid), ts in presence.items() if sk == scope),
+                    key=lambda item: (-item[1], item[0])
+                )
+            for pid, ts in active:
+                info = db.execute("""
+                    SELECT COALESCE(v.name, m.id) AS name,
+                           CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS team
+                    FROM players m
+                    LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
+                    LEFT JOIN characters ch ON ch.playerId=m.id
+                    LEFT JOIN verified_names v ON v.characterId=ch.id
+                    WHERE m.id=? AND NOT EXISTS (
+                        SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+                    )
+                """, (key, key, pid, ban_start, ban_end)).fetchone()
+                if info:
+                    viewers.append(dict(
+                        name=info["name"],
+                        team=info["team"],
+                        mine=pid == player,
+                        secondsAgo=max(0, int(now_ts - ts)),
+                    ))
 
     def rank(group, label, current):
         entries = {}
@@ -43,18 +122,35 @@ def standings(store, player, event):
             group_id = row[group]
             if group_id is None:
                 continue
-            entry = entries.setdefault(group_id, dict(name=row[label], mine=group_id == current,
-                                                 standard=set(), joker=set()))
+            entry = entries.setdefault(group_id, dict(
+                name=row[label],
+                mine=group_id == current,
+                standard=set(),
+                joker=set(),
+                bosses=set(),
+                tiers={tier: set() for tier in TIERS},
+            ))
             if row["kind"]:
                 entry[row["kind"]].add(row["designId"])
+                if row["kind"] == "standard":
+                    entry["bosses"].add(row["slot"])
+                if row["material"] in entry["tiers"]:
+                    entry["tiers"][row["material"]].add(row["designId"])
         ranked = sorted(entries.values(), key=lambda e: (-len(e["standard"]), e["name"].lower()))
         previous = None
         for index, entry in enumerate(ranked, 1):
-            for kind in ("standard", "joker"):
+            for kind in ("standard", "joker", "bosses"):
                 entry[kind] = len(entry[kind])
+            entry["tiers"] = {tier: len(designs) for tier, designs in entry["tiers"].items() if designs}
             if entry["standard"] != previous:
                 previous, position = entry["standard"], index
             entry["position"] = position
         return ranked
 
-    return dict(event=event, players=rank("id", "name", player), teams=rank("teamId", "teamId", team))
+    return dict(
+        event=event,
+        players=rank("id", "name", player),
+        teams=rank("teamId", "teamId", team),
+        recentPulls=[dict(p) for p in pulls],
+        viewers=viewers,
+    )

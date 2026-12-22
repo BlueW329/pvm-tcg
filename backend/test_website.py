@@ -1,6 +1,7 @@
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -16,9 +17,10 @@ class WebsiteTests(TestCase):
         self.store = Collection(Path(tmp.name) / "web.sqlite")
         seed(self.store)
         self.event = event_window("League", FIXTURE["drop"]["occurredAt"], "2026-12-22T00:00:00Z")
-        self.client = TestClient(make_app(self.store, {"test": "player-a"}, self.event),
+        self.client = TestClient(make_app(self.store, {"test": "player-a", "other": "player-b"}, self.event),
                                  base_url="http://localhost")
         self.headers = {"Authorization": "Bearer test"}
+        self.other_headers = {"Authorization": "Bearer other"}
 
     def test_assets_and_scope(self):
         self.assertIn('data-mode="server"', self.client.get("/").text)
@@ -36,8 +38,8 @@ class WebsiteTests(TestCase):
             for suffix in "abc":
                 char = "character-" + suffix if suffix != "c" else "c"
                 db.execute("INSERT INTO verified_names VALUES(?,?,0)", (suffix, char))
-        def scores():
-            return self.client.get("/api/v1/hiscores", headers=self.headers).json()
+        def scores(headers=None):
+            return self.client.get("/api/v1/hiscores", headers=headers or self.headers).json()
         def award(suffix, source, stamp):
             pack = self.store.accept(dict(FIXTURE["drop"], characterId="character-" + suffix,
                                                 sourceId=source, occurredAt=stamp,
@@ -52,6 +54,26 @@ class WebsiteTests(TestCase):
         self.assertEqual(board["event"], self.event)
         self.assertEqual([x["position"] for x in board["players"]], [1, 1, 3])
         self.assertEqual([x["standard"] for x in board["teams"]], [1, 0])
+        self.assertEqual(board["teams"][0]["bosses"], 1)
+        self.assertEqual(board["teams"][0]["tiers"], {"Dragon": 1})
         self.assertTrue(board["teams"][0]["mine"])
+        self.assertEqual(len(board["recentPulls"]), 3)
+        self.assertEqual(board["recentPulls"][0]["material"], "Dragon")
         with self.assertRaises(ValueError):
             event_window("bad", self.event["end"], self.event["start"])
+
+    def test_hiscores_viewer_presence_expires_after_ten_minutes(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Noir','character-a',0)")
+            db.execute("INSERT INTO verified_names VALUES('Ember','character-b',0)")
+        with patch("backend.standings.viewer_clock", return_value=1000.0):
+            first = self.client.get("/api/v1/hiscores", headers=self.headers).json()
+            self.assertEqual([v["name"] for v in first["viewers"]], ["Noir"])
+            self.assertTrue(first["viewers"][0]["mine"])
+        with patch("backend.standings.viewer_clock", return_value=1120.0):
+            both = self.client.get("/api/v1/hiscores", headers=self.other_headers).json()
+            self.assertEqual([v["name"] for v in both["viewers"]], ["Ember", "Noir"])
+            self.assertEqual([v["secondsAgo"] for v in both["viewers"]], [0, 120])
+        with patch("backend.standings.viewer_clock", return_value=1605.0):
+            expired = self.client.get("/api/v1/hiscores", headers=self.other_headers).json()
+            self.assertEqual([v["name"] for v in expired["viewers"]], ["Ember"])

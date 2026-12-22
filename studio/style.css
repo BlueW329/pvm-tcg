@@ -1,3 +1,10 @@
+@font-face{
+  font-family:'Cinzel';
+  src:url('../renderer/cinzel.woff2') format('woff2');
+  font-weight:600 800;
+  font-style:normal;
+  font-display:swap;
+}
 *{box-sizing:border-box}
 body{margin:0;background:#0d1017;color:#eff3fc;font:14px/1.45 system-ui,sans-serif;color-scheme:dark}
 header,nav,.row,footer,.tools{display:flex;align-items:center;gap:8px}

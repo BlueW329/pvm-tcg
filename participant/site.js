@@ -6,10 +6,12 @@ const demo=document.documentElement.dataset.mode==='demo';
 const narrow=matchMedia('(max-width: 720px)'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let token='', user, cards, preview, data, page=0, deck='Bronze', section='personal', group='players';
 let lite=false, busy=false, notice, turning=false;
+let binderFilter='all', binderQuery='', dropBadge=0, modalStack=[], suppressHash=false, hiscoreTimer=0;
 const icons={
   personal:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
   team:'M16 21v-2a6 6 0 0 0-12 0v2 M10 3a4 4 0 1 0 .01 0 M17 4q6 3 0 7m1 3q4 1 4 7',
   packs:'M4 3h16v18H4z M4 6h16M4 18h16M12 8l3 4-3 4-3-4z',
+  drops:'M12 3l4 7h5l-4 5 2 6-7-4-7 4 2-6-4-5h5z',
   scores:'M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 1h10',
   left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', down:'M6 9l6 6 6-6',
   refresh:'M20 10a8 8 0 1 0 0 5M20 4v6h-6'
@@ -19,19 +21,50 @@ const esc=v=>String(v).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
 const utc=v=>v.slice(0,16).replace('T',' ')+' UTC';
 const num=n=>String(n).padStart(3,'0');
 const decks=['Bronze','Steel','Mithril','Rune','Dragon','Prismatic'];
+const standardTiers=['Dragon','Rune','Mithril','Steel','Bronze'];
 const pages=()=>narrow.matches?9:18;
 const motion=()=>!lite&&!reduced.matches;
-const views={personal:['My binder',binder],team:['Team binder',binder],packs:['Packs',packs],scores:['Hiscores',scores]};
-function status(msg){
-  clearTimeout(notice); $('status').textContent=msg; $('status').hidden=false;
-  notice=setTimeout(()=>$('status').hidden=true,4200);
+const views={
+  personal:['My binder',binder],
+  team:['Team binder',binder],
+  packs:['Packs',packs],
+  drops:['Drops',dropsMain],
+  scores:['Hiscores',scores]
+};
+function activeEvent(){
+  return eventList.find(e=>e.id===selectedEvent);
 }
-function show(html){
+function hasDropsTab(){
+  const active=activeEvent();
+  return !!(active&&active.id&&!active.banned);
+}
+function agoLabel(seconds){
+  if(seconds==null||seconds<45)return 'just now';
+  const mins=Math.floor(seconds/60);
+  return mins<1?'<1m ago':mins+'m ago';
+}
+function status(msg,isError=false){
+  clearTimeout(notice);
+  const el=$('status');
+  el.textContent=msg;
+  el.classList.toggle('error',!!isError);
+  el.hidden=false;
+  notice=setTimeout(()=>el.hidden=true,4200);
+}
+function show(html,wide=false){
+  if(modal.open&&detail.innerHTML&&!suppressHash){
+    modalStack.push({html:detail.innerHTML,wide:modal.classList.contains('wide')});
+  }
   detail.innerHTML=html;
+  modal.classList.toggle('wide',!!wide||!!detail.querySelector('.review,.ledger,.events,.drops'));
   modal.setAttribute('aria-label',detail.querySelector('h2')?.textContent||'Details');
-  if(!modal.open)modal.showModal();
+  if(!modal.open){
+    modalStack=[];
+    modal.showModal();
+  }
   modal.scrollTop=0;
 }
+modal.addEventListener('close',()=>{modalStack=[];modal.classList.remove('wide')});
 $('close').onclick=()=>modal.close();
 $('lite').onclick=()=>{
   lite=!lite; document.body.classList.toggle('lite',lite); $('lite').setAttribute('aria-pressed',String(lite));
@@ -52,6 +85,10 @@ async function api(path,body,blob=false){
   }
   return result;
 }
+function activeStatusNode(){
+  const root=modal.open?detail:main;
+  return root.querySelector('#reviewStatus');
+}
 async function run(action){
   if(busy)return;
   busy=true;
@@ -59,8 +96,9 @@ async function run(action){
   const controls=['profile','reviewTeam','exit'].map($).filter(Boolean);
   for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
-    if(modal.open&&$('reviewStatus')){$('reviewStatus').textContent=error.message;$('reviewStatus').scrollIntoView({block:'nearest'})}
-    else status(error.message)
+    const msgNode=activeStatusNode();
+    if(msgNode){msgNode.textContent=error.message;msgNode.scrollIntoView({block:'nearest'})}
+    else status(error.message,true)
   }finally{
     busy=false;
     eventControlsBusy(false);
@@ -107,8 +145,8 @@ async function auditPanel(event){
     <option value="trade">Kept trades</option></select></label><button class="gold">Search</button></form>
     <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
     <button id="auditMore" hidden>Show older records</button>
-    <button id="auditBack">Back to competition admin</button></section>`);
-  const form=$('auditSearch'),rows=$('auditRows'),more=$('auditMore'),message=$('reviewStatus');
+    <button id="auditBack">Back to competition admin</button></section>`,true);
+  const form=$('auditSearch'),rows=$('auditRows'),more=$('auditMore'),message=activeStatusNode();
   let params;
   async function load(reset){
     if(reset){
@@ -153,7 +191,7 @@ async function manageTeams(){
       <label>Reason for move<input name="reason" required maxlength="500"></label>
       <button class="gold" disabled>Confirm team move</button>
     </form>
-    <p id="reviewStatus" role="status"></p><button id="teamsBack">Back to competition admin</button></section>`);
+    <p id="reviewStatus" role="status"></p><button id="teamsBack">Back to competition admin</button></section>`,true);
   const form=$('movePlayer'),{player,destination,newTeam,reason}=form.elements;
   const submit=form.querySelector('button');
   const selected=()=>players.find(p=>p.id===player.value);
@@ -188,7 +226,7 @@ async function manageTeams(){
         await refresh();
         if(form.isConnected){
           await manageTeams();
-          $('reviewStatus').textContent=p.name+' moved from '+(p.teamId||'Unassigned')+' to '+toTeam+'.';
+          activeStatusNode().textContent=p.name+' moved from '+(p.teamId||'Unassigned')+' to '+toTeam+'.';
         }
       }finally{submit.disabled=false}
     });
@@ -200,21 +238,24 @@ async function competitionPanel(){
   show(`<section class="review"><h2>Competition admin</h2>
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
-    <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
-    ${event.id?'<button id="claimAdmin">Drop verifiers &amp; evidence</button>':''}
-    <button id="reviewEvent" class="gold">Review event awards</button>
+    <div class="adminGrid">
+      <button class="gold" id="teamsOpen">Manage teams</button>
+      <button id="auditOpen">View competition audit</button>
+      ${event.id?'<button id="claimAdmin">Drop verifiers &amp; evidence</button>':''}
+      <button id="reviewEvent" class="gold">Review event awards</button>
+    </div>
     <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
-    <div id="impact"></div></section>`);
+    <div id="impact"></div></section>`,true);
   const target=$('target'),impact=$('impact');
-  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin());
+  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'',detail));
   $('reviewEvent').hidden=!event.id;
   $('reviewEvent').onclick=()=>reviewAwards(event);
   $('teamsOpen').onclick=()=>run(manageTeams);
   $('auditOpen').onclick=()=>run(()=>auditPanel(event));
   target.onchange=()=>{
     impact.replaceChildren();
-    $('reviewStatus').textContent='';
+    activeStatusNode().textContent='';
     const p=players.find(row=>row.id===target.value);
     if(!p)return;
     if(p.created){
@@ -252,6 +293,7 @@ async function competitionPanel(){
   };
 }
 function login(){
+  clearInterval(hiscoreTimer);hiscoreTimer=0;
   selectedEvent='';eventList=[];$('eventBar').hidden=true;
   $('nav').replaceChildren();$('profile').hidden=true;
   main.innerHTML=`<form><small>${pilot?'PRIVATE PILOT':'CLAN COLLECTION'}</small><h1>Sign in</h1>
@@ -266,7 +308,7 @@ function link(){
   <button type="button" id="lostLogin">Recover an existing character</button></form>`;
   $('lostLogin').onclick=()=>run(async()=>{
     const name=main.querySelector('[name=name]').value.trim();
-    if(!name)return status('Enter your verified RuneScape name first.');
+    if(!name)return status('Enter your verified RuneScape name first.',true);
     const {code}=await api('recovery/request',{name});
     $('code').textContent='Send '+code+' privately in RuneScape as '+name+' to an admin within 15 minutes. After approval, sign in again with this Discord account.';
   });
@@ -294,18 +336,32 @@ async function refresh(existingUser=null){
   $('profile').hidden=false;
   $('profile').innerHTML=`<b>${esc(name[0])}</b><span>${esc(name)}</span>${icon('down')}`;
   if(!user.character)return link();
-  if(demo)data=preview.snapshot();
-  else{
+  const firstLoad=!data;
+  if(demo){
+    data=preview.snapshot();
+    dropBadge=0;
+  }else{
     await loadEvents();
-    const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
-    if(!data){
+    const hiscorePath=section==='scores'?'hiscores':'hiscores?background=true';
+    const [packsList,personal,team,scoresData,claimSummary]=await Promise.all([
+      api('packs'),
+      api('binder'),
+      api('team/binder'),
+      api(hiscorePath),
+      hasDropsTab()?api('claims?view=mine').catch(()=>null):Promise.resolve(null)
+    ]);
+    dropBadge=claimSummary?(claimSummary.waiting||0)+(claimSummary.items||[]).filter(i=>i.status==='requested').length:0;
+    if(firstLoad){
+      const hashKey=location.hash.slice(1);
       const ids=new Set(personal.copies.map(copy=>copy.designId));
       const first=cards.find(c=>ids.has(c.id));
       if(first){deck=first.deck;page=Math.floor((first.slot-1)/pages())}
-      else if(packs.length)section='packs';
+      else if(packsList.length)section='packs';
+      if(views[hashKey]&&(hashKey!=='drops'||hasDropsTab()))section=hashKey;
     }
+    if(section==='drops'&&!hasDropsTab())section='personal';
     const claimed=pilot&&selectedEvent?(await api('pilot/packs')).claimed:false;
-    data={packs,personal:personal.copies,team:team.copies,scores,claimed};
+    data={packs:packsList,personal:personal.copies,team:team.copies,scores:scoresData,claimed};
   }
   data.personal=indexCopies(data.personal);
   data.team=indexCopies(data.team);
@@ -318,9 +374,9 @@ function reviewAwards(event=null){
     <form id="lookupAward"><label>Character, drop, pack or copy ID
       <input name="query" maxlength="100" placeholder="Leave blank for recent awards">
     </label><button class="gold">Search</button></form>
-    <p id="reviewStatus" role="status"></p><div id="awards"></div></section>`);
+    <p id="reviewStatus" role="status"></p><div id="awards"></div></section>`,true);
   if(scoped)$('awardBack').onclick=()=>run(competitionPanel);
-  const form=$('lookupAward'),list=$('awards'),message=$('reviewStatus');
+  const form=$('lookupAward'),list=$('awards'),message=activeStatusNode();
   async function search(){
     const query=form.elements.query.value.trim();
     message.textContent='Checking team awards…';
@@ -383,7 +439,7 @@ function trackerPanel(){
     if(r.firstMissing)lines.push('First missing record '+r.firstMissing);
     if(r.outsideRoster?.length)lines.push(r.outsideRoster.length+' outside the event roster');
     if(r.issueCount)lines.push(r.issueCount+' to review',...r.issues);
-    output.textContent=lines.join('\\n');
+    output.textContent=lines.join('\n');
   }
   async function check(manual){
     button.disabled=true;
@@ -414,28 +470,98 @@ $('profile').onclick=()=>{
   if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
-    modal.close();page=0;deck='Bronze';section='personal';
+    modal.close();page=0;deck='Bronze';section='personal';binderFilter='all';binderQuery='';
+    if(!demo&&location.hash)history.replaceState(null,'',location.pathname+location.search);
     if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';user=null;data=null;login()}
   });
 };
-function go(key){
+function syncHiscorePresence(){
+  clearInterval(hiscoreTimer);
+  hiscoreTimer=0;
+  if(section!=='scores'||demo)return;
+  const ping=async()=>{
+    if(busy||document.hidden||section!=='scores'||!user?.character)return;
+    try{
+      data.scores=await api('hiscores');
+      if(section==='scores'&&!modal.open)scores();
+    }catch{}
+  };
+  ping();
+  hiscoreTimer=setInterval(ping,45000);
+}
+function go(key,pushHistory=true){
+  if(!views[key]||(key==='drops'&&!hasDropsTab()))key='personal';
   section=key;
-  if((key==='team'||key==='personal')&&data[key]?.size){
-    const first=cards.find(c=>data[key].has(c.id)&&c.deck===deck)||cards.find(c=>data[key].has(c.id));
-    if(first&&!cards.some(c=>c.deck===deck&&Math.floor((c.slot-1)/pages())===page&&data[key].has(c.id))){
-      deck=first.deck;page=Math.floor((first.slot-1)/pages());
+  binderFilter='all';
+  binderQuery='';
+  if(key==='team'){
+    const owned=data.team;
+    const firstStd=cards.find(c=>c.number<=260&&owned?.has(c.id));
+    const onlyJoker=!firstStd&&cards.find(c=>c.number>260&&owned?.has(c.id));
+    if(onlyJoker){
+      deck='Prismatic';
+      page=Math.floor((onlyJoker.slot-1)/pages());
+    }else{
+      deck='All';
+      if(firstStd){
+        const hasOnPage=cards.some(c=>c.number<=260&&Math.floor((c.slot-1)/pages())===page&&owned.has(c.id));
+        if(!hasOnPage)page=Math.floor((firstStd.slot-1)/pages());
+      }else page=0;
+    }
+  }else if(key==='personal'&&data.personal?.size){
+    if(deck==='All'){
+      const firstStd=cards.find(c=>c.number<=260&&data.personal.has(c.id));
+      if(firstStd&&!cards.some(c=>c.number<=260&&Math.floor((c.slot-1)/pages())===page&&data.personal.has(c.id))){
+        page=Math.floor((firstStd.slot-1)/pages());
+      }
+    }else{
+      const first=cards.find(c=>data.personal.has(c.id)&&c.deck===deck)||cards.find(c=>data.personal.has(c.id));
+      if(first&&!cards.some(c=>c.deck===deck&&Math.floor((c.slot-1)/pages())===page&&data.personal.has(c.id))){
+        deck=first.deck;page=Math.floor((first.slot-1)/pages());
+      }
     }
   }
+  if(pushHistory&&!suppressHash&&location.hash!=='#'+key){
+    history.pushState({section:key},'','#'+key);
+  }
   draw();
+  syncHiscorePresence();
 }
+window.addEventListener('popstate',()=>{
+  if(!user?.character||!data)return;
+  if(modal.open){
+    if(modalStack.length){
+      const prev=modalStack.pop();
+      suppressHash=true;
+      detail.innerHTML=prev.html;
+      modal.classList.toggle('wide',prev.wide);
+      suppressHash=false;
+    }else modal.close();
+    return;
+  }
+  const key=location.hash.slice(1)||'personal';
+  if(views[key]&&key!==section){
+    suppressHash=true;
+    go(key,false);
+    suppressHash=false;
+  }
+});
 function draw(){
-  $('nav').innerHTML=Object.entries(views).map(([k,[title]])=>
-    `<button data-nav="${k}" aria-current="${section===k?'page':'false'}">${icon(k)}${title}${k==='packs'&&data.packs.length?'<b>'+data.packs.length+'</b>':''}</button>`).join('');
+  const visibleViews=Object.entries(views).filter(([k])=>k!=='drops'||hasDropsTab());
+  $('nav').innerHTML=visibleViews.map(([k,[title]])=>{
+    const badge=k==='packs'&&data.packs.length?data.packs.length:k==='drops'&&dropBadge?dropBadge:0;
+    return `<button data-nav="${k}" aria-current="${section===k?'page':'false'}">${icon(k)}${title}${badge?'<b>'+badge+'</b>':''}</button>`;
+  }).join('');
   views[section][1]();
 }
 $('nav').onclick=e=>{const key=e.target.closest('button')?.dataset.nav;if(key)go(key)};
 function heading(right=''){
   return `<div class="heading"><h1>${views[section][0]}</h1>${right}<button id="refresh" title="Refresh" aria-label="Refresh">${icon('refresh')}</button></div>`;
+}
+function dropsMain(){
+  if(!hasDropsTab()){go('personal');return}
+  main.innerHTML=heading()+`<div id="dropsWorkspace" class="panel workspacePanel"><p>Loading event drops…</p></div>`;
+  run(()=>dropPanel('mine',0,'',$('dropsWorkspace')));
 }
 function art(c,count=1,face='thumb'){
   if(c.installed)return `<span class="card ${c.deck} custom">
@@ -447,9 +573,30 @@ function art(c,count=1,face='thumb'){
     <i>${c.rank==='Joker'?'★':c.rank.length>2?c.rank[0]:c.rank}<br>${c.symbol}</i>
     ${count>1?'<strong>×'+count+'</strong>':''}<span>${esc(c.name)}</span></span>`;
 }
+function buildBinderEntries(owned){
+  if(deck!=='All'){
+    return cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot).map(c=>{
+      const count=owned.get(c.id)?.length||0;
+      return {card:c,slotNumber:c.number,count,isOwned:count>0,ownedTiers:null};
+    });
+  }
+  const entries=[];
+  for(let slot=1;slot<=52;slot++){
+    const variants=standardTiers.map(t=>cards.find(c=>c.deck===t&&c.slot===slot)).filter(Boolean);
+    const base=variants.at(-1);
+    const best=variants.find(v=>owned.has(v.id));
+    const card=best||base;
+    const ownedTiers=decks.filter(t=>t==='Prismatic'
+      ?cards.some(jc=>jc.deck==='Prismatic'&&jc.encounter_ids.some(eid=>base.encounter_ids.includes(eid))&&owned.has(jc.id))
+      :variants.some(v=>v.deck===t&&owned.has(v.id)));
+    const count=best?(owned.get(best.id)?.length||0):0;
+    entries.push({card,slotNumber:slot,count,isOwned:!!best,ownedTiers});
+  }
+  return entries;
+}
 function binder(){
   const owned=data[section];
-  const active=eventList.find(e=>e.id===selectedEvent);
+  const active=activeEvent();
   if(section==='team'&&active&&(active.banned||!active.team)){
     const message=active.banned?'Competition access revoked':!active.submitted?
       (active.open?'Register to join a team':'You did not register for this event'):'Waiting for team assignment';
@@ -458,32 +605,71 @@ function binder(){
     $('browseEvents').onclick=()=>run(eventsPanel);
     return;
   }
-  const list=cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot);
-  const size=pages(), total=Math.ceil(list.length/size);
-  page=Math.min(page,total-1);
-  const collected=list.filter(c=>owned.has(c.id)).length;
+  const rawEntries=buildBinderEntries(owned);
+  const collected=rawEntries.filter(e=>e.isOwned).length;
+  const missingCount=rawEntries.length-collected;
+  const queryNorm=binderQuery.trim().toLowerCase();
+  const list=rawEntries.filter(e=>
+    (binderFilter==='all'||(binderFilter==='owned'?e.isOwned:!e.isOwned))&&
+    (!queryNorm||e.card.name.toLowerCase().includes(queryNorm))
+  );
+  const size=pages(), total=Math.max(1,Math.ceil(list.length/size));
+  page=Math.max(0,Math.min(page,total-1));
   const standard=cards.filter(c=>c.number<=260&&owned.has(c.id)).length;
-  main.innerHTML=heading(`<div class="progress"><span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter></div>`)+
-    `<p class="scopeHint">${section==='personal'?'All events · Cards you currently hold':active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers</p>
-    <div class="toolbar"><label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${decks.map(d=>`<option ${d===deck?'selected':''}>${d}</option>`).join('')}</select>${icon('down')}</label>
-     <span>${collected} / ${list.length}</span><div class="pages"><button aria-label="Previous page" data-turn="-1" ${page===0?'disabled':''}>${icon('left')}</button>
-     <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div></div>
-     <div id="book" aria-label="${deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
+  const bossesCovered=new Set(cards.filter(c=>c.number<=260&&owned.has(c.id)).map(c=>c.slot)).size;
+  const progressLabel=deck==='All'
+    ?`<span><b>${bossesCovered}</b> / 52 bosses · <b>${standard}</b> / 260 cards</span><meter min="0" max="52" value="${bossesCovered}"></meter>`
+    :`<span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter>`;
+  const deckOptions=['All',...decks];
+  main.innerHTML=heading(`<div class="progress">${progressLabel}</div>`)+
+    `<p class="scopeHint">${section==='personal'?'All events · Cards you currently hold':active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
+    <div class="toolbar">
+      <label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${deckOptions.map(d=>`<option value="${d}" ${d===deck?'selected':''}>${d==='All'?'All Tiers (Bingo)':d}</option>`).join('')}</select>${icon('down')}</label>
+      <div class="filterPills" role="group" aria-label="Filter slots">
+        <button type="button" data-filter="all" aria-pressed="${binderFilter==='all'}">All (${rawEntries.length})</button>
+        <button type="button" data-filter="missing" aria-pressed="${binderFilter==='missing'}">Missing (${missingCount})</button>
+        <button type="button" data-filter="owned" aria-pressed="${binderFilter==='owned'}">Owned (${collected})</button>
+      </div>
+      <input id="bossFilter" class="bossSearch" type="search" maxlength="40" placeholder="Find boss…" aria-label="Find boss" value="${esc(binderQuery)}">
+      <div class="pages"><button aria-label="Previous page" data-turn="-1" ${page===0?'disabled':''}>${icon('left')}</button>
+      <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div>
+    </div>
+    <div id="book" aria-label="${deck==='All'?'All Tiers':deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
   $('deck').onchange=e=>{deck=e.target.value;page=0;binder();$('deck').focus()};
+  for(const pill of main.querySelectorAll('[data-filter]')){
+    pill.onclick=()=>{binderFilter=pill.dataset.filter;page=0;binder()};
+  }
+  const searchInput=$('bossFilter');
+  searchInput.oninput=e=>{
+    binderQuery=e.target.value;page=0;
+    const pos=searchInput.selectionStart;
+    binder();
+    const nextInput=$('bossFilter');
+    if(nextInput){nextInput.focus();nextInput.setSelectionRange(pos,pos)}
+  };
   const book=$('book');
   function sheet(offset){
     const leaf=document.createElement('div'); leaf.className='leaf';
-    let html='';
+    let html='',present=0,ownedHere=0;
     for(let i=0;i<9;i++){
-      const c=list[offset+i];
-      if(!c){html+='<div class="blank">✧</div>';continue}
-      const count=owned.get(c.id)?.length||0;
-      html+=`<button class="slot" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
+      const entry=list[offset+i];
+      if(!entry){html+='<div class="blank">✧</div>';continue}
+      present++;
+      const c=entry.card,count=entry.count;
+      if(entry.isOwned)ownedHere++;
+      const pips=entry.ownedTiers?`<em class="tierPips" aria-hidden="true">${decks.map(t=>`<u class="${t}${entry.ownedTiers.includes(t)?' on':''}"></u>`).join('')}</em>`:'';
+      const missingFace=`<span class="missing"><i>${c.symbol}</i><b class="missingBoss">${esc(c.name)}</b><small>#${num(entry.slotNumber)}</small></span>`;
+      html+=`<button class="slot${entry.isOwned?' owned':''}" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${entry.isOwned?'× '+count+' ('+c.deck+')':'missing'}">${entry.isOwned?art(c,count)+pips:missingFace}</button>`;
+    }
+    if(binderFilter==='all'&&!queryNorm&&present===9&&ownedHere===9){
+      leaf.classList.add('complete');
+      html+=`<b class="sheetBadge">✦ Sheet complete</b>`;
     }
     leaf.innerHTML=html;
     for(const node of leaf.querySelectorAll('.custom')){
       const id=node.parentElement.dataset.card;
-      PvMBinder.stamp(node,owned.get(id)[0]);
+      const copyList=owned.get(id);
+      if(copyList?.length)PvMBinder.stamp(node,copyList[0]);
     }
     return leaf;
   }
@@ -542,9 +728,9 @@ function binder(){
   };
 }
 // The server has already committed the reward. All reveal controls are local.
-function packFoil(){
+function packFoil(subtitle='BASE SET'){
   return `<span class="foil" aria-hidden="true">
-    <span class="pouch"><span class="crest">✦</span>PvM TCG<small>BASE SET</small></span>
+    <span class="pouch"><span class="crest">✦</span>PvM TCG<small>${esc(subtitle)}</small></span>
     <span class="seal"></span><span class="seam"></span></span>`;
 }
 
@@ -552,6 +738,8 @@ function stageReveal(flip, c){
   if(!motion())return;
   const scene=$('reward');
   scene.classList.add('sealed');
+  const highTier=c.deck==='Prismatic'||c.deck==='Dragon'||c.deck==='Rune';
+  if(highTier)scene.classList.add('rarePull');
   const normalFlip=flip.onclick;
   const back=flip.querySelector('.reverse');
   back.style.transition='none';
@@ -562,10 +750,11 @@ function stageReveal(flip, c){
   const particles=document.createElement('span');
   particles.className='sparks';
   particles.setAttribute('aria-hidden','true');
-  for(let i=0;i<20;i++){
+  const sparkCount=c.deck==='Prismatic'?32:c.deck==='Dragon'?26:20;
+  for(let i=0;i<sparkCount;i++){
     const spark=document.createElement('i');
-    spark.style.setProperty('--angle',i*18+'deg');
-    spark.style.setProperty('--radius',(52+(i*17)%32)+'cqw');
+    spark.style.setProperty('--angle',Math.round(i*(360/sparkCount))+'deg');
+    spark.style.setProperty('--radius',(52+(i*19)%38)+'cqw');
     particles.append(spark);
   }
   flip.append(particles);
@@ -628,28 +817,30 @@ function inspectorPanel(){
     if(uid)inspectUID($('copyResult'),uid);
   };
 }
+async function openPackAndInspect(pack){
+  const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
+  await refresh();
+  const c=cards.find(x=>x.id===result.copies[0].designId);
+  if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
+}
 function inspect(c,copies,reveal=false,uid=null){
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
+  const remaining=data?.packs?.length||0;
   show(`<div id="reward" class="${c.deck}">
     <small class="result">${reveal?badge+' · '+c.deck.toUpperCase():c.deck.toUpperCase()+' · #'+num(c.number)}</small>
     <h2>${esc(c.name)}</h2>
     ${found.length?`<button id="flip" aria-label="Flip card" aria-pressed="false">${art(c,1,'front')}<span class="reverse${c.installed?' custom':''}">${c.installed?'<img alt="" src="/data/designs/'+esc(c.id)+'/back">':'✧<br>PvM TCG'}</span></button>`:'<div class="empty">♢</div>'}
     ${reveal?'<div id="reveal" hidden><button class="gold">Reveal card</button><button class="skip">Skip animation</button></div>':''}
     <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
-    <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
+    <p>${found.length?found.length+' owned · Hover or drag to tilt · Tap to flip':'Missing from this binder'}</p>
     <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
     ${user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
-    ${reveal?'<button class="gold" id="find">View in binder</button>':''}</div></div>`);
+    ${reveal?`<div class="revealActions">${remaining?`<button class="gold" id="openNext">Open next pack (${remaining})</button>`:''}<button class="${remaining?'secondaryBtn':'gold'}" id="find">View in binder</button></div>`:''}</div></div>`);
   const flip=$('flip');
   if(flip){
     flip.onclick=()=>flip.setAttribute('aria-pressed',String(flip.getAttribute('aria-pressed')!=='true'));
-    flip.onpointermove=e=>{
-      if(!motion()||e.pointerType!=='mouse')return;
-      const rect=flip.getBoundingClientRect();
-      flip.style.setProperty('--shine',((e.clientX-rect.left)/rect.width*160-30)+'%');
-    };
-    flip.onpointerleave=()=>flip.style.removeProperty('--shine');
+    if(window.PvMBinder?.holo)PvMBinder.holo(flip,c.deck,motion);
   }
   if(flip){
     const rows=detail.querySelectorAll('[data-copy]');
@@ -674,17 +865,29 @@ function inspect(c,copies,reveal=false,uid=null){
     rows.forEach((b,i)=>b.onclick=()=>select(i));
   }
   if(reveal&&flip)stageReveal(flip,c);
-  if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
+  if(reveal){
+    $('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
+    if($('openNext'))$('openNext').onclick=()=>run(async()=>{
+      const nextPack=data.packs[0];
+      if(nextPack)await openPackAndInspect(nextPack);
+    });
+  }
 }
 let pendingBatch;
 function pilotPacks(){
-  const e=eventList.find(e=>e.id===selectedEvent);
+  const e=activeEvent();
   const hint=!e?'No competition scheduled.':e.banned?'Competition access revoked.':
     !e.submitted?'Registration is required for this event.':data.claimed?'Your ten packs for this event have been issued.':
     e.ended?'This event has ended.':!e.live?'Claim opens '+utc(e.start)+'.':'';
   return `<section class="packTester"><div><small>PRIVATE PILOT</small>
     <p>${hint||'One batch per player for this event.'} These are test cards. Live RuneScape drops are off.</p></div>
     ${hint?'':'<button id="claimPilot" class="gold">Claim 10 packs</button>'}</section>`;
+}
+function packOriginLabel(p){
+  if(p.testTier)return `<strong class="testTier" data-tier="${esc(p.testTier)}">${esc(p.testTier)} · Test pack</strong>`;
+  if(!p.encounter&&!p.dropItem)return '';
+  const parts=[p.encounter,p.dropItem].filter(Boolean).map(esc).join(' · ');
+  return `<strong class="packOrigin">${parts}</strong>${p.verifiedBy?`<small class="packVerifier">Verified by ${esc(p.verifiedBy)}</small>`:''}`;
 }
 function packs(){
   const testing=!demo&&document.documentElement.dataset.testPacks==='enabled';
@@ -693,8 +896,8 @@ function packs(){
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
-    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil()}
-    ${p.testTier?`<strong class="testTier" data-tier="${esc(p.testTier)}">${esc(p.testTier)} · Test pack</strong>`:''}
+    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil(p.encounter||'BASE SET')}
+    ${packOriginLabel(p)}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
   if($('claimPilot'))$('claimPilot').onclick=()=>run(async()=>{
@@ -717,21 +920,43 @@ function packs(){
   main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
     const pack=data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
     try{
-      const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
-      await refresh();
-      const c=cards.find(c=>c.id===result.copies[0].designId);
-      if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
+      await openPackAndInspect(pack);
     }finally{btn.disabled=false;btn.textContent='Open pack'}
   }));
 }
+function tierBadges(tiers){
+  if(!tiers)return '';
+  const order=['Prismatic','Dragon','Rune','Mithril','Steel','Bronze'];
+  const badges=order.filter(t=>tiers[t]).map(t=>`<span class="tierChip ${t}">${tiers[t]} ${t}</span>`);
+  return badges.length?`<div class="tierChips">${badges.join('')}</div>`:'';
+}
 function scores(){
-  const {event}=data.scores;
-  main.innerHTML=heading()+`<section class="panel">
+  const {event,viewers=[],recentPulls=[]}=data.scores;
+  const rows=data.scores[group]||[];
+  const presenceHtml=`<div class="presenceBar" aria-label="Active spectators">
+    <span class="liveDot" aria-hidden="true"></span>
+    <strong>Watching now <small>(last 10m)</small>:</strong>
+    ${viewers.length?`<div class="viewerChips">${viewers.map(v=>`<span class="viewerChip${v.mine?' mine':''}"><b>${esc(v.name)}</b>${v.mine?' <em>(you)</em>':''}${v.team?' · '+esc(v.team):''} <small>${agoLabel(v.secondsAgo)}</small></span>`).join('')}</div>`:'<span class="mutedText">Just you right now</span>'}
+  </div>`;
+  const pullsHtml=recentPulls.length?`<section class="panel pullsFeed">
+    <small>LIVE CLAN ACTIVITY</small>
+    <h3>Recent pulls</h3>
+    <ul class="pullList">${recentPulls.map(p=>`<li class="pullItem ${esc(p.material)}">
+      <span class="tierChip ${esc(p.material)}">${esc(p.material)}</span>
+      <div><b>${esc(p.title)}</b> <small>#${num(p.number)}</small><br><span>Pulled by <b>${esc(p.collector)}</b>${p.team?' · '+esc(p.team):''} · ${utc(p.obtainedAt)}</span></div>
+    </li>`).join('')}</ul>
+  </section>`:'';
+  main.innerHTML=heading()+`<section class="panel scoresPanel">
     <small>${event?utc(event.start)+' – '+utc(event.end):'ALL TIME'}</small>
-    <h2>${event?esc(event.name):'Collection standings'}</h2><p>Unique standard cards determine rank. Jokers are shown separately.</p>
+    <h2>${event?esc(event.name):'Collection standings'}</h2><p>Unique standard cards determine rank. Boss bingo coverage and Jokers are tracked alongside.</p>
+    ${presenceHtml}
     <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
-    <table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Cards</th><th>Jokers</th></tr></thead>
-    <tbody>${!data.scores[group].length?`<tr><td colspan="4">${group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${data.scores[group].map(row=>`<tr class="${row.mine?'mine':''}"><td>${row.position}</td><td>${esc(row.name)}${row.mine?' ✦':''}</td><td>${row.standard}</td><td>${row.joker}</td></tr>`).join('')}</tbody></table></section>`;
+    <table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Bosses</th><th>Cards</th><th>Jokers</th></tr></thead>
+    <tbody>${!rows.length?`<tr><td colspan="5">${group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${rows.map(row=>{
+      const bosses=row.bosses??Math.min(52,row.standard);
+      const pct=Math.min(100,Math.round((bosses/52)*100));
+      return `<tr class="${row.mine?'mine':''}"><td>#${row.position}</td><td><div class="rankEntry"><strong>${esc(row.name)}${row.mine?' ✦':''}</strong><div class="raceBar" aria-hidden="true"><span style="width:${pct}%"></span></div>${tierBadges(row.tiers)}</div></td><td>${bosses}<small>/52</small></td><td>${row.standard}</td><td>${row.joker}</td></tr>`;
+    }).join('')}</tbody></table></section>${pullsHtml}`;
 }
 main.addEventListener('click',e=>{
   const b=e.target.closest('button');
@@ -741,7 +966,7 @@ main.addEventListener('click',e=>{
   if(b.dataset.group){group=b.dataset.group;scores()}
 });
 document.addEventListener('keydown',e=>{
-  if(modal.open||!$('book')||e.target.matches('input,select')||e.altKey||e.ctrlKey)return;
+  if(modal.open||!$('book')||e.target.matches('input,select,textarea')||e.altKey||e.ctrlKey)return;
   const dir={ArrowLeft:-1,ArrowRight:1}[e.key];
   if(dir)main.querySelector('[data-turn="'+dir+'"]').click();
 });
@@ -754,14 +979,14 @@ run(async()=>{
   if(demo){preview=await sample(cards);await refresh();return}
   const outcome=new URLSearchParams(location.search).get('discord');
   if(discordEnabled&&outcome){
-    history.replaceState(null,'',location.pathname);
+    history.replaceState(null,'',location.pathname+location.hash);
     if(outcome==='finish'){
       try{
         token=(await api('discord/finish',null)).token||'';
         await refresh();return;
       }catch{token=''}
     }
-    status(outcome==='invite'?'Private pilot. Ask the organiser to invite your Discord account.':'Discord sign-in failed or expired. Try again.');
+    status(outcome==='invite'?'Private pilot. Ask the organiser to invite your Discord account.':'Discord sign-in failed or expired. Try again.',true);
   }else if(discordEnabled){
     const res=await fetch('/api/v1/me',{headers:{'X-PvM-Login':'discord'},cache:'no-store'});
     if(res.ok){await refresh(await res.json());return}

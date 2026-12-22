@@ -13,7 +13,7 @@ function eventBar(){
   eventControlsBusy(busy);
   // Participants and verifiers share the same entry point. The claims API
   // returns the actions available to this account in the selected event.
-  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel());
+  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel('mine',0,'',detail));
   $('eventsOpen').onclick=()=>run(eventsPanel);
   if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
     const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);
@@ -98,7 +98,7 @@ async function registration(id){
     run(async()=>{
       await api('events/'+id+'/register',{answers});
       selectedEvent=id;await refresh();await eventsPanel();
-      $('reviewStatus').textContent='Registration saved for '+event.name+'.';
+      activeStatusNode().textContent='Registration saved for '+event.name+'.';
     });
   };
 }
@@ -117,7 +117,7 @@ async function recoveryPanel(){
     if(!confirm('Replace the Discord login for '+body.name+' and sign out both accounts?'))return;
     run(async()=>{
       await api('recovery/confirm',body);await recoveryPanel();
-      $('reviewStatus').textContent='Login replaced. Ask the player to sign in again.';
+      activeStatusNode().textContent='Login replaced. Ask the player to sign in again.';
     });
   };
 }

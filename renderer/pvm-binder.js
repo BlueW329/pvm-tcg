@@ -147,5 +147,87 @@
     const api={setLite,destroy(){leave();document.removeEventListener('visibilitychange',leave);dialog.remove();grid.remove();root.classList.remove('pvm-lite');sheets.delete(root)}};
     sheets.set(root,api);return api
   }
-  window.PvMBinder={mount,validate,stamp}
+  const TIER_HOLO={
+    Bronze:{colors:['#f59e0b','#fde68a','#b45309'],foil:20,glare:26},
+    Steel:{colors:['#94a3b8','#f8fafc','#7dd3fc'],foil:28,glare:32},
+    Mithril:{colors:['#6366f1','#a5b4fc','#38bdf8','#818cf8'],foil:40,glare:40},
+    Rune:{colors:['#2dd4bf','#99f6e4','#38bdf8','#34d399'],foil:54,glare:48},
+    Dragon:{colors:['#ef4444','#fbbf24','#f97316','#fde047'],foil:68,glare:58},
+    Prismatic:{colors:['#f472b6','#fde047','#34d399','#38bdf8','#c084fc'],foil:84,glare:70}
+  };
+  function holo(button,tier,canAnimate){
+    const front=button?.querySelector('.card');
+    if(!front)return;
+    front.querySelector('.pvm-foil')?.remove();
+    const preset=TIER_HOLO[tier]||TIER_HOLO.Bronze;
+    const fx=document.createElement('canvas');
+    fx.className='pvm-foil';fx.width=180;fx.height=240;
+    fx.setAttribute('aria-hidden','true');
+    const g=fx.getContext('2d');
+    let raf=0,last=-100,u=0,v=0,dragging=false,startX=0,startY=0,moved=false;
+    function reset(){
+      if(raf){cancelAnimationFrame(raf);raf=0}
+      fx.remove();
+      button.style.removeProperty('--tilt-x');
+      button.style.removeProperty('--tilt-y');
+      button.classList.remove('tilting');
+    }
+    function paint(t){
+      raf=0;
+      if(!button.isConnected||document.hidden||!canAnimate()||button.closest('.sealed'))return reset();
+      if(t-last<30){raf=requestAnimationFrame(paint);return}
+      last=t;
+      const turned=button.getAttribute('aria-pressed')==='true';
+      button.classList.add('tilting');
+      button.style.setProperty('--tilt-x',(-v*13).toFixed(2)+'deg');
+      button.style.setProperty('--tilt-y',(u*16).toFixed(2)+'deg');
+      if(turned){fx.remove();return}
+      const a=90-u*48,b=120-v*44,mag=Math.hypot(u,v);
+      g.clearRect(0,0,180,240);
+      const grad=g.createLinearGradient(a-78,b-56,a+78,b+56);
+      grad.addColorStop(0,'transparent');
+      preset.colors.forEach((c,i)=>grad.addColorStop((i+1)/(preset.colors.length+1),c));
+      grad.addColorStop(1,'transparent');
+      g.globalAlpha=preset.foil/100*(0.24+Math.min(0.45,mag*0.34));
+      g.fillStyle=grad;g.fillRect(0,0,180,240);
+      g.globalCompositeOperation='overlay';
+      g.strokeStyle='rgba(255,255,255,0.16)';g.lineWidth=1;
+      for(let k=-180;k<260;k+=14){g.beginPath();g.moveTo(k,0);g.lineTo(k+140,240);g.stroke()}
+      g.globalCompositeOperation='source-over';
+      const spot=g.createRadialGradient(a,b,0,a,b,86);
+      spot.addColorStop(0,'rgba(255,255,255,0.95)');
+      spot.addColorStop(0.45,'rgba(255,255,255,0.28)');
+      spot.addColorStop(1,'transparent');
+      g.globalAlpha=preset.glare/100*(0.16+mag*0.34);
+      g.fillStyle=spot;g.fillRect(0,0,180,240);
+      g.globalAlpha=1;
+      if(!fx.parentNode)front.append(fx);
+    }
+    function update(e){
+      if(!canAnimate()||button.closest('.sealed'))return;
+      const r=button.getBoundingClientRect();
+      if(!r.width||!r.height)return;
+      u=Math.max(-1,Math.min(1,(e.clientX-r.left)*2/r.width-1));
+      v=Math.max(-1,Math.min(1,(e.clientY-r.top)*2/r.height-1));
+      if(!raf)raf=requestAnimationFrame(paint);
+    }
+    button.addEventListener('pointerdown',e=>{
+      if(e.button!==0||!e.isPrimary||!canAnimate()||button.closest('.sealed'))return;
+      dragging=true;moved=false;startX=e.clientX;startY=e.clientY;
+      if(e.pointerType!=='mouse'){button.setPointerCapture(e.pointerId);update(e)}
+    });
+    button.addEventListener('pointermove',e=>{
+      if(dragging&&Math.hypot(e.clientX-startX,e.clientY-startY)>8)moved=true;
+      if(e.pointerType==='mouse'||dragging)update(e);
+    });
+    button.addEventListener('pointerleave',()=>{if(!dragging)reset()});
+    button.addEventListener('pointerup',()=>{dragging=false;reset()});
+    button.addEventListener('pointercancel',()=>{dragging=false;reset()});
+    button.addEventListener('click',e=>{
+      if(moved&&e.detail){moved=false;e.stopImmediatePropagation();e.preventDefault();return}
+      moved=false;reset();
+    },true);
+    return reset;
+  }
+  window.PvMBinder={mount,validate,stamp,holo}
 })();

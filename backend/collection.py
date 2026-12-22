@@ -102,14 +102,30 @@ class Collection:
     @staticmethod
     def _pack(db, pack_id):
         row = db.execute("SELECT id,playerId,earnedAt,openedAt FROM packs WHERE id=?", (pack_id,)).fetchone()
-        sources = db.execute("""
-            SELECT sourceId,evidence,itemId FROM drops JOIN pack_drops ON drops.id=dropId
-            WHERE packId=? ORDER BY dropId
-        """, (pack_id,))
+        sources = list(db.execute("""
+            SELECT drops.sourceId,drops.evidence,drops.itemId,
+                   COALESCE(e.name,drops.encounter) AS boss,
+                   dc.item AS claimItem,dc.reviewerName AS verifiedBy
+            FROM drops JOIN pack_drops ON drops.id=dropId
+            LEFT JOIN encounters e ON e.encounter_id=drops.encounter_id
+            LEFT JOIN drop_claims dc ON dc.packId=pack_drops.packId
+            WHERE pack_drops.packId=? ORDER BY dropId
+        """, (pack_id,)))
         reversed_award = db.execute("SELECT 1 FROM award_reversals WHERE packId=?", (pack_id,)).fetchone()
-        sources = list(sources)
-        tier = {"testTier": sources[0]["itemId"]} if sources and sources[0]["evidence"] == "test-pack" else {}
-        return {**row, **tier, "sourceIds": [s[0] for s in sources],
+        meta = {}
+        if sources:
+            first = sources[0]
+            if first["evidence"] == "test-pack":
+                meta["testTier"] = first["itemId"]
+            else:
+                if first["boss"]:
+                    meta["encounter"] = first["boss"]
+                item_label = first["claimItem"] or first["itemId"]
+                if item_label and item_label != "synthetic-unique":
+                    meta["dropItem"] = item_label
+                if first["verifiedBy"]:
+                    meta["verifiedBy"] = first["verifiedBy"]
+        return {**row, **meta, "sourceIds": [s[0] for s in sources],
                 "state": "reversed" if reversed_award else "opened" if row["openedAt"] else "pending"}
 
     def pending(self, player):

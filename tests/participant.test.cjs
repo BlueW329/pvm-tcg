@@ -9,11 +9,22 @@ const file=name=>fs.readFileSync(__dirname+'/../participant/'+name,'utf8');
 vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 test('participant catalogue covers all decks and preserves fixture IDs',()=>{
-  new vm.Script(file('site.js'));
+  for(const script of ['site.js','events.js','claims.js','drop-admin.js']){
+    new vm.Script(file(script),{filename:script});
+  }
+  new vm.Script(fs.readFileSync(__dirname+'/../renderer/pvm-binder.js','utf8'),{filename:'pvm-binder.js'});
   assert.equal(new Set(cards.map(c=>c.id)).size,280);
   assert.equal(cards[208].id,'base-209');
   assert.equal(cards[208].name,'TzKal-Zuk');
   assert.equal(cards[278].deck,'Prismatic');
+});
+test('sample snapshot provides pack origins, active viewers and recent pulls',async()=>{
+  const demo=await scope.sample(cards), snap=demo.snapshot();
+  assert.ok(snap.packs.every(p=>p.encounter&&p.dropItem));
+  assert.ok(Array.isArray(snap.scores.viewers)&&snap.scores.viewers.length>=1);
+  assert.equal(snap.scores.viewers[0].name,'Noir');
+  assert.ok(Array.isArray(snap.scores.recentPulls)&&snap.scores.recentPulls.length>=1);
+  assert.ok(typeof snap.scores.teams[0].bosses==='number');
 });
 test('sample opening updates personal and shared collections once',async()=>{
   const demo=await scope.sample(cards), before=demo.snapshot();

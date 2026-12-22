@@ -39,21 +39,62 @@ async function sample(cards) {
   const byNumber=new Map(cards.map(c=>[c.number,c.id]));
   const copy=(n,owner='Noir')=>({designId:byNumber.get(n),ownerId:owner,earnedAt:date(n),openedAt:date(n)});
   const reward=id=>({...copy(rewards.get(id)),earnedAt:date(id),openedAt:date(id)});
+  const packOrigins={
+    3:{encounter:'Araxxi',dropItem:'Spider leg top',verifiedBy:'Ember'},
+    8:{encounter:'Nex, Angel of Death',dropItem:'Wand of the praesul',verifiedBy:'Vela'},
+    14:{encounter:'Kerapac',dropItem:'Fractured Staff piece',verifiedBy:'Ember'},
+    24:{encounter:'Raksha',dropItem:'Greater Ricochet codex',verifiedBy:'Vela'},
+    209:{encounter:'TzKal-Zuk',dropItem:'zekKiln cape',verifiedBy:'Ember'}
+  };
+  const byId=new Map(cards.map(c=>[c.id,c]));
+  function tally(numbers){
+    const unique=[...new Set(numbers)];
+    const tiers={};
+    const bosses=new Set();
+    for(const n of unique){
+      const c=cards.find(x=>x.number===n);
+      if(!c)continue;
+      tiers[c.deck]=(tiers[c.deck]||0)+1;
+      if(n<=260)bosses.add(c.slot);
+    }
+    return {standard:unique.filter(n=>n<=260).length,joker:unique.filter(n=>n>260).length,bosses:bosses.size,tiers};
+  }
   function snapshot() {
     const mine=original.concat(opened.map(id=>rewards.get(id))), team=[...mine,...extra];
     function scores(name,list,others) {
-      const unique=[...new Set(list)];
-      const rows=[{name,standard:unique.filter(n=>n<=260).length,joker:unique.filter(n=>n>260).length,mine:true},
-        ...others.map(([name,standard,joker])=>({name,standard,joker}))].sort((a,b)=>b.standard-a.standard);
-      rows.forEach((r,i)=>r.position=rows.findIndex(x=>x.standard===r.standard)+1);
+      const myStats=tally(list);
+      const rows=[{name,...myStats,mine:true},
+        ...others.map(([n,standard,joker,bosses,tiers])=>({name:n,standard,joker,bosses,tiers}))].sort((a,b)=>b.standard-a.standard);
+      rows.forEach(r=>r.position=rows.findIndex(x=>x.standard===r.standard)+1);
       return rows;
     }
     const personal=original.map(n=>copy(n)).concat(opened.map(reward));
-    return {packs:picks.filter(n=>!opened.includes(n)).map(id=>({id,earnedAt:date(id)})),
-      personal,team:personal.concat(extra.map(n=>copy(n,'Ash'))),
+    const allTeam=personal.concat(extra.map(n=>copy(n,'Ash')));
+    const recentPulls=allTeam.slice(-6).reverse().map(cp=>{
+      const c=byId.get(cp.designId);
+      return {collector:cp.ownerId,team:'Nightfall',title:c?.name||'Card',material:c?.deck||'Bronze',
+        kind:c?.number>260?'joker':'standard',number:c?.number||1,obtainedAt:cp.openedAt};
+    });
+    return {packs:picks.filter(n=>!opened.includes(n)).map(id=>({id,earnedAt:date(id),...packOrigins[id]})),
+      personal,team:allTeam,
       scores:{event:{name:'Winter Clan League',start:'2026-12-18T00:00:00Z',end:'2026-12-25T00:00:00Z'},
-        players:scores('Noir',mine,[['Ember',32,1],['Vela',27,0],['Ash',17,1],['Oak',16,0],['Zephyr',11,0]]),
-        teams:scores('Nightfall',team,[['Dawn Guard',44,1],['Frostborne',26,0]])}};
+        players:scores('Noir',mine,[
+          ['Ember',32,1,24,{Dragon:2,Rune:5,Mithril:8,Steel:8,Bronze:9,Prismatic:1}],
+          ['Vela',27,0,21,{Dragon:1,Rune:4,Mithril:6,Steel:7,Bronze:9}],
+          ['Ash',17,1,15,{Dragon:2,Rune:1,Mithril:2,Steel:3,Bronze:9,Prismatic:1}],
+          ['Oak',16,0,14,{Rune:2,Mithril:3,Steel:5,Bronze:6}],
+          ['Zephyr',11,0,10,{Mithril:2,Steel:3,Bronze:6}]
+        ]),
+        teams:scores('Nightfall',team,[
+          ['Dawn Guard',44,1,33,{Prismatic:1,Dragon:4,Rune:7,Mithril:10,Steel:11,Bronze:12}],
+          ['Frostborne',26,0,20,{Dragon:1,Rune:3,Mithril:6,Steel:7,Bronze:9}]
+        ]),
+        recentPulls,
+        viewers:[
+          {name:'Noir',team:'Nightfall',mine:true,secondsAgo:0},
+          {name:'Ember',team:'Dawn Guard',mine:false,secondsAgo:95},
+          {name:'Vela',team:'Dawn Guard',mine:false,secondsAgo:340}
+        ]}};
   }
   return {snapshot,open(id){
     if (!picks.includes(id)) throw Error('Unknown preview pack');
