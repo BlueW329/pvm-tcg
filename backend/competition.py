@@ -37,16 +37,17 @@ def trade(store, event, a, x, b, y):
         """, (event["start"],event["end"],a,b,x,y,utc())).lastrowid
 
 
-def plan(db, copies, player=None, event=None):
-    # Mark only later swaps that depend on a removed copy or an invalid exchange.
-    affected = set(copies)
+def plan(db, copies, player=None):
+    # Only the revoked physical copies carry invalid provenance. Never follow
+    # their counterpart cards or expand the scope based on a trader's identity.
+    revoked = frozenset(copies)
+    if not revoked:
+        return []
     changes = []
     for row in db.execute("SELECT * FROM live_swaps ORDER BY id"):
-        pair = (row["a"],row["b"])
-        direct = (player in pair and row["starts"]==event["start"] and row["ends"]==event["end"])
-        if not direct and row["x"] not in affected and row["y"] not in affected:
+        if row["x"] not in revoked and row["y"] not in revoked:
             continue
-        affected.update((row["x"],row["y"]))
+        pair = (row["a"],row["b"])
         window = {"start":row["starts"],"end":row["ends"]}
         recipients = [p for p in pair if p!=player and not banned(db,p,window)]
         changes.append((row["id"],recipients))
@@ -91,7 +92,7 @@ def review(store, actor, player, event, reason=None, preview=None):
         """, (player,start,end)).fetchall()
         packs = {r[0] for r in rows}
         copies = {r[1] for r in rows if r[1]}
-        changes = plan(db,copies,player,event)
+        changes = plan(db,copies,player)
         result = dict(name=target["name"],event=event,packs=len(packs),copies=len(copies),
                       trades=len(changes),bonuses=sum(len(r) for _,r in changes))
         if reason is None:

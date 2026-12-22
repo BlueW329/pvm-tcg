@@ -95,6 +95,38 @@ class CompetitionTests(unittest.TestCase):
             self.assertEqual(credits,{"c":1,"player-b":2})
             self.assertEqual(db.execute("SELECT count(*) FROM competition_bans").fetchone()[0],1)
 
+    def test_legitimate_payment_can_move_on_even_through_banned_trader(self):
+        a,b,c,d = [self.card(k,k) for k in "abcd"]
+        invalid = trade(self.store,self.event,"player-b",b,"player-a",a)
+        # A pays C with B's legitimate card, which C then passes on to D.
+        clean = trade(self.store,self.event,"player-a",b,"c",c)
+        later = trade(self.store,self.event,"c",b,"d",d)
+        preview = self.client.get(self.action,headers=self.auth).json()
+        self.assertEqual((preview["trades"],preview["bonuses"]),(1,1))
+        self.assertEqual(self.ban().status_code,200)
+        self.assertEqual(self.held("d"),{b})
+        self.assertEqual(self.held("c"),{d})
+        self.assertEqual(self.held("a"),{c})
+        self.assertEqual(self.held("b"),set())
+        with self.store.connect() as db:
+            self.assertEqual({r[0] for r in db.execute("SELECT id FROM live_swaps")},{clean,later})
+            self.assertEqual([tuple(r) for r in db.execute("SELECT tradeId,playerId FROM trade_credits")],
+                             [(invalid,"player-b")])
+
+    def test_resold_invalid_copy_does_not_taint_clean_payment(self):
+        a,b,c,d = [self.card(k,k) for k in "abcd"]
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        trade(self.store,self.event,"player-b",a,"c",c)
+        trade(self.store,self.event,"player-b",c,"d",d)
+        result = self.ban().json()
+        self.assertEqual((result["trades"],result["bonuses"]),(2,3))
+        self.assertEqual(self.held("b"),{b,d})
+        self.assertEqual(self.held("d"),{c})
+        self.assertFalse(self.held("c"))
+        with self.store.connect() as db:
+            self.assertEqual(dict(db.execute("SELECT playerId,count(*) FROM trade_credits GROUP BY playerId")),
+                             {"player-b":2,"c":1})
+
     def test_permissions_and_event_boundaries(self):
         self.assertEqual(self.client.post(self.action,headers={"Authorization":"Bearer b"},
                                          json={"reason":"no"}).status_code,403)
