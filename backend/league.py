@@ -92,11 +92,13 @@ def play(db, event, actor, cmd=None):
     # A missing submission never lowers a team's floor.
     history, previous, cooldown, pending = [], {}, {}, {}
     points = Counter()
+    pending_round = None
     for r in db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,)):
         hand = json.loads(r["hand"])
         team, number = r["team"], r["round"]
         if r["points"] is None:
             if all(owned(team, uid) for uid in hand["ids"]) and roles.get(r["actor"]) == team:
+                pending_round = number
                 pending[team] = hand
             else:
                 db.execute("DELETE FROM league_hands WHERE event=? AND round=? AND team=?", (key, number, team))
@@ -106,10 +108,10 @@ def play(db, event, actor, cmd=None):
         previous[team] = hand
         for uid in hand["ids"]:
             cooldown[uid] = number + rules["cooldown"]
-    if pending and (not live or number < current):
+    if pending and (not live or pending_round < current):
         for team, score in placements(pending, len(teams), rules["points"]).items():
             db.execute("UPDATE league_hands SET points=? WHERE event=? AND round=? AND team=?",
-                       (score, key, number, team))
+                       (score, key, pending_round, team))
         return play(db, event, actor, cmd if action not in ("role", "enable") else None)
 
     reserved = {uid for hand in pending.values() for uid in hand["ids"]}
@@ -181,7 +183,12 @@ def play(db, event, actor, cmd=None):
             cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0)))
     standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
                       total=points[t] + rules["collectionPoints"] * len(collection[t])) for t in teams]
-    return dict(enabled=True, admin=admin, captain=actor in roles, team=mine, teams=teams,
+    names = {}
+    if admin:
+        names = dict(db.execute("""SELECT r.playerId,v.name FROM registrations r
+            JOIN characters c ON c.playerId=r.playerId JOIN verified_names v ON v.characterId=c.id
+            WHERE r.eventId=?""", (key,)))
+    return dict(enabled=True, names=names, admin=admin, captain=actor in roles, team=mine, teams=teams,
                 round=current if live else None, deadline=deadline, tokens=accrued-used[mine],
                 cards=cards, hand=pending.get(mine), previous=previous.get(mine), history=history,
                 offers=offers, rules=rules, standings=sorted(standings, key=lambda s: -s["total"]),

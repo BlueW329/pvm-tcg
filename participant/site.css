@@ -321,3 +321,15 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
 #proofs .zoom img{width:auto;max-width:none}
 #proofs .zoom{cursor:zoom-out}
 #origin{overflow-wrap:anywhere}
+
+/* Experimental league */
+.league { overflow-wrap:anywhere }
+.league #leagueMessage { color:#ffb5a0; position:sticky; top:0; background:#171b20 }
+.league input,.league select,.league textarea { display:block; width:100%; padding:.65rem; margin:.4rem 0; color:inherit; background:#15191f; border:1px solid #554d3d; border-radius:6px }
+.league .slots { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px }
+.league .slots>* { padding:5px; min-height:80px; white-space:normal; text-align:center; border:1px dashed #846f4b; border-radius:6px; align-content:center; font-size:12px }
+.league #pool { max-height:190px; overflow:auto }
+.league #pool button { display:block; width:100%; text-align:left }
+.league article,.league details { border-top:1px solid #54493c; margin-top:12px; padding:12px 0 }
+.league summary { cursor:pointer; color:#e7ca91 }
+.league pre { white-space:pre-wrap }

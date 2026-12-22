@@ -719,6 +719,18 @@ function packs(){
     try{
       const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
       await refresh();
+      if(result.copies.length>1){
+        show(`<section class="review"><small>PACK OPENED</small><h2>${result.copies.length} cards</h2>
+          ${result.copies.map((copy,i)=>{
+            const c=cards.find(card=>card.id===copy.designId);
+            return `<p><button data-reward="${i}">${esc(c.deck)} · ${esc(c.rank)}${esc(c.symbol)} · ${esc(c.name)}</button></p>`;
+          }).join('')}</section>`);
+        detail.querySelectorAll('[data-reward]').forEach(button=>button.onclick=()=>{
+          const copy=result.copies[button.dataset.reward];
+          inspect(cards.find(c=>c.id===copy.designId),data.personal,true,copy.id);
+        });
+        return;
+      }
       const c=cards.find(c=>c.id===result.copies[0].designId);
       if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
     }finally{btn.disabled=false;btn.textContent='Open pack'}

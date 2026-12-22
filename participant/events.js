@@ -7,6 +7,7 @@ function eventBar(){
   const bar=$('eventBar'),active=eventList.find(e=>e.id===selectedEvent);
   bar.hidden=false;
   bar.innerHTML=`<button id="eventsOpen">Events</button>
+    ${active&&!active.banned?'<button id="leagueOpen">League</button>':''}
     ${active&&!active.banned?'<button id="dropsOpen">Drops</button>':''}
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
     ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
@@ -14,6 +15,7 @@ function eventBar(){
   // Participants and verifiers share the same entry point. The claims API
   // returns the actions available to this account in the selected event.
   if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel());
+  if($('leagueOpen'))$('leagueOpen').onclick=()=>run(()=>leaguePanel());
   $('eventsOpen').onclick=()=>run(eventsPanel);
   if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
     const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);

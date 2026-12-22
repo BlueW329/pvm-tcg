@@ -33,10 +33,12 @@ def validate(cfg):
     if not isinstance(cfg["bosses"], dict) or not cfg["bosses"]:
         raise ValueError("Choose encounters")
     for boss, row in cfg["bosses"].items():
-        if boss not in SET["encounters"] or not isinstance(row, list) or len(row) != 5:
+        if boss not in SET["encounters"] or not isinstance(row, list) or len(row) not in (5, 6):
             raise ValueError("Invalid encounter or reward fields")
-        rank, count, floor, weights, chance = row
+        rank, count, floor, weights, chance = row[:5]
+        multiplier = row[5] if len(row) == 6 else 1
         if not (integer(rank, 2, 14) and integer(count, 1, 25) and integer(floor, 0, 4)
+                and integer(multiplier, 1, 10) and count * multiplier <= 25
                 and isinstance(weights, list) and len(weights) == 5
                 and all(integer(w, 0, 10000) for w in weights) and sum(weights[floor:])
                 and type(chance) in (float, int) and 0 <= chance <= 1):
@@ -44,7 +46,10 @@ def validate(cfg):
 
 
 def reward(rng, rule):
-    rank, count, floor, weights, chance = rule
+    rank, count, floor, weights, chance = rule[:5]
+    # Scale the ordinary roll count. The Joker is always one roll per drop.
+    if len(rule) == 6:
+        count *= rule[5]
     tiers = rng.choices(range(floor, 5), weights[floor:], k=count)
     result = [STANDARD[rank if i == 0 else rng.randint(2, 14), rng.choice(SET["suits"]), tier]
               for i, tier in enumerate(tiers)]

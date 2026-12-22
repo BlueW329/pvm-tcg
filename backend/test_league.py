@@ -109,3 +109,30 @@ class League(unittest.TestCase):
         self.assertEqual(self.call("a")["tokens"],0)
         self.assertEqual(self.call("b")["tokens"],0)
         self.assertEqual(verify(self.path)["copies"],10)
+
+    def test_expiry_and_stale_submission(self):
+        self.call("a", "offer", ids=[self.x], target="b", want="base-001")
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        self.call("a", "submit", 409, ids=[self.x])
+        out = self.call("a")
+        self.assertEqual(out["tokens"], 4)
+        self.assertEqual(out["offers"][0]["status"], "expired")
+        self.call("a", "submit", ids=[self.x], round=2)
+
+    def test_revocation_and_withdrawal(self):
+        self.call("b", "submit", ids=[self.y])
+        self.assertIsNone(self.call("b", "withdraw")["hand"])
+        self.call("b", "submit", ids=[self.y])
+        self.call("a", "role", player="player-b", grant=False)
+        self.assertIsNone(self.call("b")["hand"])
+        self.call("b", "submit", 403, ids=[self.y])
+
+
+class Simulation(unittest.TestCase):
+    def test_repeatable(self):
+        from backend.simulate_league import simulate
+        config = dict(seed=23, teams=3, packs=10, days=4, spread=0)
+        result = simulate(**config)
+        self.assertEqual(result, simulate(**config))
+        self.assertEqual(result["perEvent"]["packs"], 120)
+        self.assertEqual(result["rounds"], 2)
