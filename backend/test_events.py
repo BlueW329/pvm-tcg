@@ -129,4 +129,4 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(board["event"]["id"],event["id"])
         self.assertEqual(board["teams"],[])
         self.assertEqual(len(board["players"]),1)
-        self.assertEqual(self.client.get("moderation/awards",headers=self.admin).status_code,403)
+        self.assertEqual(self.client.get("moderation/awards",headers=self.other).status_code,403)

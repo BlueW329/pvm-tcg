@@ -278,6 +278,99 @@ def check_discord_and_ban(page, url):
     print("PASS simulated Discord sign-in, admin preview and competition ban")
 
 
+def check_pilot(browser,tmp):
+    # Synthetic loopback transport for Chrome. test_pilot covers HTTPS and the host gate.
+    store=Collection(Path(tmp)/"pilot.sqlite")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        url="http://127.0.0.1:"+str(sock.getsockname()[1])
+        discord=Discord("123",secrets.token_hex(16),url+"/api/v1/discord/callback")
+        app=make_app(store,{},discord=discord,pilot_ids={"111","222"},public_host="127.0.0.1")
+        with TestClient(app,base_url=url+"/api/v1/") as client:
+            for uid,name in [(111,"Organizer"),(222,"Tester")]:
+                headers=signin(client,uid)
+                username=client.get("me",headers=headers).json()["username"]
+                code=client.post("character",json={"name":name},headers=headers).json()["code"]
+                approve(store,username,name,code,None)
+            set_role(store,"Organizer","admin")
+            admin=signin(client,111)
+            planned=dict(name="Winter League",start="2090-01-02T00:00:00Z",
+                         end="2090-01-03T00:00:00Z",closes="2090-01-01T12:00:00Z",questions=["Role?"])
+            event=client.post("events",headers=admin,json=planned).json()
+        sock.listen()
+        server=uvicorn.Server(uvicorn.Config(app,log_level="warning",access_log=False))
+        thread=Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+        thread.start()
+        errors=[]
+        def visit(uid,name,width):
+            page=browser.new_page(viewport={"width":width,"height":812},reduced_motion="reduce")
+            page.set_default_timeout(8000)
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.goto(url)
+            discord_signin(page,url,uid=uid,expected=name)
+            page.wait_for_selector("#eventsOpen")
+            return page
+        def fits(page):
+            assert page.evaluate("""() => [document.documentElement,...document.querySelectorAll('dialog[open]')]
+              .every(el=>el.scrollWidth<=el.clientWidth+1)"""),page.viewport_size
+        try:
+            player=visit("222","Tester",360)
+            fits(player)
+            player.click("#registerOpen")
+            player.fill("#signUp input","Tank")
+            player.click("#signUp button")
+            expect(player.locator("#reviewStatus")).to_contain_text("Registration saved")
+            fits(player)
+            player.click("#close")
+            player.click('[data-nav="team"]')
+            expect(player.locator("main")).to_contain_text("Waiting for team assignment")
+            player.click("#profile")
+            expect(player.locator("#competitionAdmin")).to_have_count(0)
+            player.click("#close")
+            lead=visit("111","Organizer",1280)
+            lead.click("#eventsOpen")
+            lead.click("[data-manage]")
+            lead.click("#teamsOpen")
+            lead.select_option("#movePlayer [name=player]",index=1)
+            lead.select_option("#movePlayer [name=destination]","new")
+            lead.fill("#movePlayer [name=newTeam]","North")
+            lead.fill("#movePlayer [name=reason]","Pilot")
+            lead.once("dialog",lambda d:d.accept())
+            lead.click("#movePlayer button")
+            expect(lead.locator("#reviewStatus")).to_contain_text("to North")
+            lead.click("#teamsBack")
+            with patch("backend.events.now",return_value=event["start"]),patch("backend.pack_tester.clock",return_value=event["start"]):
+                player.click("#refresh")
+                expect(player.locator("#eventBar")).to_contain_text("North")
+                player.click('[data-nav="packs"]')
+                fits(player)
+                player.click("#claimPilot")
+                expect(player.locator("[data-open]")).to_have_count(10)
+                expect(player.locator("#claimPilot")).to_have_count(0)
+                player.locator("[data-open]").first.click()
+                player.click("#find")
+                expect(player.locator("#book .card")).to_have_count(1)
+                for width in (320,390,768,1280):
+                    player.set_viewport_size({"width":width,"height":812})
+                    fits(player)
+                player.click('[data-nav="team"]')
+                expect(player.locator("#book .card")).to_have_count(1)
+                lead.click("#reviewEvent")
+                award=lead.locator("#awards details").filter(has_text="Opened").first
+                award.locator("summary").click()
+                award.locator("input").fill("Rehearsal correction")
+                lead.once("dialog",lambda d:d.accept())
+                award.locator("button").click()
+                expect(lead.locator("#awards")).to_contain_text("Rehearsal correction")
+                player.click("#refresh")
+                expect(player.locator("#book .card")).to_have_count(0)
+            assert not errors,errors
+            print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
+        finally:
+            server.should_exit=True
+            thread.join(timeout=5)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         store = Collection(Path(tmp) / "browser.sqlite")
@@ -319,6 +412,7 @@ def main():
             payment = store.open_pack(lead["playerId"],lead["id"])["copies"][0]["id"]
             trade(store,event,hero,original,lead["playerId"],payment)
             check_discord_and_ban(browser.new_page(), url)
+            check_pilot(browser,tmp)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
         finally:

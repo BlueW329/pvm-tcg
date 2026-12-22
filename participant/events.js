@@ -7,11 +7,14 @@ function eventBar(){
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
     ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
   $('eventsOpen').onclick=()=>run(eventsPanel);
-  if($('registerOpen'))$('registerOpen').onclick=()=>run(eventsPanel);
+  if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
+    const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);
+    return open.length===1?registration(open[0].id):eventsPanel();
+  });
 }
 async function loadEvents(){
   const result=await api('events');
-  eventList=result.events.map(e=>({...e,open:e.closes>result.now}));
+  eventList=result.events.map(e=>({...e,open:e.closes>result.now,live:e.start<=result.now&&result.now<e.end,ended:e.end<=result.now}));
   if(!selectedEvent){
     const current=eventList.find(e=>e.start<=result.now&&result.now<e.end);
     selectedEvent=current?.id||eventList.filter(e=>e.start>result.now).at(-1)?.id||eventList[0]?.id||'';
@@ -75,16 +78,18 @@ function createEvent(){
 async function registration(id){
   const {event,questions,answers}=await api('events/'+id+'/form');
   show(`<section class="review events"><h2>${esc(event.name)}</h2>
+    <button id="backEvents">Back to events</button>
     <p>Register as <b>${esc(user.character)}</b> by ${utc(event.closes)}. Organisers can export your answers to balance teams.</p>
     <form id="signUp">${questions.map(q=>`<label>${esc(q.label)}
        <input name="${q.id}" required maxlength="500" value="${esc(answers[q.id]||'')}"></label>`).join('')}
     <button class="gold">Save registration</button></form><p id="reviewStatus" role="status"></p></section>`);
+  $('backEvents').onclick=()=>run(eventsPanel);
   $('signUp').onsubmit=e=>{
     e.preventDefault();
     const answers=Object.fromEntries(new FormData(e.target));
     run(async()=>{
       await api('events/'+id+'/register',{answers});
-      await refresh();await eventsPanel();
+      selectedEvent=id;await refresh();await eventsPanel();
       $('reviewStatus').textContent='Registration saved for '+event.name+'.';
     });
   };

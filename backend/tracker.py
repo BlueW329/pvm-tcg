@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from backend.synthetic import award, validate_drop
+from backend.collection import OutsideRoster
 
 
 def read_feed(path):
@@ -65,6 +66,7 @@ class Tracker:
         through = max(previous.get('through', 0), end)
         if end < through:
             issues.append("History ends before the last known record")
+        skipped=set(previous.get("outsideRoster",[]))
         added = 0
         for seq, drop in sorted(records.items()):
             db.execute("SAVEPOINT candidate")
@@ -80,7 +82,14 @@ class Tracker:
                     raise ValueError
                 if not prior:
                     db.execute("INSERT INTO fixture_receipts VALUES(?,?,?)", (character,seq,pack['id']))
+                skipped.discard(seq)
                 added += int(existing is None)
+            except OutsideRoster:
+                db.execute("ROLLBACK TO candidate")
+                if db.execute("SELECT 1 FROM fixture_receipts WHERE characterId=? AND seq=?",(character,seq)).fetchone():
+                    issues.append(f"Conflicting record {seq}")
+                else:
+                    skipped.add(seq)
             except (ValueError, sqlite3.IntegrityError):
                 db.execute("ROLLBACK TO candidate")
                 issues.append(f"Check identity or item mapping at record {seq}")
@@ -88,16 +97,20 @@ class Tracker:
                 db.execute("RELEASE candidate")
 
         count = db.execute("SELECT count(*) FROM fixture_receipts WHERE characterId=?", (character,)).fetchone()[0]
-        missing = through-count
+        missing = through-count-len(skipped)
         first = None
         if missing:
             first = 1
             for row in db.execute("SELECT seq FROM fixture_receipts WHERE characterId=? ORDER BY seq", (character,)):
+                while first in skipped:
+                    first+=1
                 if row[0] != first:
                     break
                 first += 1
+            while first in skipped:
+                first+=1
         next_check = now + (300 if missing or issues else 14400)
-        report = dict(through=through, missing=missing, firstMissing=first, added=added,
+        report = dict(outsideRoster=sorted(skipped),through=through, missing=missing, firstMissing=first, added=added,
                       issues=issues[:10], issueCount=len(issues), checkedAt=now, nextCheck=next_check)
         db.execute("""INSERT INTO fixture_sync VALUES(?,?,?)
                       ON CONFLICT(characterId) DO UPDATE SET report=excluded.report,nextCheck=excluded.nextCheck""",
