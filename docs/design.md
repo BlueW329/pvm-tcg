@@ -1,5 +1,7 @@
 # Base set and collection rules
 
+See the [two-week league proposal and balance review](league-design.md) for the next experimental rules.
+
 The [MVP](roadmap.md) covers automatic drop tracking, personal packs and individual and team collections. Each copy is a souvenir of an encounter. Daily poker and competitive play belong to the [later event design](team-events.md).
 
 ## Catalogue

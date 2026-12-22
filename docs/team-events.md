@@ -1,5 +1,7 @@
 # Team events and daily hands
 
+For the two-week format, see the [current design proposal](league-design.md) and [playable league](league.md).
+
 > Future phase. Follow the [MVP delivery plan](roadmap.md) first.
 
 ## Long-term goal
