@@ -262,3 +262,9 @@ Website competitions use the [event roster](#website-events). Roster moves recor
 Migration 010 backfills current owners from the previous view. The immutable collector is card_copies.owner_id. The indexed current_owner_id is updated with the swap, and trade_swaps.x and y index the copy UIDs. Reversals repair only touched UIDs using surviving trades. Reversed awards remain excluded from inventory. Snapshot verification checks ownership against history.
 
 SQLite serializes writers from the first eligibility check through commit or rollback with BEGIN IMMEDIATE. No lock is held during the confirmation dialog. A stale team or move version rejects the change. Reload the roster before trying again. A competing writer can wait up to ten seconds for the lock.
+
+### Card inspector
+
+Competition admins can open a card in **My binder** or **Team binder** and expand **Card inspector**. Selecting another copy updates the record. Use **Profile → Card inspector** to look up an exact physical card UID, including a reversed award. The read-only lookup checks admin access on every request.
+
+The mapping check compares the copy's design, global card number, material and deck slot with the website catalogue. Each copy keeps its original collector and source pack after a trade. Reversed awards show no current owner. Event attribution follows the pack award, independent of the currently selected binder.

@@ -245,3 +245,15 @@ form .remember{display:flex;align-items:center;font-size:14px;cursor:pointer}
 .events input{max-width:100%;color-scheme:dark}
 .eventRow{border-top:1px solid #495767;margin:12px 0;padding-top:8px}
 .eventRow h3{margin:5px 0}
+
+#inspectorOpen,#copyInspector summary{cursor:pointer;color:var(--gold);padding:9px 12px;border:1px solid #536072;border-radius:8px;margin:6px auto}
+#copyInspector{margin:12px auto}
+.copyRecord{overflow-wrap:anywhere;user-select:text;text-align:left;font-size:14px}
+.copyRecord:not(:empty){padding:14px;background:#0a1421;border:1px solid #394d63;border-radius:10px}
+.copyRecord b{font-size:16px}
+.copyRecord .match{color:#92dcbe}
+.copyRecord .mismatch{color:#ffb1a6}
+.copyRecord dl{margin:0}
+.copyRecord dt{color:#abc0d4;font-size:12px;margin-top:8px}
+.copyRecord dd{margin:2px 0 0}
+.copyRecord code{display:block;color:#f2dfb6;font-size:12px;user-select:all}

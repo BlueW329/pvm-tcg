@@ -113,6 +113,10 @@ def check_spread(page, url, store, tmp):
         pack = record_drop(store, drop)
         store.open_pack(pack["playerId"], pack["id"])
 
+    duplicate = record_drop(store,dict(drop,itemId="50001",sourceId="inspect-duplicate"))
+    second = store.open_pack(duplicate["playerId"],duplicate["id"])["copies"][0]
+    copies = [c for c in store.binder(duplicate["playerId"])["copies"] if c["designId"]=="base-001"]
+    first = copies[0]
     requests = []
     page.on("request", lambda r: requests.append(r.url) if "/data/designs/" in r.url else None)
     session = page.context.new_cdp_session(page)
@@ -157,6 +161,27 @@ def check_spread(page, url, store, tmp):
     expect(page.locator("#flip .custom img")).to_have_count(2)
     page.click("#flip")
     expect(page.locator("#flip")).to_have_attribute("aria-pressed","true")
+    page.click("#copyInspector summary")
+    record=page.locator("#copyResult")
+    expect(record).to_contain_text("Binder mapping verified")
+    expect(record).to_contain_text(first["id"])
+    page.locator(".history [data-copy]").last.click()
+    expect(record).to_contain_text(second["id"])
+    expect(record).to_contain_text(second["packId"])
+    expect(record).not_to_contain_text(first["id"])
+    page.click("#close")
+    page.click("#profile")
+    page.click("#inspectorOpen")
+    page.fill("#lookupCopy input",first["id"])
+    page.click("#lookupCopy button")
+    expect(record).to_contain_text(first["id"])
+    expect(record).to_contain_text("Bronze · Slot 1")
+    page.click("#close")
+    page.click('[data-nav="team"]')
+    page.locator('#book [data-card="base-001"]').click()
+    page.click("#copyInspector summary")
+    expect(record).to_contain_text(first["id"])
+    print("PASS inspector duplicate switching, UID search and team binder")
     print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
 
 

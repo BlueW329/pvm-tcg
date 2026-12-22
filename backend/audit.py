@@ -1,10 +1,10 @@
 """Read-only event history. Use the original ledgers, including reversed awards."""
 from typing import Literal
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query, Response
 
 from backend.competition import authorize
-from backend.events import selected_event
+from backend.events import organizer, selected_event
 
 
 # One row per decision, pack reversal or swap. An undone swap shows both times.
@@ -94,3 +94,45 @@ def install_audit(app, store, identify, event):
         with store.connect() as db:
             authorize(db,actor,event)
             return history(db,event,kind,q,offset)
+
+    @app.get("/api/v1/admin/cards/{copy_id}")
+    def inspect_copy(copy_id: str, response: Response, actor: str=Depends(identify),
+                     event=Depends(selected_event)):
+        # Admins can inspect all-time personal copies before an event is configured.
+        with store.connect() as db:
+            if event:
+                authorize(db,actor,event)
+            else:
+                organizer(db,actor)
+            row=db.execute("""
+                SELECT c.copy_id AS copyId,c.design_id AS designId,d.title,d.number,
+                       d.material,d.slot,c.packId,p.earnedAt,c.obtained_at AS obtainedAt,
+                       c.owner_id AS collectorId,v.name AS collector,
+                       c.current_owner_id AS ownerId,w.name AS owner,
+                       p.event AS recordedEvent,e.id AS eventId,e.name AS eventName,
+                       r.reversedAt,EXISTS(SELECT 1 FROM competition_bans b WHERE b.playerId=?
+                           AND p.earnedAt>=b.starts AND p.earnedAt<b.ends) AS restricted
+                FROM card_copies c JOIN card_designs d USING(design_id)
+                JOIN packs p ON p.id=c.packId
+                LEFT JOIN characters a ON a.playerId=c.owner_id AND a.id IN (SELECT characterId FROM verified_names)
+                LEFT JOIN verified_names v ON v.characterId=a.id
+                LEFT JOIN characters h ON h.playerId=c.current_owner_id AND h.id IN (SELECT characterId FROM verified_names)
+                LEFT JOIN verified_names w ON w.characterId=h.id
+                LEFT JOIN award_reversals r ON r.packId=p.id
+                LEFT JOIN registrations reg ON reg.playerId=c.owner_id AND reg.eventId IN
+                    (SELECT id FROM events WHERE start<=p.earnedAt AND end>p.earnedAt)
+                LEFT JOIN events e ON e.id=reg.eventId
+                WHERE c.copy_id=?
+            """,(actor,copy_id)).fetchone()
+            if not row:
+                raise HTTPException(404,"Card UID not found")
+            if row["restricted"]:
+                raise HTTPException(403,"Competition access revoked")
+            result=dict(row)
+            del result["restricted"]
+            if event and not event.get("id") and event["start"]<=row["earnedAt"]<event["end"]:
+                result["eventName"]=result["eventName"] or event["name"]
+            if row["reversedAt"]:
+                result.update(owner=None,ownerId=None)
+            response.headers["Cache-Control"]="no-store"
+            return result

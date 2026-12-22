@@ -267,3 +267,28 @@ class CompetitionTests(unittest.TestCase):
             self.assertEqual(dict(db.execute("SELECT copy_id,current_owner_id FROM card_copies")),
                              {"a":"player-b","b":"player-a"})
         verify(path)
+
+    def test_admin_inspector_tracks_uid_not_design(self):
+        from backend.catalogue import map_item
+        map_item(self.store,"927",1,"Dragon")
+        a,b=[self.store.open_pack(self.player(k),self.award(k,"uid-"+k,itemId="927")["id"])["copies"][0]
+             for k in "ab"]
+        url="admin/cards/"+a["id"]
+        set_role(self.store,"Hero c","moderator")
+        self.assertEqual(self.client.get(url).status_code,401)
+        for k in "ac":
+            self.assertEqual(self.client.get(url,headers={"Authorization":"Bearer "+k}).status_code,403)
+        self.assertEqual(self.client.get("admin/cards/missing",headers=self.auth).status_code,404)
+        trade(self.store,self.event,"player-a",a["id"],"player-b",b["id"])
+        for copy,original,current in ((a,"Hero a","Hero b"),(b,"Hero b","Hero a")):
+            response=self.client.get("admin/cards/"+copy["id"],headers=self.auth)
+            self.assertEqual(response.headers["cache-control"],"no-store")
+            row=response.json()
+            self.assertEqual((row["copyId"],row["packId"]),(copy["id"],copy["packId"]))
+            self.assertEqual((row["designId"],row["number"],row["material"],row["slot"]),("base-209",209,"Dragon",1))
+            self.assertEqual((row["collector"],row["owner"],row["eventName"]),(original,current,"League"))
+        self.ban()
+        revoked=self.client.get(url,headers=self.auth).json()
+        self.assertTrue(revoked["reversedAt"])
+        self.assertIsNone(revoked["ownerId"])
+        self.assertEqual(self.client.get("admin/cards/"+b["id"],headers=self.auth).json()["owner"],"Hero b")

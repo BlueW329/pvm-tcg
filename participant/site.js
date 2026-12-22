@@ -374,7 +374,7 @@ function trackerPanel(){
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
   ${discordEnabled?'<p>Discord linked</p>':''}
-  ${user.eventOrganizer?'<button id="recoverOpen">Recover Discord access</button>':''}
+  ${user.eventOrganizer?'<button id="inspectorOpen">Card inspector</button><button id="recoverOpen">Recover Discord access</button>':''}
   ${user.competitionAdmin?'<button class="gold" id="competitionAdmin">Competition admin</button>':''}
   ${user.competitionBanned?'<p>Disqualified from this competition. Other events are unaffected.</p>':''}
   ${user.tradeCredits?'<p>Bonus trade tokens · '+user.tradeCredits+'</p>':''}
@@ -382,6 +382,7 @@ $('profile').onclick=()=>{
     '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('inspectorOpen'))$('inspectorOpen').onclick=inspectorPanel;
   if($('recoverOpen'))$('recoverOpen').onclick=()=>run(recoveryPanel);
   if($('competitionAdmin'))$('competitionAdmin').onclick=()=>run(competitionPanel);
   if($('syncDrops'))trackerPanel();
@@ -542,6 +543,46 @@ function stageReveal(flip, c){
   flip.focus({preventScroll:true});
 }
 
+// Only request private metadata when an admin opens the inspector.
+async function inspectUID(output,uid,expected){
+  const key=Symbol();
+  output.requestKey=key;
+  output.textContent='Checking card UID…';
+  try{
+    const r=await api('admin/cards/'+encodeURIComponent(uid));
+    if(!output.isConnected||output.requestKey!==key)return;
+    const design=cards.find(c=>c.id===r.designId);
+    const matches=design&&design.number===r.number&&design.deck===r.material&&design.slot===r.slot&&
+      (!expected||expected.id===r.designId);
+    const who=(name,id)=>name?esc(name)+'<code>'+esc(id)+'</code>':'<code>'+esc(id)+'</code>';
+    const fields=[
+      ['Card UID',recordId(r.copyId)],['Design ID',recordId(r.designId)],
+      ['Binder',esc(r.material)+' · Slot '+r.slot],
+      ['Original collector',who(r.collector,r.collectorId)],
+      ['Current owner',r.reversedAt?'None · award reversed':who(r.owner,r.ownerId)],
+      ['Event',esc(r.eventName||r.recordedEvent||'No recorded event')+(r.eventId?recordId(r.eventId):'')],
+      ['Source pack ID',recordId(r.packId)],['Pack earned',auditTime(r.earnedAt)],['Card obtained',auditTime(r.obtainedAt)]
+    ];
+    if(r.reversedAt)fields.push(['Reversed',auditTime(r.reversedAt)]);
+    output.innerHTML=`<b>#${num(r.number)} · ${esc(r.title)}</b>
+      <p class="${matches?'match':'mismatch'}">${matches?'Binder mapping verified':'Check mapping · database and catalogue disagree'}</p>
+      <dl>${fields.map(([name,value])=>`<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl>`;
+    function recordId(value){return '<code>'+esc(value)+'</code>'}
+  }catch(error){
+    if(output.requestKey===key)output.textContent=error.message;
+  }
+}
+function inspectorPanel(){
+  show(`<section class="review"><h2>Card inspector</h2>
+    <form id="lookupCopy"><label>Card UID<input name="uid" required maxlength="120" autocomplete="off"></label>
+    <button class="gold">Inspect copy</button></form>
+    <div class="copyRecord" id="copyResult" role="status"></div></section>`);
+  $('lookupCopy').onsubmit=e=>{
+    e.preventDefault();
+    const uid=e.target.elements.uid.value.trim();
+    if(uid)inspectUID($('copyResult'),uid);
+  };
+}
 function inspect(c,copies,reveal=false){
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
@@ -553,6 +594,7 @@ function inspect(c,copies,reveal=false){
     <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
     <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
     <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
+    ${user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
     ${reveal?'<button class="gold" id="find">View in binder</button>':''}</div></div>`);
   const flip=$('flip');
   if(flip){
@@ -566,8 +608,18 @@ function inspect(c,copies,reveal=false){
   }
   if(flip){
     const rows=detail.querySelectorAll('[data-copy]');
+    const inspector=$('copyInspector'),output=$('copyResult');
+    let activeCopy;
+    if(inspector)inspector.ontoggle=()=>{
+      if(inspector.open)inspectUID(output,activeCopy.id,c);
+    };
     function select(i){
       const copy=found[i];
+      activeCopy=copy;
+      if(inspector){
+        inspector.querySelector('summary').textContent='Card inspector · Copy '+(i+1)+' of '+found.length;
+        if(inspector.open)inspectUID(output,copy.id,c);
+      }
       if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
       $('origin').textContent=[copy.event,copy.source].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
