@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import sync_playwright, expect
 
 from backend.accounts import approve, verified_character
+from backend.catalogue import install, map_item
 from backend.collection import Collection
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
@@ -64,6 +65,77 @@ def check(page, url, password):
     print("PASS persistent test packs, Prismatic reveal and source")
 
 
+def check_spread(page, url, password, store, tmp):
+    """Populate actual studio assets and time the participant path under CPU throttling."""
+    page.goto(url + "/studio/index.html")
+    cid = verified_character(store, "Team Lead")
+    path = Path(tmp) / "benchmark.design.json"
+    for number in range(1, 19):
+        asset = page.evaluate("""async n=>{
+            const api=window.PvMCard;
+            api.setFrame('Bronze');
+            document.getElementById('lookupNumber').value=n;
+            const d=await api.lookupDesign();
+            api.set({title:d.title,rank:d.rank,suit:d.suit,number:n+'/260'});
+            return api.exportDesign(d);
+        }""", number)
+        path.write_text(json.dumps(asset), encoding="utf-8")
+        install(store, path)
+        item = str(50000 + number)
+        map_item(store, item, number, "Bronze")
+        drop = dict(FIXTURE["drop"], characterId=cid, sourceId="spread-"+item, itemId=item)
+        pack = record_drop(store, drop)
+        store.open_pack(pack["playerId"], pack["id"])
+
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/data/designs/" in r.url else None)
+    session = page.context.new_cdp_session(page)
+    session.send("Emulation.setCPUThrottlingRate", {"rate":4})
+    page.set_viewport_size({"width":1366,"height":920})
+    page.goto(url)
+    page.fill("[name=username]", "Reviewer")
+    page.fill("[name=password]", password)
+    page.evaluate("performance.mark('login-start')")
+    page.click("form button.gold")
+    expect(page.locator("#book .custom img")).to_have_count(18)
+    expect(page.locator("#book .pvm-stamp")).to_have_count(18)
+    elapsed = page.evaluate("""async ()=>{
+        const images=[...document.querySelectorAll('#book .custom img')];
+        await Promise.all(images.map(i=>i.decode()));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return Math.round(performance.measure('spread','login-start').duration);
+    }""")
+    assert len(set(requests)) == 18 and all(r.endswith("/thumb") for r in requests)
+    assert page.evaluate("document.querySelector('#book').getAnimations({subtree:true}).length") == 0
+    print(f"PASS desktop 18 distinct Studio thumbnails, login to decoded spread {elapsed} ms at 4x CPU slowdown")
+    page.click("#lite")
+    page.set_viewport_size({"width":390,"height":844})
+    expect(page.locator("#book .custom img")).to_have_count(9)
+    samples = page.evaluate("""async ()=>{
+        const times=[];
+        for(let i=0;i<8;i++){
+            const start=performance.now();
+            document.querySelector('[data-turn="'+(i%2?-1:1)+'"]').click();
+            const images=[...document.querySelectorAll('#book .custom img')];
+            if(images.length!==9||!images[0].src.endsWith((i%2?'base-001':'base-010')+'/thumb'))
+              throw Error('Wrong page');
+            if(document.querySelector('#book').getAnimations({subtree:true}).length)
+              throw Error('Animated in low power');
+            await Promise.all(images.map(img=>img.decode()));
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            times.push(Math.round(performance.now()-start));
+        }
+        return times;
+    }""")
+    assert all(r.endswith("/thumb") for r in requests)
+    page.locator("#book .slot").first.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#flip .custom img")).to_have_count(2)
+    page.click("#flip")
+    expect(page.locator("#flip")).to_have_attribute("aria-pressed","true")
+    print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         store = Collection(Path(tmp) / "browser.sqlite")
@@ -94,6 +166,7 @@ def main():
         try:
             browser = pw.chromium.launch(channel="chrome")
             check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
+            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
         finally:

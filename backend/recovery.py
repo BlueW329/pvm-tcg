@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from backend.collection import MIGRATIONS
 
 
-def _reader(path):
+def open_readonly(path):
     if not path.is_file():
         raise FileNotFoundError(f"Database not found: {path}")
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
@@ -16,7 +16,7 @@ def _reader(path):
 
 def verify(path):
     """Check one consistent read transaction. Reports contain aggregate counts only."""
-    with closing(_reader(path)) as db:
+    with closing(open_readonly(path)) as db:
         db.execute("BEGIN")
         if db.execute("PRAGMA user_version").fetchone()[0] != len(MIGRATIONS):
             raise ValueError("Expected the current PvM TCG database version")
@@ -75,7 +75,7 @@ def snapshot(source, destination):
     """SQLite's online backup API includes committed WAL data. Publish only after verification."""
     source, destination = Path(source), Path(destination)
     _require_unused(destination)
-    with closing(_reader(source)) as live:
+    with closing(open_readonly(source)) as live:
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with TemporaryDirectory(dir=destination.parent) as tmp:
             staged = Path(tmp) / "snapshot.sqlite"
