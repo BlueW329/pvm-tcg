@@ -1,0 +1,204 @@
+"""Opt-in league. All reads and decisions use the server clock and event roster."""
+from collections import Counter
+from datetime import datetime, timedelta
+import json
+from secrets import SystemRandom
+from typing import Literal
+
+from fastapi import Depends, HTTPException, Response, Request
+from pydantic import Field
+
+from backend import events
+from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
+
+
+def issue(db, pack, row, encounter):
+    league = db.execute("""SELECT l.* FROM leagues l JOIN events e ON e.id=l.event
+        WHERE e.start<=? AND e.end>?""", (row["occurredAt"], row["occurredAt"])).fetchone()
+    if league:
+        rule = json.loads(league["rules"])["bosses"].get(encounter)
+        if rule:
+            designs = reward(SystemRandom(), rule)
+            db.execute("INSERT INTO league_rewards VALUES(?,?,?)",
+                       (pack, league["event"], json.dumps(designs)))
+
+
+class Command(events.Input):
+    action: Literal["enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject"]
+    rules: dict | None = None
+    ids: list[str] = Field(default_factory=list, max_length=5)
+    player: str = ""
+    grant: bool = False
+    target: str = ""
+    want: str = ""
+    offer: int = 0
+    round: int = 0
+
+
+def require(condition, message, code=409):
+    if not condition:
+        raise HTTPException(code, message)
+
+
+def play(db, event, actor, cmd=None):
+    key = event["id"]
+    now = events.now()
+    action = cmd.action if cmd else "view"
+    admin = bool(db.execute("SELECT 1 FROM competition_admins WHERE playerId=?", (actor,)).fetchone())
+    if action in ("enable", "role"):
+        events.organizer(db, actor)
+    if action == "enable":
+        validate(cmd.rules)
+        require(now < event["end"], "Event ended")
+        require(db.execute("INSERT OR IGNORE INTO leagues VALUES(?,?,?,?)",
+                           (key, json.dumps(cmd.rules), actor, now)).rowcount, "Already enabled")
+    row = db.execute("SELECT rules FROM leagues WHERE event=?", (key,)).fetchone()
+    if not row:
+        require(not cmd, "League disabled")
+        return dict(enabled=False, admin=admin, rules=DEFAULTS if admin else None)
+    rules = json.loads(row[0])
+    roster = {r["playerId"]: r["team"] for r in db.execute("""
+        SELECT r.* FROM registrations r WHERE eventId=? AND team IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM competition_bans b WHERE b.playerId=r.playerId AND starts=? AND ends=?)""",
+        (key, event["start"], event["end"]))}
+    mine = roster.get(actor)
+    require(mine or admin, "Join an event team first", 403)
+    if action == "role":
+        # Settle outstanding hands before modifying a captain's grant.
+        play(db, event, actor)
+        require(cmd.player in roster or not cmd.grant, "Assign a team first")
+        db.execute("DELETE FROM league_roles WHERE event=? AND player=?", (key, cmd.player))
+        if cmd.grant:
+            db.execute("INSERT INTO league_roles VALUES(?,?,?)", (key, cmd.player, roster[cmd.player]))
+    roles = {p: t for p, t in db.execute("SELECT player,team FROM league_roles WHERE event=?", (key,))
+             if roster.get(p) == t}
+    teams = sorted(set(roster.values()))
+    start, end, clock = map(datetime.fromisoformat, (event["start"], event["end"], now))
+    interval = timedelta(hours=rules["hours"])
+    current = max(0, (min(clock, end) - start) // interval + 1)
+    live = start <= clock < end
+    deadline = min(end, start + interval * current).isoformat().replace("+00:00", "Z")
+    accrued = max(0, ((min(clock, end - timedelta(seconds=1)) - start).days + 1) * rules["tokens"])
+
+    inventory = {uid: (design, player) for uid, design, player in db.execute("""
+        SELECT c.copy_id,c.design_id,c.holder FROM held_cards c
+        JOIN active_packs p ON p.id=c.packId JOIN league_rewards l ON l.pack=p.id
+        WHERE l.event=?""", (key,)) if player in roster}
+
+    def owned(team, uid):
+        return uid in inventory and roster[inventory[uid][1]] == team
+
+    # Settle on the first request after a boundary, before any new action.
+    # A missing submission never lowers a team's floor.
+    history, previous, cooldown, pending = [], {}, {}, {}
+    points = Counter()
+    for r in db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,)):
+        hand = json.loads(r["hand"])
+        team, number = r["team"], r["round"]
+        if r["points"] is None:
+            if all(owned(team, uid) for uid in hand["ids"]) and roles.get(r["actor"]) == team:
+                pending[team] = hand
+            else:
+                db.execute("DELETE FROM league_hands WHERE event=? AND round=? AND team=?", (key, number, team))
+            continue
+        history.append(dict(team=team, round=number, points=r["points"], **hand))
+        points[team] += r["points"]
+        previous[team] = hand
+        for uid in hand["ids"]:
+            cooldown[uid] = number + rules["cooldown"]
+    if pending and (not live or number < current):
+        for team, score in placements(pending, len(teams), rules["points"]).items():
+            db.execute("UPDATE league_hands SET points=? WHERE event=? AND round=? AND team=?",
+                       (score, key, number, team))
+        return play(db, event, actor, cmd if action not in ("role", "enable") else None)
+
+    reserved = {uid for hand in pending.values() for uid in hand["ids"]}
+    used, offers = Counter(), []
+    for r in db.execute("SELECT * FROM league_offers WHERE event=? ORDER BY id", (key,)):
+        offer = dict(r)
+        src, dst, x = r["src"], r["dst"], r["offered"]
+        if r["status"] == "open":
+            if (r["expires"] <= now or roles.get(r["proposer"]) != src or dst not in teams
+                    or not owned(src, x) or inventory[x][1] != r["owner"]):
+                db.execute("UPDATE league_offers SET status='expired' WHERE id=?", (r["id"],))
+                offer["status"] = "expired"
+            else:
+                reserved.add(x)
+                used[src] += 1
+        if r["status"] == "accepted":
+            used.update([src, dst])
+        if admin or mine in (src, dst):
+            offers.append(offer)
+
+    if action not in ("view", "enable", "role"):
+        require(live and current == cmd.round, "Round changed or closed. Refresh.")
+        require(mine and actor in roles, "Captain or deputy required", 403)
+        if action in ("preview", "submit", "withdraw"):
+            if action == "withdraw":
+                db.execute("DELETE FROM league_hands WHERE event=? AND team=? AND round=?", (key, mine, current))
+            else:
+                prior = pending.get(mine, {}).get("ids", [])
+                require(len(set(cmd.ids)) == len(cmd.ids) and all(
+                    owned(mine, uid) and cooldown.get(uid, 0) < current and
+                    (uid not in reserved or uid in prior) for uid in cmd.ids), "Unavailable card")
+                hand = evaluate([inventory[uid][0] for uid in cmd.ids], previous.get(mine), rules)
+                if action == "preview":
+                    return hand
+                db.execute("INSERT OR REPLACE INTO league_hands VALUES(?,?,?,?,?,NULL)",
+                           (key, current, mine, actor, json.dumps(dict(ids=cmd.ids, **hand))))
+        elif action == "offer":
+            require(cmd.target in teams and cmd.target != mine and cmd.want in FACES, "Invalid destination")
+            require(len(cmd.ids) == 1 and owned(mine, cmd.ids[0]) and cmd.ids[0] not in reserved,
+                    "Choose an unreserved card")
+            require(used[mine] < accrued, "No tokens left")
+            x = cmd.ids[0]
+            db.execute("""INSERT INTO league_offers(event,src,dst,proposer,owner,want,offered,design,status,expires,created)
+                VALUES(?,?,?,?,?,?,?,?,'open',?,?)""",
+                (key, mine, cmd.target, actor, inventory[x][1], cmd.want, x, inventory[x][0], deadline, now))
+        else:
+            offer = next((o for o in offers if o["id"] == cmd.offer and o["status"] == "open"), None)
+            require(offer and mine == offer["src" if action == "cancel" else "dst"], "Offer unavailable")
+            swap = None
+            if action == "accept":
+                require(used[mine] < accrued, "No tokens left")
+                require(len(cmd.ids) == 1 and owned(mine, cmd.ids[0]) and cmd.ids[0] not in reserved
+                        and inventory[cmd.ids[0]][0] == offer["want"], "Select the requested card")
+                y = cmd.ids[0]
+                swap = db.execute("""INSERT INTO trade_swaps(starts,ends,a,b,x,y,created)
+                    VALUES(?,?,?,?,?,?,?)""", (event["start"], event["end"], offer["owner"],
+                    inventory[y][1], offer["offered"], y, now)).lastrowid
+            state = dict(accept="accepted", cancel="cancelled", reject="rejected")[action]
+            db.execute("UPDATE league_offers SET status=?,swap=?,responder=? WHERE id=?",
+                       (state, swap, actor, cmd.offer))
+        return play(db, event, actor)
+
+    collection = {t: set() for t in teams}
+    cards = []
+    for uid, (design, player) in inventory.items():
+        team = roster[player]
+        collection[team].add(design)
+        if team == mine:
+            cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0)))
+    standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
+                      total=points[t] + rules["collectionPoints"] * len(collection[t])) for t in teams]
+    return dict(enabled=True, admin=admin, captain=actor in roles, team=mine, teams=teams,
+                round=current if live else None, deadline=deadline, tokens=accrued-used[mine],
+                cards=cards, hand=pending.get(mine), previous=previous.get(mine), history=history,
+                offers=offers, rules=rules, standings=sorted(standings, key=lambda s: -s["total"]),
+                roster=roster if admin else {}, roles=roles if admin else {},
+                submissions=pending if admin and mine is None else {})
+
+
+def install_league(app, store, identify):
+    @app.get("/api/v1/league")
+    @app.post("/api/v1/league")
+    def league(request: Request, response: Response, command: Command | None = None,
+               actor: str = Depends(identify), event=Depends(events.selected_event)):
+        require(event and event.get("id"), "Select a competition", 404)
+        require(request.method == "POST" or command is None, "Use POST for actions", 405)
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with store.connect(write=True) as db:
+                return play(db, event, actor, command)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc

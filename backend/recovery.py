@@ -27,6 +27,7 @@ def verify(path):
         required = {
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
+            "leagues", "league_hands", "league_roles", "league_offers", "league_rewards",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",
             "auth_attempts", "verified_names", "draw_seeds", "drops", "packs", "pack_drops",
@@ -65,8 +66,13 @@ def verify(path):
                 WHERE pd.packId IS NULL OR p.earnedAt IS NULL OR c.playerId<>p.playerId""",
             "Pack and copy disagree": """
                 SELECT 1 FROM packs p LEFT JOIN card_copies c ON c.packId=p.id
+                LEFT JOIN league_rewards l ON l.pack=p.id
                 WHERE (p.openedAt IS NULL)<>(c.copy_id IS NULL) OR c.owner_id<>p.playerId
-                   OR c.slot<>0 OR c.obtained_at<>p.openedAt OR c.design_id<>p.fixed_design""",
+                   OR c.obtained_at<>p.openedAt OR c.design_id<>p.fixed_design
+                   OR (l.pack IS NULL AND c.slot<>0)
+                   OR (l.pack IS NOT NULL AND p.openedAt IS NOT NULL AND
+                       (c.slot<0 OR json_extract(l.designs,'$['||c.slot||']') IS NOT c.design_id
+                        OR json_array_length(l.designs)<>(SELECT count(*) FROM card_copies WHERE packId=p.id)))""",
             "Invalid fixed reward": """
                 SELECT 1 FROM packs WHERE rule IN ('mapped-v1','test-pack-v1') AND fixed_design IS NULL""",
             "Mismatched tracker receipt": """

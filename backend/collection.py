@@ -12,7 +12,7 @@ from backend import catalogue
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
-    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql",
+    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql", "013_league.sql",
 )
 
 
@@ -97,6 +97,9 @@ class Collection:
             """, (pack_id, row["playerId"], key, rule, row["occurredAt"], event,
                   mapped[0] if rule == "mapped-v1" else None))
             db.execute("INSERT INTO pack_drops VALUES(?,?)", (pack_id, row["id"]))
+            if match and rule == "standard-v1":
+                from backend.league import issue
+                issue(db, pack_id, row, encounter_id)
             return self._pack(db, pack_id)
 
     @staticmethod
@@ -126,11 +129,16 @@ class Collection:
             if not pack:
                 raise LookupError("Pack not found")
             if pack["openedAt"] is None:
-                design_id = pack_design(db, pack)
+                import json
+                frozen = db.execute("SELECT designs FROM league_rewards WHERE pack=?", (pack_id,)).fetchone()
+                designs = json.loads(frozen[0]) if frozen else [pack_design(db, pack)]
                 now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
-                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at,current_owner_id)
-                              VALUES(?,?,0,?,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now, player))
+                db.executemany("""INSERT INTO card_copies
+                    (copy_id,packId,slot,design_id,owner_id,obtained_at,current_owner_id)
+                    VALUES(?,?,?,?,?,?,?)""",
+                    [(uuid4().hex, pack_id, slot, design, player, now, player)
+                     for slot, design in enumerate(designs)])
             return {"pack": self._pack(db, pack_id),
                     "copies": self._copies(db, "p.id=?", pack_id)}
 
