@@ -22,7 +22,7 @@ def settle(store):
 
         before = settled()
         for key, in keys:
-            play(db, events.lookup(db, key), admin[0])
+            play(db, events.lookup(db, key), admin[0], settle=True)
         return settled() - before
 
 

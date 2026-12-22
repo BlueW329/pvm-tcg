@@ -1,6 +1,7 @@
 """Opt-in league. All reads and decisions use the server clock and event roster."""
 from collections import Counter
 from datetime import datetime, timedelta
+from itertools import groupby
 import json
 from secrets import SystemRandom
 from typing import Literal
@@ -42,7 +43,19 @@ def require(condition, message, code=409):
         raise HTTPException(code, message)
 
 
-def play(db, event, actor, cmd=None):
+def persist_settlement(db, invalid, scores, expired):
+    """Apply the projected changes inside the caller's writer transaction."""
+    if invalid:
+        db.executemany("DELETE FROM league_hands WHERE event=? AND round=? AND team=? AND points IS NULL",
+                       invalid)
+    if scores:
+        db.executemany("UPDATE league_hands SET points=? WHERE event=? AND round=? AND team=? AND points IS NULL",
+                       scores)
+    if expired:
+        db.executemany("UPDATE league_offers SET status='expired' WHERE id=? AND status='open'", expired)
+
+
+def play(db, event, actor, cmd=None, *, settle=False):
     key = event["id"]
     now = events.now()
     action = cmd.action if cmd else "view"
@@ -67,7 +80,7 @@ def play(db, event, actor, cmd=None):
     require(mine or admin, "Join an event team first", 403)
     if action == "role":
         # Settle outstanding hands before modifying a captain's grant.
-        play(db, event, actor)
+        play(db, event, actor, settle=True)
         require(cmd.player in roster or not cmd.grant, "Assign a team first")
         db.execute("DELETE FROM league_roles WHERE event=? AND player=?", (key, cmd.player))
         if cmd.grant:
@@ -90,31 +103,38 @@ def play(db, event, actor, cmd=None):
     def owned(team, uid):
         return uid in inventory and roster[inventory[uid][1]] == team
 
-    # Settle on the first request after a boundary, before any new action.
-    # A missing submission never lowers a team's floor.
+    # Project overdue rounds even when the scheduler hasn't run yet. Reads and
+    # commands use the same history, cooldowns and available cards.
     history, previous, cooldown, pending = [], {}, {}, {}
     points = Counter()
-    pending_round = None
-    for r in db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,)):
-        hand = json.loads(r["hand"])
-        team, number = r["team"], r["round"]
-        if r["points"] is None:
-            if all(owned(team, uid) for uid in hand["ids"]) and roles.get(r["actor"]) == team:
-                pending_round = number
+    invalid, scores, expired = [], [], []
+    rows = db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,))
+    for number, group in groupby(rows, key=lambda row: row["round"]):
+        hands, results, unscored = {}, {}, {}
+        for row in group:
+            team = row["team"]
+            hand = json.loads(row["hand"])
+            if row["points"] is not None:
+                results[team] = row["points"]
+            elif roles.get(row["actor"]) != team or not all(owned(team, uid) for uid in hand["ids"]):
+                invalid.append((key, number, team))
+                continue
+            elif live and number >= current:
                 pending[team] = hand
+                continue
             else:
-                db.execute("DELETE FROM league_hands WHERE event=? AND round=? AND team=?", (key, number, team))
-            continue
-        history.append(dict(team=team, round=number, points=r["points"], **hand))
-        points[team] += r["points"]
-        previous[team] = hand
-        for uid in hand["ids"]:
-            cooldown[uid] = number + rules["cooldown"]
-    if pending and (not live or pending_round < current):
-        for team, score in placements(pending, len(teams), rules["points"]).items():
-            db.execute("UPDATE league_hands SET points=? WHERE event=? AND round=? AND team=?",
-                       (score, key, pending_round, team))
-        return play(db, event, actor, cmd if action not in ("role", "enable") else None)
+                unscored[team] = hand
+            hands[team] = hand
+        if unscored:
+            for team, score in placements(unscored, len(teams), rules["points"]).items():
+                results[team] = score
+                scores.append((score, key, number, team))
+        for team, hand in hands.items():
+            history.append(dict(team=team, round=number, points=results[team], **hand))
+            points[team] += results[team]
+            previous[team] = hand
+            for uid in hand["ids"]:
+                cooldown[uid] = number + rules["cooldown"]
 
     reserved = {uid for hand in pending.values() for uid in hand["ids"]}
     used, offers = Counter(), []
@@ -124,7 +144,7 @@ def play(db, event, actor, cmd=None):
         if r["status"] == "open":
             if (r["expires"] <= now or roles.get(r["proposer"]) != src or dst not in teams
                     or not owned(src, x) or inventory[x][1] != r["owner"]):
-                db.execute("UPDATE league_offers SET status='expired' WHERE id=?", (r["id"],))
+                expired.append((r["id"],))
                 offer["status"] = "expired"
             else:
                 reserved.add(x)
@@ -133,6 +153,9 @@ def play(db, event, actor, cmd=None):
             used.update([src, dst])
         if admin or mine in (src, dst):
             offers.append(offer)
+
+    if settle:
+        persist_settlement(db, invalid, scores, expired)
 
     forged = dict(db.execute("""SELECT f.output,f.recipe FROM reforges f
         JOIN card_copies c ON c.copy_id=f.output JOIN league_rewards l ON l.pack=c.packId
@@ -222,7 +245,10 @@ def install_league(app, store, identify):
             require(request.headers.get("X-PvM-Event") == event["id"], "Choose an explicit event", 422)
         response.headers["Cache-Control"] = "no-store"
         try:
-            with store.connect(write=True) as db:
-                return play(db, event, actor, command)
+            write = command is not None and command.action != "preview"
+            with store.connect(write=write) as db:
+                if not write:
+                    db.execute("PRAGMA query_only=ON")
+                return play(db, event, actor, command, settle=write)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

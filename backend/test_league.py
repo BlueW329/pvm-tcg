@@ -125,6 +125,40 @@ class League(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM trade_swaps").fetchone()[0], 1)
 
+    def test_view_during_writer_projects_changes_until_scheduler_runs(self):
+        from backend.settle_league import settle
+
+        self.call("a", "submit", ids=[self.x])
+        self.call("b", "submit", ids=[self.y])
+        spare = next(c["id"] for c in self.call("a")["cards"] if c["id"] != self.x)
+        self.call("a", "offer", ids=[spare], target="b", want="base-001")
+        with self.store.connect(write=True) as db:
+            db.execute("DELETE FROM league_roles WHERE player='player-b'")
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+
+        # A concurrent BEGIN IMMEDIATE would block if the endpoint requested a writer.
+        with self.store.connect(write=True) as db:
+            view = self.call("a")
+            self.assertEqual(self.call("a"), view)
+            self.assertEqual([h["team"] for h in view["history"]], ["a"])
+            self.assertEqual(view["offers"][0]["status"], "expired")
+            self.assertEqual(db.execute("SELECT count(*) FROM league_hands WHERE points IS NULL").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT status FROM league_offers").fetchone()[0], "open")
+
+        self.assertEqual(settle(self.store), 1)
+        self.assertEqual(settle(self.store), 0)
+        self.assertEqual(self.call("a"), view)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM league_hands").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT status FROM league_offers").fetchone()[0], "expired")
+
+    def test_role_change_settles_before_revocation(self):
+        self.call("b", "submit", ids=[self.y])
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        self.call("a", "role", player="player-b", grant=False)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT points FROM league_hands").fetchone()[0], 2)
+
     def test_final_settlement(self):
         from backend.settle_league import settle
         self.clock.return_value = "2026-01-14T03:00:00Z"

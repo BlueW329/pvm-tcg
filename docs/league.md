@@ -26,7 +26,7 @@ The simulator shares the server draw, evaluation and placement code. Once per ro
 4. Use [manual evidence](drop-review.md) for a configured boss. Approve a claim and open its pack. Only newly issued standard rewards for listed encounters enter the league. Old cards, mapped packs, unlisted bosses and the pilot dispenser remain outside it. A stack still earns one pack. No live tracker is added.
 5. Search team inventory, select up to five cards and check the server preview. Submit, edit or withdraw before the deadline. The other teams cannot view pending selections. Organisers without a team can inspect pending hands. Refresh after a deadline for results.
 6. Offer one unreserved card for a specific design. The other captain chooses the matching physical copy. The proposal reserves the seller's token and card. Cancellation, rejection and expiry release both. Acceptance charges one token per team and uses the existing swap ledger. Tokens accrue at event start and each subsequent 24-hour boundary. No login is required.
-7. Settlement runs on league access. For unattended rounds, schedule `python -m backend.settle_league /path/to/rehearsal.sqlite` every minute. It uses the server clock and requires an existing competition admin. Repeated runs do not award extra points.
+7. League views and hand previews are read-only. They show projected scores, cooldowns and expired offers immediately. Successful changes to the league and the scheduler save settlement and remove invalid pending hands. To persist results even when nobody takes an action, schedule `python -m backend.settle_league /path/to/rehearsal.sqlite` every minute. It uses the server clock and requires an existing competition admin. Repeated runs do not award extra points.
 
 ## Reforging
 
