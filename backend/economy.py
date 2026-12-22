@@ -100,3 +100,50 @@ def placements(hands, teams, points):
     return {team: points * mean(range(teams - sum(s >= h["score"] for s in scores) + 1,
                                       teams - sum(s > h["score"] for s in scores) + 1))
             for team, h in hands.items()}
+
+
+def encounter_rules():
+    """Expand the provisional pool table once, then freeze it on event creation."""
+    cfg = json.loads(Path(__file__).with_name("encounter_rules.json").read_text())
+    bosses = {}
+    for pool in cfg.pop("pools"):
+        for boss in pool.pop("bosses"):
+            if boss in bosses:
+                raise ValueError(f"Duplicate pool for {boss}")
+            bosses[boss] = pool
+    if bosses.keys() != SET["encounters"].keys():
+        raise ValueError("Every catalogue encounter needs a pool")
+    if any(len(w) != 5 or min(w) <= 0 for w in cfg["materials"].values()):
+        raise ValueError("Expected five reachable material weights")
+    for rule in bosses.values():
+        if (rule["material"] not in ("low", "mid", "high") or not rule["ranks"]
+                or not set(rule["ranks"]) <= set(range(2, 15))
+                or not 1 <= rule.get("count", 1) <= 25
+                or not 0 <= rule.get("bonusChance", 0) <= 1):
+            raise ValueError("Invalid encounter pool")
+    groups = {"amascut", "nex-angel-of-death", "beastmaster-durzag", "yakamaru"}
+    if not cfg["rotation"] or any(not group or not set(group) <= groups for group in cfg["rotation"]):
+        raise ValueError("Invalid group spotlight")
+    if not set(cfg["jokerBosses"]) <= bosses.keys() or not 0 <= cfg["jokerChance"] <= 1:
+        raise ValueError("Invalid Joker roll")
+    return dict(cfg, bosses=bosses)
+
+
+def spotlight(rules, day):
+    """Zero-based 24-hour windows from the UTC event start."""
+    if day < 0:
+        raise ValueError("Drop predates event")
+    return rules["rotation"][day % len(rules["rotation"])]
+
+
+def encounter_reward(rng, rules, boss, day):
+    if rules["version"] != "encounters-v1" or boss not in rules["bosses"]:
+        raise ValueError("Unknown encounter or draw version")
+    pool = rules["bosses"][boss]
+    material = "spotlight" if boss in spotlight(rules, day) else pool["material"]
+    count = pool.get("count", 1) + (rng.random() < pool.get("bonusChance", 0))
+    tiers = rng.choices(range(5), rules["materials"][material], k=count)
+    cards = [STANDARD[rng.choice(pool["ranks"]), rng.choice(SET["suits"]), tier] for tier in tiers]
+    if boss in rules["jokerBosses"] and rng.random() < rules["jokerChance"]:
+        cards.append(rng.choice(JOKERS))
+    return cards

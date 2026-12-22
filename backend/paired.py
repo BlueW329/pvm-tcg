@@ -5,6 +5,10 @@ Until delivery succeeds, readers exclude the entire flagged pair from team play.
 The team database has no independent spend operations until stage 5.
 """
 import json
+from datetime import datetime
+from secrets import SystemRandom
+
+from backend.economy import encounter_reward
 from pathlib import Path
 from uuid import uuid4
 
@@ -38,16 +42,19 @@ def attach(db, path, *, create=False):
         db.execute("CREATE INDEX IF NOT EXISTS teamdb.by_team ON receipts(event,team)")
 
 
-def draw(db, pack, encounter, rules):
-    return [pack_design(db, pack)]
+def draw(db, pack, encounter, rules, start):
+    if rules["version"] == "dual-v1" or pack["rule"] != "standard-v1":
+        return [pack_design(db, pack)]
+    day = (datetime.fromisoformat(pack["earnedAt"]) - datetime.fromisoformat(start)).days
+    return encounter_reward(SystemRandom(), rules, encounter, day)
 
 
 def freeze(db, event_id, pack_id, encounter):
-    config = db.execute("SELECT rules FROM paired_events WHERE event=?", (event_id,)).fetchone()
+    config = db.execute("SELECT rules,start FROM paired_events JOIN events ON id=event WHERE event=?", (event_id,)).fetchone()
     if not config:
         return False
     pack = db.execute("SELECT * FROM packs WHERE id=?", (pack_id,)).fetchone()
-    designs = draw(db, pack, encounter, json.loads(config[0]))
+    designs = draw(db, pack, encounter, json.loads(config[0]), config["start"])
     # The latest transfer sets the cutoff. Future moves update existing receipts
     # via paired_assignment. A delayed pre-transfer approval stays personal.
     team = db.execute("""SELECT team FROM registrations r WHERE eventId=? AND playerId=?

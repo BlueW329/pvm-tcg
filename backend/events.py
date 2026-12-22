@@ -125,7 +125,8 @@ def install_events(app,store,identify,legacy,directory=None):
             db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
                        (key,body.name,body.closes,body.start,body.end,json.dumps(fields),actor,now()))
             if body.dual:
-                db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps({"version":"dual-v1"})))
+                from backend.economy import encounter_rules
+                db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps(encounter_rules())))
             return lookup(db,key)
 
     @app.get("/api/v1/events/{key}/form")

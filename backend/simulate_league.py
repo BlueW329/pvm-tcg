@@ -8,6 +8,7 @@ from pathlib import Path
 from random import Random
 from statistics import correlation, mean, StatisticsError
 
+from backend.economy import encounter_rules, encounter_reward
 from backend.reforge import RECIPES, upgrade
 from backend.economy import DEFAULTS, FACES, SET, TIERS, evaluate, placements, reward, validate
 
@@ -77,12 +78,13 @@ def surplus(stock, owners, cooling, round_no, forged):
 
 
 def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
-             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True, reforge=False):
+             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True, reforge=False, paired=False):
     validate(rules)
     if min(runs, teams, days, packs, size, samples) < 1 or not 0 <= spread <= 1:
         raise ValueError("Check positive counts and activity spread in [0,1]")
-    prefs = preferences or dict.fromkeys(rules["bosses"], 1)
-    if not prefs.keys() <= rules["bosses"].keys() or min(prefs.values()) < 0 or not sum(prefs.values()):
+    table = encounter_rules() if paired else rules
+    prefs = preferences or dict.fromkeys(table["bosses"], 1)
+    if not prefs.keys() <= table["bosses"].keys() or min(prefs.values()) < 0 or not sum(prefs.values()):
         raise ValueError("Invalid boss weights")
     rng = Random(seed)
     forge_rng = Random(seed + 1)
@@ -108,9 +110,17 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 amount = round(rate * elapsed/24) - round(rate * (r-1)*hours/24)
                 tokens[t] += (ceil(elapsed/24)-ceil((r-1)*hours/24))*rules["tokens"]
                 totals["packs"] += amount
-                for boss in rng.choices(list(prefs), list(prefs.values()), k=amount):
+                bosses = rng.choices(list(prefs), list(prefs.values()), k=amount)
+                for index, boss in enumerate(bosses):
                     owner = forge_rng.randrange(size) if reforge else None
-                    for d in reward(rng, rules["bosses"][boss]):
+                    if paired:
+                        # Spread drops over the actual round, including a short final round.
+                        start = (r - 1) * hours
+                        day = int((start + (index + 0.5) * (elapsed - start) / amount) // 24)
+                        draw = encounter_reward(rng, table, boss, day)
+                    else:
+                        draw = reward(rng, rules["bosses"][boss])
+                    for d in draw:
                         uid += 1
                         if reforge:
                             owners[uid] = owner
@@ -198,6 +208,7 @@ if __name__ == "__main__":
         cli.add_argument("--"+key, type=int, default=default)
     cli.add_argument("--spread", type=float, default=.25)
     cli.add_argument("--strategy", choices=["mixed","aggressive","conservative"], default="mixed")
+    cli.add_argument("--paired", action="store_true", help="Use two-pack boss pools and spotlight windows")
     cli.add_argument("--reforge", action="store_true", help="Reforge spare copies by player before each hand")
     cli.add_argument("--no-trading", dest="trading", action="store_false")
     cli.add_argument("--rules", type=lambda p: json.loads(Path(p).read_text()), default=DEFAULTS)

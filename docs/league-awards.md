@@ -35,3 +35,12 @@ Back up before upgrading. Keep both database files private. The backup and resto
 ## Website filter available now
 
 Select an event in **Events**, then choose **My binder → This event**. The binder shows currently held copies earned from the event start inclusive to its end exclusive, even if a pack was opened later. **All events** restores the whole personal collection. The filter affects the display, duplicate history and counts only. It never rewrites older collections.
+
+## Encounter draws for paired events
+
+New paired events save a copy of the [encounters-v1 table](../backend/encounter_rules.json) at creation. Previously issued receipts and existing shared leagues keep their rules. These are rehearsal settings. Every standard roll draws a rank from the boss pool, one of four suits and one of five weighted materials. Extra cards stay in that pool. Mapped fixture rewards retain their fixed catalogue design.
+
+- The low pool includes Ace as 1, represented by 14 in poker. AoD spans 7 through Jack. Zamorak and Amascut overlap on Queen, with Amascut supplying King. Croesus can roll any rank and has a 5% chance of an additional card.
+- Amascut, AoD and Raids (Beastmaster Durzag and Yakamaru together) take turns in 24-hour windows from the UTC event start. The spotlight replaces ordinary material weights. The original drop timestamp selects the window, including on delayed approval.
+- Amascut, AoD and Zamorak have one provisional 0.5% bonus Prismatic roll per qualifying drop. Spotlight boosts do not multiply this chance. Binder completion bonuses remain off.
+- Run `python -m backend.simulate_league --paired --seed 1 --spread 0 --no-trading` to sample these draws. The simulation counts the team pack once and spaces drops evenly within each round. Its poker and trade models still use the older experimental rules.

@@ -124,3 +124,17 @@ class Paired(unittest.TestCase):
             self.assertEqual([[names[p["id"]] for p in self.store.pending(self.pid)],held,
                               *teams.values()], step["expect"])
         verify(self.path)
+
+    def test_spotlight_is_frozen_at_earn_time(self):
+        from backend.economy import encounter_reward
+        self.move(None, "Red", 0)
+        self.clock.return_value = "2090-01-02T00:01:00Z"
+        claim = self.upload(encounter="amascut", occurredAt="2090-01-01T23:59:59Z").json()["id"]
+        with patch("backend.paired.encounter_reward", wraps=encounter_reward) as draw:
+            pack = self.decide(claim, self.admin).raise_for_status().json()["packId"]
+            self.assertEqual(draw.call_args.args[2:], ("amascut", 0))
+            self.clock.return_value = "2090-01-03T00:00:00Z"
+            self.assertEqual(self.decide(claim, self.admin).status_code, 409)
+            copies = Collection(self.path).open_pack(self.pid, pack)["copies"]
+            self.assertEqual(draw.call_count, 1)
+        self.assertEqual([c["designId"] for c in copies], [c["design"] for c in self.team_rows(self.store)])
