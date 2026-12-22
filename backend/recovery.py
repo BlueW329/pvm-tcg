@@ -26,7 +26,7 @@ def verify(path):
             raise ValueError("Broken database references")
         required = {
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
-            "held_cards", "live_swaps", "team_moves",
+            "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",
             "auth_attempts", "verified_names", "draw_seeds", "drops", "packs", "pack_drops",
             "encounters", "card_designs", "design_encounters", "card_copies", "item_designs",
@@ -99,6 +99,7 @@ def snapshot(source, destination):
                 with db:
                     db.execute("DELETE FROM sessions")
                     db.execute("DELETE FROM link_requests")
+                    db.execute("DELETE FROM recovery_requests")
                     db.execute("DELETE FROM discord_flows")
                     db.execute("DELETE FROM discord_handoffs")
             report = verify(staged)

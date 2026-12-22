@@ -6,16 +6,12 @@ from time import time
 from uuid import uuid4
 
 from backend.competition import banned
+from backend.events import selected_event
+from backend.login_recovery import install_recovery
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
-
-
-class Credentials(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    username: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,32}$")
-    password: SecretStr = Field(min_length=1, max_length=256)
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Character(BaseModel):
@@ -32,10 +28,6 @@ def normalize(name):
 
 def digest(value):
     return hashlib.sha256(value.encode()).digest()
-
-
-def password_hash(password, salt):
-    return hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=3, maxmem=67108864)
 
 
 def verified_character(store, name):
@@ -96,32 +88,6 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
             return {"remembered":True,"expiresIn":lifetime}
         return {"token": token, "expiresIn": lifetime}
 
-    @router.post("/register", status_code=201, dependencies=[Depends(limit)])
-    def register(body: Credentials, response: Response):
-        password = body.password.get_secret_value()
-        if len(password) < 15:
-            raise HTTPException(422, "Use at least 15 characters for your PvM TCG password")
-        salt = secrets.token_bytes(16)
-        hashed = password_hash(password, salt)
-        with store.connect(write=True) as db:
-            result = db.execute("""
-                INSERT INTO accounts(username,salt,scryptV1) VALUES(?,?,?)
-                ON CONFLICT(username) DO NOTHING
-            """, (body.username, salt, hashed))
-            if not result.rowcount:
-                raise HTTPException(409, "Username unavailable")
-            return issue(db, body.username, response)
-
-    @router.post("/login", dependencies=[Depends(limit)])
-    def login(body: Credentials, response: Response):
-        with store.connect() as db:
-            row = db.execute("SELECT * FROM accounts WHERE username=? AND NOT EXISTS (SELECT 1 FROM discord_identities i WHERE i.username=accounts.username AND i.discord_only=1)", (body.username,)).fetchone()
-        hashed = password_hash(body.password.get_secret_value(), row["salt"] if row else bytes(16))
-        if not row or not secrets.compare_digest(hashed, row["scryptV1"]):
-            raise HTTPException(401, "Invalid username or password")
-        with store.connect(write=True) as db:
-            return issue(db, row["username"], response)
-
     def bearer(request: Request, auth: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
         if auth:
             return auth.credentials
@@ -140,7 +106,7 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
         with store.connect() as db:
             row = db.execute("""
                 SELECT a.username,a.playerId,v.name AS character
-                FROM sessions s JOIN accounts a ON a.username=s.username
+                FROM sessions s JOIN accounts a ON a.username=s.username JOIN discord_identities i ON i.username=a.username
                 LEFT JOIN characters c ON c.playerId=a.playerId
                 LEFT JOIN verified_names v ON v.characterId=c.id
                 WHERE s.digest=? AND s.expires>?
@@ -150,7 +116,7 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
         return dict(row)
 
     @router.get("/me")
-    def me(user=Depends(account)):
+    def me(user=Depends(account),event=Depends(selected_event)):
         with store.connect() as db:
             moderator = db.execute("""
                 SELECT 1 FROM team_moderators t JOIN players p
@@ -166,8 +132,8 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
                     WHERE t.playerId=? AND s.starts=? AND s.ends=?
                 """,(user["playerId"],event["start"],event["end"])).fetchone()[0]
         return dict(user, discordLinked=bool(linked), competitionBanned=restricted, tradeCredits=credits,
-                    competitionAdmin=bool(admin and event and not restricted),
-                    role="moderator" if moderator and not restricted else "member")
+                    eventOrganizer=bool(admin and not restricted), competitionAdmin=bool(admin and event and not restricted),
+                    role="moderator" if moderator and not (event and event.get("id")) and not restricted else "member")
 
     @router.post("/logout", status_code=204)
     def logout(request: Request, response: Response, token: str = Depends(bearer)):
@@ -203,6 +169,7 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
 
     if discord:
         from backend.discord_login import install_discord
-        install_discord(router, store, discord, limit, bearer, issue, cookie_name)
+        install_discord(router, store, discord, limit, issue, cookie_name)
+    install_recovery(router,store,account,identify,limit)
     app.include_router(router)
     return identify

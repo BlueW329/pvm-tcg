@@ -32,7 +32,7 @@ $('lite').onclick=()=>{
 };
 async function api(path,body){
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
-    headers:{...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined});
   if(res.status===204)return;
   const result=await res.json();
@@ -53,9 +53,9 @@ async function run(action){
   }finally{busy=false;for(const control of controls)control.disabled=false}
 }
 const discordEnabled=document.documentElement.dataset.discord==='enabled';
-function discordStart(linking){
+function discordStart(){
   run(async()=>{
-    const result=await api(linking?'discord/link':('discord/start'+($('rememberDiscord').checked?'?remember=true':'')),null);
+    const result=await api(('discord/start'+($('rememberDiscord').checked?'?remember=true':'')),null);
     location.assign(result.url);
   });
 }
@@ -63,7 +63,7 @@ const auditTime=v=>esc(v.slice(0,19).replace('T',' '))+' UTC';
 function auditEntry(e){
   const trade=e.kind==='trade'||e.kind==='undo';
   const label={move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
-  const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam)+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
+  const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam||'Unassigned')+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
   const cause=e.ban?'Ban #'+esc(e.ban):'Pack correction';
   const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
   const cardLines=e.cards.map((c,i)=>`<li>
@@ -130,7 +130,7 @@ async function manageTeams(){
     <form id="movePlayer">
       <label>Player and current team<select name="player" required>
         <option value="">Select a character</option>
-        ${players.filter(p=>!p.created).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}</option>`).join('')}
+        ${players.filter(p=>!p.created).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</option>`).join('')}
       </select></label>
       <label>Destination<select name="destination" required disabled></select></label>
       <label id="newTeamLabel" hidden>New team name<input maxlength="32" name="newTeam" disabled></label>
@@ -156,14 +156,14 @@ async function manageTeams(){
       '<option value="new">Create a new team…</option>';
     reason.value=newTeam.value='';
     destination.onchange();
-    $('moveImpact').textContent=p?'All currently held cards follow this player. Both team binders and standings will update. '+
+    $('moveImpact').textContent=p&&event.id?'Only this competition changes. The player keeps their cards.':p?'All currently held cards follow this player. Both team binders and standings will update. '+
       (p.admin?'Competition admin rights remain.':p.moderator?'Their team moderator access will be removed.':''):'';
   };
   form.onsubmit=e=>{
     e.preventDefault();
     const p=selected(),toTeam=creating()?newTeam.value.trim():teams[destination.value]?.id;
     if(!p||!toTeam||!reason.value.trim())return;
-    if(!confirm('Move '+p.name+' from '+p.teamId+' to '+toTeam+'?'))return;
+    if(!confirm('Move '+p.name+' from '+(p.teamId||'Unassigned')+' to '+toTeam+'?'))return;
     run(async()=>{
       submit.disabled=true;
       try{
@@ -173,7 +173,7 @@ async function manageTeams(){
         await refresh();
         if(form.isConnected){
           await manageTeams();
-          $('reviewStatus').textContent=p.name+' moved from '+p.teamId+' to '+toTeam+'.';
+          $('reviewStatus').textContent=p.name+' moved from '+(p.teamId||'Unassigned')+' to '+toTeam+'.';
         }
       }finally{submit.disabled=false}
     });
@@ -181,13 +181,13 @@ async function manageTeams(){
   $('teamsBack').onclick=()=>run(competitionPanel);
 }
 async function competitionPanel(){
-  const {event,players}=await api('competition/roster');
+  const {event,players,actor}=await api('competition/roster');
   show(`<section class="review"><h2>Competition admin</h2>
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
     <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
     <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
-    ${players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}${p.created?' · Banned':''}</option>`).join('')}</select></label>
+    ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`);
   const target=$('target'),impact=$('impact');
   $('teamsOpen').onclick=()=>run(manageTeams);
@@ -207,7 +207,7 @@ async function competitionPanel(){
       try{
         const plan=await api(path);
         if(!impact.isConnected)return;
-        impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId)}</b>
+        impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</b>
           <p>${plan.packs} packs including ${plan.copies} opened cards · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
           <p>Removes this player's results for the whole event, including late drops. Other dates and account access are preserved. No automatic undo.</p>
           <label>Reason for ban<input name="reason" required maxlength="500"></label>
@@ -231,26 +231,24 @@ async function competitionPanel(){
     });
   };
 }
-function login(register=false){
+function login(){
+  selectedEvent='';eventList=[];$('eventBar').hidden=true;
   $('nav').replaceChildren();$('profile').hidden=true;
-  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>${register?'Create account':'Sign in'}</h1>
-    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><label class="remember"><input type="checkbox" id="rememberDiscord"> Keep me signed in for 14 days on this device</label><p>Already have a password account? Sign in below first, then link Discord from your profile.</p>':''}
-    <label>Username<input name="username" required pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username"></label>
-    <label>PvM TCG password<input name="password" type="password" required minlength="${register?15:1}" maxlength="256" autocomplete="${register?'new':'current'}-password"></label>
-    <p>Use a separate password for PvM TCG. ${register?'Choose at least 15 characters.':''}</p>
-    <button class="gold">${register?'Register':'Sign in'}</button>
-    <button type="button" id="switch">${register?'Already registered? Sign in':'Create account'}</button></form>`;
-  if($('discordStart'))$('discordStart').onclick=()=>discordStart(false);
-  $('switch').onclick=()=>login(!register);
-  main.querySelector('form').onsubmit=e=>{
-    e.preventDefault(); const body=Object.fromEntries(new FormData(e.target));
-    run(async()=>{token=(await api(register?'register':'login',body)).token;await refresh()});
-  };
+  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>Sign in</h1>
+    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><label class="remember"><input type="checkbox" id="rememberDiscord"> Keep me signed in for 14 days on this device</label><p>First visit? Your account will be created automatically.</p>':'<p>Discord sign-in is unavailable. The organiser needs to configure Discord.</p>'}</form>`;
+  if($('discordStart'))$('discordStart').onclick=discordStart;
 }
 function link(){
   main.innerHTML=`<form><h1>Link character</h1><label>RuneScape name<input name="name" required maxlength="12"></label>
   <button class="gold">Get verification code</button><p id="code">Send your code and PvM TCG username privately to the clan admin in-game from this character.</p>
-  <button type="button" id="check">Check verification</button></form>`;
+  <button type="button" id="check">Check verification</button>
+  <button type="button" id="lostLogin">Recover an existing character</button></form>`;
+  $('lostLogin').onclick=()=>run(async()=>{
+    const name=main.querySelector('[name=name]').value.trim();
+    if(!name)return status('Enter your verified RuneScape name first.');
+    const {code}=await api('recovery/request',{name});
+    $('code').textContent='Send '+code+' privately in RuneScape as '+name+' to an admin within 15 minutes. After approval, sign in again with this Discord account.';
+  });
   main.querySelector('form').onsubmit=e=>{
     e.preventDefault();const name=e.target.elements.name.value;
     run(async()=>{const r=await api('character',{name});$('code').textContent=
@@ -277,6 +275,7 @@ async function refresh(existingUser=null){
   if(!user.character)return link();
   if(demo)data=preview.snapshot();
   else{
+    await loadEvents();
     const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
     if(!data){
       const ids=new Set(personal.copies.map(copy=>copy.designId));
@@ -374,7 +373,8 @@ function trackerPanel(){
 }
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
-  ${discordEnabled?(user.discordLinked?'<p>Discord linked</p>':'<button id="linkDiscord" class="discord">Link Discord</button>'):''}
+  ${discordEnabled?'<p>Discord linked</p>':''}
+  ${user.eventOrganizer?'<button id="recoverOpen">Recover Discord access</button>':''}
   ${user.competitionAdmin?'<button class="gold" id="competitionAdmin">Competition admin</button>':''}
   ${user.competitionBanned?'<p>Disqualified from this competition. Other events are unaffected.</p>':''}
   ${user.tradeCredits?'<p>Bonus trade tokens · '+user.tradeCredits+'</p>':''}
@@ -382,7 +382,7 @@ $('profile').onclick=()=>{
     '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
-  if($('linkDiscord'))$('linkDiscord').onclick=()=>discordStart(true);
+  if($('recoverOpen'))$('recoverOpen').onclick=()=>run(recoveryPanel);
   if($('competitionAdmin'))$('competitionAdmin').onclick=()=>run(competitionPanel);
   if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;

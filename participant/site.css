@@ -236,3 +236,12 @@ form .remember{display:flex;align-items:center;font-size:14px;cursor:pointer}
 #newTeamLabel[hidden]{display:none}
 #movePlayer select{min-width:0}
 #teamsBack{color:var(--gold);padding:10px 0}
+#eventBar:not([hidden]){display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 14px;background:#142230;font-size:14px}
+#eventBar span{overflow-wrap:anywhere;min-width:0}
+#eventBar button,.events button,#recoverOpen{color:var(--gold);border:1px solid #536072;border-radius:8px;padding:8px 12px}
+.events button{margin:4px 4px 4px 0}
+.events button.gold,#eventBar button.gold{color:#172130}
+.events textarea{width:100%;font:inherit;color:inherit;background:var(--ink);border:1px solid #627186;border-radius:6px;padding:10px}
+.events input{max-width:100%;color-scheme:dark}
+.eventRow{border-top:1px solid #495767;margin:12px 0;padding-top:8px}
+.eventRow h3{margin:5px 0}

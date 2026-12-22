@@ -18,26 +18,32 @@ def event_window(name, start, end):
 def standings(store, player, event):
     with store.connect() as db:
         team = db.execute("SELECT teamId FROM players WHERE id=?", (player,)).fetchone()[0]
+        key=event.get("id") if event else None
+        if key:
+            registration=db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",(key,player)).fetchone()
+            team=registration[0] if registration else None
         rows = db.execute("""
-            SELECT m.id, m.teamId, COALESCE(v.name, m.id) AS name, c.design_id AS designId, d.kind
-            FROM players m
+            SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId, COALESCE(v.name, m.id) AS name, c.design_id AS designId, d.kind
+            FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
             LEFT JOIN (SELECT h.holder,h.design_id FROM held_cards h
                        JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=? AND p.earnedAt<?) c
                    ON c.holder=m.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
-            WHERE (v.name IS NOT NULL OR m.id=?) AND NOT EXISTS (
+            WHERE (? IS NULL OR r.playerId IS NOT NULL) AND (v.name IS NOT NULL OR m.id=?) AND NOT EXISTS (
                 SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
             )
-        """, (event["start"] if event else "", event["end"] if event else "Z", player,
+        """, (key,key,event["start"] if event else "", event["end"] if event else "Z", key,player,
               event["start"] if event else None,event["end"] if event else None)).fetchall()
 
     def rank(group, label, current):
         entries = {}
         for row in rows:
-            key = row[group]
-            entry = entries.setdefault(key, dict(name=row[label], mine=key == current,
+            group_id = row[group]
+            if group_id is None:
+                continue
+            entry = entries.setdefault(group_id, dict(name=row[label], mine=group_id == current,
                                                  standard=set(), joker=set()))
             if row["kind"]:
                 entry[row["kind"]].add(row["designId"])

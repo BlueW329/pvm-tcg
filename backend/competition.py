@@ -1,6 +1,7 @@
 """Operator-granted competition administration and internal one-for-one swap ledger."""
 from datetime import datetime, timezone
 
+from backend.events import selected_event, roster as event_roster, assign
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,7 +30,12 @@ def trade(store, event, a, x, b, y):
             """, (card,player,event["start"],event["end"])).fetchone()
             if not owner:
                 raise ValueError("Invalid holder or award")
-            teams.add(owner[0])
+            registration=db.execute("""SELECT r.team FROM events e LEFT JOIN registrations r
+                    ON r.eventId=e.id AND r.playerId=? WHERE e.start=? AND e.end=?""",
+                    (player,event["start"],event["end"])).fetchone()
+            if registration and not registration[0]:
+                raise ValueError("An event team is required")
+            teams.add(registration[0] if registration else owner[0])
         if len(teams)!=1:
             raise ValueError("Different teams")
         return db.execute("""
@@ -87,7 +93,7 @@ def authorize(db, actor, event):
 
 class Move(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
-    fromTeam: str = Field(min_length=1)
+    fromTeam: str | None = Field(min_length=1)
     toTeam: str = Field(min_length=1)
     version: int = Field(ge=0)
     create: bool = False
@@ -109,6 +115,9 @@ def review(store, actor, player, event, reason=None, preview=None):
             raise HTTPException(409,"You cannot ban yourself")
         target = db.execute("""SELECT m.teamId,v.name FROM players m JOIN characters c ON c.playerId=m.id
                                JOIN verified_names v ON v.characterId=c.id WHERE m.id=?""",(player,)).fetchone()
+        if event.get("id") and not db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
+                                              (event["id"],player)).fetchone():
+            raise HTTPException(404,"Participant not registered")
         if not target:
             raise HTTPException(404,"Verified participant not found")
         if banned(db,player,event):
@@ -140,9 +149,11 @@ def review(store, actor, player, event, reason=None, preview=None):
 
 def install_competition(app,store,identify,event):
     @app.get("/api/v1/competition/roster")
-    def roster(actor: str=Depends(identify)):
+    def roster(actor: str=Depends(identify),event=Depends(selected_event)):
         with store.connect() as db:
             authorize(db,actor,event)
+            if event.get("id"):
+                return event_roster(db,event,actor)
             rows = db.execute("""
                 SELECT m.id,m.teamId,v.name,
                     coalesce((SELECT max(id) FROM team_moves WHERE playerId=m.id),0) AS version,
@@ -159,11 +170,13 @@ def install_competition(app,store,identify,event):
             return dict(event=event,players=list(map(dict,rows)),teams=list(map(dict,teams)))
 
     @app.post("/api/v1/competition/moves/{player}")
-    def move(player: str, body: Move, actor: str=Depends(identify)):
+    def move(player: str, body: Move, actor: str=Depends(identify),event=Depends(selected_event)):
         with store.connect(write=True) as db:
             authorize(db,actor,event)
             if (body.start,body.end)!=(event["start"],event["end"]):
                 raise HTTPException(409,"Competition changed. Reload the roster.")
+            if event.get("id") and not banned(db,player,event):
+                return assign(db,event,actor,player,body)
             if actor==player or banned(db,player,event):
                 raise HTTPException(409,"Cannot move yourself or a banned player")
             target = db.execute("""
@@ -195,9 +208,9 @@ def install_competition(app,store,identify,event):
             return dict(name=target["name"],teamId=body.toTeam,version=move_id)
 
     @app.get("/api/v1/competition/bans/{player}")
-    def preview(player: str, actor: str=Depends(identify)):
+    def preview(player: str, actor: str=Depends(identify),event=Depends(selected_event)):
         return review(store,actor,player,event)
 
     @app.post("/api/v1/competition/bans/{player}")
-    def disqualify(player: str, body: Ban, actor: str=Depends(identify)):
+    def disqualify(player: str, body: Ban, actor: str=Depends(identify),event=Depends(selected_event)):
         return review(store,actor,player,event,body.reason,body.preview)

@@ -1,5 +1,5 @@
 import json
-import secrets
+from backend.test_identity import provider, signin
 import sqlite3
 import tempfile
 import unittest
@@ -32,19 +32,19 @@ class RecoveryTests(unittest.TestCase):
     def test_two_team_rehearsal(self):
         with self.store.connect(write=True) as db:
             db.execute("INSERT INTO teams VALUES('other')")
-        client = TestClient(make_app(self.store, {}), base_url="http://localhost/api/v1/")
+        client = TestClient(make_app(self.store, {}, discord=provider()), base_url="http://localhost/api/v1/")
         users = []
         feed = self.live.with_suffix(".json")
         data = {}
         for i, team in enumerate(("test-team", "test-team", "other", "other")):
             name = f"Tester{i}"
-            credentials = dict(username=name, password=secrets.token_hex(16))
-            token = client.post("register", json=credentials).json()["token"]
-            headers = {"Authorization":"Bearer " + token}
+            uid=i+100
+            headers=signin(client,uid)
+            username=client.get("me",headers=headers).json()["username"]
             code = client.post("character", headers=headers, json={"name":name}).json()["code"]
-            approve(self.store, name, name, code, team)
+            approve(self.store, username, name, code, team)
             player = client.get("me", headers=headers).json()["playerId"]
-            users.append((player, headers, credentials))
+            users.append((player, headers, uid))
             character = verified_character(self.store, name)
             row = dict(FIXTURE["drop"], seq=1, characterId=character, sourceId=f"pilot-{i}")
             data[character] = dict(through=1, records=[row])
@@ -53,7 +53,7 @@ class RecoveryTests(unittest.TestCase):
         feed.write_text(json.dumps(data))
         Tracker(self.store, feed).poll()
         set_role(self.store, "Tester0", "moderator")
-        owner, headers, credentials = users[0]
+        owner, headers, uid = users[0]
         reversed_pack = self.store.binder(users[1][0])["copies"][0]["packId"]
         path = "moderation/awards/" + reversed_pack + "/reverse"
         self.assertEqual(client.post(path, headers=headers, json={"reason":"Pilot correction"}).status_code, 200)
@@ -64,11 +64,11 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(snapshot(self.backup, self.target), report)
         self.assertEqual(client.get("me", headers=headers).status_code, 200)
         restored = Collection(self.target)
-        app = TestClient(make_app(restored, {}), base_url="http://localhost/api/v1/")
+        app = TestClient(make_app(restored, {}, discord=provider()), base_url="http://localhost/api/v1/")
         self.assertEqual(app.get("me", headers=headers).status_code, 401)
-        token = app.post("login", json=credentials).json()["token"]
+        returned = signin(app,uid)
         audit = app.get("moderation/awards?q=" + reversed_pack,
-                        headers={"Authorization":"Bearer " + token}).json()
+                        headers=returned).json()
         self.assertEqual(audit[0]["reason"], "Pilot correction")
         for i, (player, _, _) in enumerate(users):
             for team in (False, True):

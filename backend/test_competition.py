@@ -260,7 +260,8 @@ class CompetitionTests(unittest.TestCase):
                     db.execute("INSERT INTO pack_drops VALUES(?,?)",(pack,drop))
                     db.execute("INSERT INTO card_copies VALUES(?,?,?,?,?,0)",
                                (k,"base-001",self.player(k),self.event["start"],pack))
-            trade(prior,self.event,"player-a","a","player-b","b")
+                db.execute("INSERT INTO trade_swaps(starts,ends,a,b,x,y,created) VALUES(?,?,?,?,?,?,?)",
+                           (self.event["start"],self.event["end"],"player-a","player-b","a","b",self.event["start"]))
         upgraded=Collection(path)
         with upgraded.connect() as db:
             self.assertEqual(dict(db.execute("SELECT copy_id,current_owner_id FROM card_copies")),

@@ -22,10 +22,28 @@ from backend.standings import event_window
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
 from backend.competition import trade
+from backend.test_identity import signin
 from backend.tracker import Tracker
 
 
-def check(page, url, password):
+def discord_signin(page,url,remember=False):
+    def consent(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        assert query["scope"] == ["identify"]
+        assert query["redirect_uri"] == [url + "/api/v1/discord/callback"]
+        callback = query["redirect_uri"][0] + "?code=stub&state=" + query["state"][0]
+        route.fulfill(status=302, headers={"Location":callback}, body="")
+
+    page.route("https://discord.com/oauth2/authorize**", consent)
+    expect(page.locator("input[type=password]")).to_have_count(0)
+    if remember:
+        page.check("#rememberDiscord")
+    with patch.object(Discord,"identity",return_value="9876543210"):
+        page.click("#discordStart")
+        expect(page.locator("#profile")).to_contain_text("Team Lead")
+
+
+def check(page, url):
     page.on("pageerror", lambda error: print("Page error", error))
     page.goto(url + "/tests/smoke.html")
     page.wait_for_function("!document.querySelector('#result').textContent.startsWith('Running')", timeout=60000)
@@ -34,9 +52,7 @@ def check(page, url, password):
     print(result)
     page.set_viewport_size({"width":390, "height":844})
     page.goto(url)
-    page.fill("[name=username]", "Reviewer")
-    page.fill("[name=password]", password)
-    page.click("form button.gold")
+    discord_signin(page,url)
     page.click("#profile")
     page.click("#syncDrops")
     expect(page.locator("#syncReport")).to_contain_text("First missing record 2")
@@ -72,7 +88,7 @@ def check(page, url, password):
     print("PASS persistent test packs, Prismatic reveal and source")
 
 
-def check_spread(page, url, password, store, tmp):
+def check_spread(page, url, store, tmp):
     """Populate actual studio assets and time the participant path under CPU throttling."""
     page.goto(url + "/studio/index.html")
     cid = verified_character(store, "Team Lead")
@@ -100,10 +116,8 @@ def check_spread(page, url, password, store, tmp):
     session.send("Emulation.setCPUThrottlingRate", {"rate":4})
     page.set_viewport_size({"width":1366,"height":920})
     page.goto(url)
-    page.fill("[name=username]", "Reviewer")
-    page.fill("[name=password]", password)
-    page.evaluate("performance.mark('login-start')")
-    page.click("form button.gold")
+    page.add_init_script("performance.mark('login-start')")
+    discord_signin(page,url)
     expect(page.locator("#book .custom img")).to_have_count(18)
     expect(page.locator("#book .pvm-stamp")).to_have_count(18)
     elapsed = page.evaluate("""async ()=>{
@@ -143,31 +157,9 @@ def check_spread(page, url, password, store, tmp):
     print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
 
 
-def check_discord_and_ban(page, url, password):
-    def consent(route):
-        query = parse_qs(urlsplit(route.request.url).query)
-        assert query["scope"] == ["identify"]
-        assert query["redirect_uri"] == [url + "/api/v1/discord/callback"]
-        callback = query["redirect_uri"][0] + "?code=stub&state=" + query["state"][0]
-        route.fulfill(status=302, headers={"Location":callback}, body="")
-
-    page.route("https://discord.com/oauth2/authorize**", consent)
+def check_discord_and_ban(page, url):
     page.goto(url)
-    page.fill("[name=username]", "Reviewer")
-    page.fill("[name=password]", password)
-    page.click("form button.gold")
-    page.click("#profile")
-    with patch.object(Discord, "identity", return_value="9876543210"):
-        with page.expect_navigation():
-            page.click("#linkDiscord")
-        page.wait_for_selector("#book")
-        page.click("#profile")
-        expect(page.locator("#detail")).to_contain_text("Discord linked")
-        page.click("#exit")
-        page.check("#rememberDiscord")
-        page.click("#discordStart")
-        page.wait_for_selector("#book")
-        expect(page.locator("#profile")).to_contain_text("Team Lead")
+    discord_signin(page,url,True)
     page.reload()
     expect(page.locator("#profile")).to_contain_text("Team Lead")
     page.click("#profile")
@@ -207,6 +199,27 @@ def check_discord_and_ban(page, url, password):
     page.click("#auditSearch button")
     expect(page.locator("#auditRows")).to_contain_text("→ North")
     page.click("#close")
+    page.click("#eventsOpen")
+    page.click("#createEvent")
+    page.fill("#newEvent [name=title]","Winter test")
+    page.fill("#newEvent [name=closes]","2090-01-01T10:00")
+    page.fill("#newEvent [name=start]","2090-01-01T11:00")
+    page.fill("#newEvent [name=end]","2090-01-04T11:00")
+    page.fill("#newEvent textarea","Which role?")
+    page.click("#newEvent button")
+    page.click("[data-register]")
+    page.fill("#signUp [name=q1]","Tank")
+    page.click("#signUp button")
+    expect(page.locator("#reviewStatus")).to_contain_text("Registration saved")
+    with page.expect_download() as downloaded:
+        page.click("[data-export]")
+    file=json.loads(downloaded.value.path().read_text())
+    assert file["registrations"][0]["answers"]=={"q1":"Tank"}
+    page.click("[data-manage]")
+    page.click("#teamsOpen")
+    expect(page.locator("#movePlayer [name=player]")).to_contain_text("Team Lead · Unassigned")
+    page.click("#close")
+    print("PASS create event, registration, private JSON download and roster")
     page.click("#profile")
     page.click("#exit")
     page.wait_for_selector("#discordStart")
@@ -214,7 +227,7 @@ def check_discord_and_ban(page, url, password):
     page.wait_for_selector("#discordStart")
     print("PASS remembered Discord reload, logout, team move and audit")
     print("PASS audit copy trace, player search and credits")
-    print("PASS simulated Discord linking, sign-in, admin preview and competition ban")
+    print("PASS simulated Discord sign-in, admin preview and competition ban")
 
 
 def main():
@@ -230,12 +243,12 @@ def main():
         # Expose only the browser test resources in this throwaway app.
         app.mount("/tests", StaticFiles(directory="tests"))
         app.mount("/data", StaticFiles(directory="data"))
-        password = secrets.token_hex(16)
-        with TestClient(app, base_url="http://localhost/api/v1/") as client:
-            for username, name in [("Reviewer", "Team Lead"), ("Collector", "Test Hero")]:
-                token = client.post("register", json=dict(username=username,password=password)).json()["token"]
-                link = client.post("character", json=dict(name=name), headers={"Authorization":"Bearer "+token})
-                approve(store, username, name, link.json()["code"], "test-team")
+        with TestClient(app,base_url=url+"/api/v1/",client=("127.0.0.2",12345)) as client:
+            for uid,name in [(9876543210,"Team Lead"),(9876543211,"Test Hero")]:
+                headers=signin(client,uid)
+                username=client.get("me",headers=headers).json()["username"]
+                link=client.post("character",json=dict(name=name),headers=headers)
+                approve(store,username,name,link.json()["code"],"test-team")
         set_role(store, "Team Lead", "admin")
         cid = verified_character(store, "Team Lead")
         record = dict(FIXTURE["drop"], characterId=cid, sourceId="browser-sync", seq=1)
@@ -249,15 +262,15 @@ def main():
         thread.start()
         try:
             browser = pw.chromium.launch(channel="chrome")
-            check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
-            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
+            check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]))
+            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), store, tmp)
             hero = pack["playerId"]
             fresh = record_drop(store, dict(drop, sourceId="audit-original"))
             original = store.open_pack(hero,fresh["id"])["copies"][0]["id"]
             lead = record_drop(store, dict(drop, characterId=cid, sourceId="audit-swap"))
             payment = store.open_pack(lead["playerId"],lead["id"])["copies"][0]["id"]
             trade(store,event,hero,original,lead["playerId"],payment)
-            check_discord_and_ban(browser.new_page(), url, password)
+            check_discord_and_ban(browser.new_page(), url)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
         finally:

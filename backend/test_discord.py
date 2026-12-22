@@ -22,8 +22,8 @@ class DiscordTests(unittest.TestCase):
         self.app = make_app(self.store, {}, discord=config)
         self.client = TestClient(self.app, base_url="http://localhost/api/v1/")
 
-    def start(self, headers=None):
-        response = self.client.post("discord/link" if headers else "discord/start", headers=headers or {})
+    def start(self):
+        response = self.client.post("discord/start")
         self.assertEqual(response.status_code, 200, response.text)
         params = parse_qs(urlparse(response.json()["url"]).query)
         self.assertEqual(params["scope"], ["identify"])
@@ -57,15 +57,11 @@ class DiscordTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM discord_identities").fetchone()[0], 1)
 
-    def test_existing_link_collision_and_expiry(self):
-        def register(name):
-            r = self.client.post("register",json=dict(username=name,password=secrets.token_hex(16)))
-            return {"Authorization":"Bearer "+r.json()["token"]}
-        local = register("Original")
-        self.complete(self.start(local))
-        returned = self.complete(self.start())
-        self.assertEqual(self.client.get("me", headers=returned).json()["username"], "Original")
-        self.assertEqual(self.callback(self.start(register("Different"))).headers["location"], "/?discord=failed")
+    def test_distinct_identities_and_expiry(self):
+        first=self.complete(self.start())
+        second=self.complete(self.start(),"98765")
+        self.assertNotEqual(self.client.get("me",headers=first).json()["username"],
+                            self.client.get("me",headers=second).json()["username"])
         state = self.start()
         with patch("backend.discord_login.time", return_value=10**10):
             self.assertEqual(self.callback(state).headers["location"], "/?discord=failed")
@@ -90,14 +86,11 @@ class DiscordTests(unittest.TestCase):
         with patch("backend.discord_login.httpx.Client",return_value=client):
             self.assertEqual(config.identity("test","verifier"),"56789")
 
-    def test_disable_and_logout_during_link(self):
+    def test_no_password_or_link_routes(self):
         off = TestClient(make_app(self.store, {}), base_url="http://localhost")
         self.assertEqual(off.post("/api/v1/discord/start").status_code,404)
-        register = self.client.post("register",json=dict(username="Before",password=secrets.token_hex(16)))
-        headers = {"Authorization":"Bearer "+register.json()["token"]}
-        state = self.start(headers)
-        self.client.post("logout",headers=headers)
-        self.assertEqual(self.callback(state).headers["location"],"/?discord=failed")
+        for path in ("register","login","discord/link"):
+            self.assertEqual(self.client.post(path).status_code,404)
 
     def test_remember_cookie_expiry_logout_and_origin(self):
         headers={"X-PvM-Login":"discord"}

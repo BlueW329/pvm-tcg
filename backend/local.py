@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.events import selected_event, install_events
 from backend.competition import install_competition
 from backend.audit import install_audit
 from backend.discord_login import Discord
@@ -63,6 +64,7 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
 
     identify = install_accounts(app, store, tokens, discord, event)
+    install_events(app,store,identify,event)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
     install_audit(app,store,identify,event)
@@ -90,11 +92,11 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         return store.binder(player)
 
     @app.get("/api/v1/team/binder")
-    def team(player: str = Depends(identify)):
-        return store.binder(player, team=True)
+    def team(player: str = Depends(identify),event=Depends(selected_event)):
+        return store.binder(player, team=True,event=event)
 
     @app.get("/api/v1/hiscores")
-    def hiscores(player: str = Depends(identify)):
+    def hiscores(player: str = Depends(identify),event=Depends(selected_event)):
         return standings(store, player, event)
 
     @app.get("/")
@@ -179,7 +181,7 @@ def main():
     verify = commands.add_parser("verify")
     verify.add_argument("username")
     verify.add_argument("sender")
-    verify.add_argument("--team", required=True)
+    verify.add_argument("--team", default="test-team",help="Legacy collection group only")
     args = parser.parse_args()
     if args.action == "health":
         try:

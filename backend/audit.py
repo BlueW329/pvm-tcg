@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import Depends, Query
 
 from backend.competition import authorize
+from backend.events import selected_event
 
 
 # One row per decision, pack reversal or swap. An undone swap shows both times.
@@ -21,6 +22,9 @@ WITH names AS (
     SELECT 'move',id,created,created,actor,reason,playerId,NULL,NULL,NULL,NULL,NULL
     FROM team_moves WHERE starts=:start AND ends=:end
     UNION ALL
+    SELECT 'assignment',m.id,m.created,m.created,m.actor,m.reason,m.playerId,NULL,NULL,NULL,NULL,NULL
+    FROM event_moves m JOIN events ev ON ev.id=m.eventId WHERE ev.start=:start AND ev.end=:end
+    UNION ALL
     SELECT 'pack',p.id,r.reversedAt,p.earnedAt,r.actor,r.reason,p.playerId,NULL,NULL,NULL,NULL,p.id
     FROM award_reversals r JOIN packs p ON p.id=r.packId
     WHERE p.earnedAt>=:start AND p.earnedAt<:end
@@ -33,14 +37,15 @@ WITH names AS (
     LEFT JOIN award_reversals r ON r.packId=u.reversedPack
     WHERE s.starts=:start AND s.ends=:end
 )
-SELECT e.*,na.name AS first,nb.name AS second,nm.name AS moderator,m.fromTeam,m.toTeam
+SELECT e.*,na.name AS first,nb.name AS second,nm.name AS moderator,coalesce(m.fromTeam,em.fromTeam) AS fromTeam,coalesce(m.toTeam,em.toTeam) AS toTeam
 FROM entries e JOIN names na ON na.id=e.a LEFT JOIN names nb ON nb.id=e.b
 LEFT JOIN names nm ON nm.id=e.actor
 LEFT JOIN team_moves m ON e.kind='move' AND e.ref=m.id
-WHERE (:kind='' OR e.kind=:kind) AND (
+LEFT JOIN event_moves em ON e.kind='assignment' AND e.ref=em.id
+WHERE ((:kind='move' AND e.kind='assignment') OR :kind='' OR e.kind=:kind) AND (
     :q='' OR instr(lower(na.name),lower(:q)) OR instr(lower(nb.name),lower(:q))
     OR instr(lower(nm.name),lower(:q)) OR instr(lower(e.reason),lower(:q))
-    OR instr(lower(m.fromTeam),lower(:q)) OR instr(lower(m.toTeam),lower(:q))
+    OR instr(lower(em.fromTeam),lower(:q)) OR instr(lower(em.toTeam),lower(:q)) OR instr(lower(m.fromTeam),lower(:q)) OR instr(lower(m.toTeam),lower(:q))
     OR :q IN (e.a,e.b,e.actor,e.x,e.y,e.pack,CAST(e.ref AS TEXT))
     OR EXISTS (SELECT 1 FROM card_copies c JOIN card_designs d USING(design_id)
                JOIN names n ON n.id=c.owner_id
@@ -57,12 +62,14 @@ def history(db, event, kind, query, offset):
     results = []
     for row in rows[:25]:
         entry = dict(row)
+        if entry["kind"]=="assignment":
+            entry["kind"]="move"
         entry["credits"] = []
         entry["cards"] = []
         if row["kind"] == "undo":
             recipients = db.execute("SELECT playerId FROM trade_credits WHERE tradeId=?", (row["ref"],))
             entry["credits"] = [row["first"] if p==row["a"] else row["second"] for p, in recipients]
-        if row["kind"] not in ("ban","move"):
+        if entry["kind"] not in ("ban","move"):
             cards = db.execute("""
                 SELECT c.copy_id AS copyId,c.packId,c.owner_id AS collectorId,
                        coalesce(v.name,c.owner_id) AS collector,d.title,d.material,d.number,
@@ -81,7 +88,7 @@ def history(db, event, kind, query, offset):
 
 def install_audit(app, store, identify, event):
     @app.get("/api/v1/competition/audit")
-    def audit(actor: str=Depends(identify), q: str=Query("",max_length=100),
+    def audit(actor: str=Depends(identify), event=Depends(selected_event), q: str=Query("",max_length=100),
               kind: Literal["","ban","pack","trade","undo","move"]="",
               offset: int=Query(0,ge=0,le=2147483647)):
         with store.connect() as db:

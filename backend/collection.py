@@ -12,7 +12,7 @@ from backend import catalogue
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
-    "008_discord.sql", "009_competition.sql", "010_ownership.sql",
+    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql",
 )
 
 
@@ -139,13 +139,20 @@ class Collection:
             LEFT JOIN characters ch ON ch.playerId=c.owner_id AND ch.id IN (SELECT characterId FROM verified_names)
             LEFT JOIN verified_names v ON v.characterId=ch.id
             WHERE {condition} ORDER BY c.sequence
-        """, (key,))
+        """, key if isinstance(key,tuple) else (key,))
         return [dict(row) for row in rows]
 
-    def binder(self, player, *, team=False):
+    def binder(self, player, *, team=False,event=None):
         with self.connect() as db:
             condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.holder=?"
-            cards = self._copies(db, condition, player)
+            if team and event and event.get("id"):
+                condition = """p.earnedAt>=? AND p.earnedAt<? AND c.holder IN (
+                    SELECT r.playerId FROM registrations r JOIN registrations me ON r.eventId=me.eventId AND r.team=me.team
+                    WHERE r.eventId=? AND me.playerId=? AND NOT EXISTS (
+                      SELECT 1 FROM competition_bans b WHERE b.starts=? AND b.ends=? AND b.playerId IN (me.playerId,r.playerId)))"""
+                cards=self._copies(db,condition,(event["start"],event["end"],event["id"],player,event["start"],event["end"]))
+            else:
+                cards = self._copies(db, condition, player)
             def distinct(kind):
                 return len({c["designId"] for c in cards if c["kind"] == kind})
             return {"copies": cards, "standardDesigns": distinct("standard"),
