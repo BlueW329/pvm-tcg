@@ -160,3 +160,22 @@ Each click creates ten persistent sealed packs for the authenticated player. Exp
 Opening uses the usual pack route. Cards enter the personal and team binders, count in applicable standings, and retain separate UTC earn and opening times. Test records have evidence `test-pack`, rule `test-pack-v1` and a humorous source visible in the card details and moderator review. The item label is the tier. Normal moderator reversals apply.
 
 Restart without the flag to disable issuance. Existing packs remain openable and their copies remain in the database. Only enable this option where test awards are intended to count. Repeating an empty POST to `/api/v1/test-packs/{batch_uuid}` for the same player and batch returns the same pack IDs.
+
+## Backup and recovery
+
+Use a private directory outside the checkout. The operator runs these commands on the server. No web account has a backup or restore endpoint. The examples use the default live database and new destination names. For a custom live database, pass `--db PATH` before `backup` or `verify-db`.
+
+```sh
+python -m backend.local verify-db
+python -m backend.local backup "$HOME/.pvm-tcg/backups/before-pilot.sqlite"
+python -m backend.local --db "$HOME/.pvm-tcg/backups/before-pilot.sqlite" verify-db
+python -m backend.local restore "$HOME/.pvm-tcg/backups/before-pilot.sqlite" "$HOME/.pvm-tcg/recovered.sqlite"
+python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" verify-db
+```
+
+- Back up after enrolment, before an event or migration, and regularly during a pilot. SQLite takes a consistent snapshot while the server is running. Keep a separate protected copy off the server. Snapshots are unencrypted and contain account records, draw seeds and player history. Never upload them to GitHub or share them with participants.
+- Each destination must be unused, including SQLite journal files. Use a private local filesystem with hard-link support. The tools check the current schema version, SQLite integrity, foreign keys, pack ownership, draw seeds and copy links before publishing. The aggregate report excludes reversed packs and cards from active counts.
+- Compare the restored counts to the snapshot report. Verify a known collection and its team binder. Pending packs keep their draw inputs. Sessions and pending verification codes are cleared on the copy, so players must sign in again and request fresh codes if needed. The live server stays signed in.
+- For cutover, stop the old server and run `python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" serve`. Supply the original event options and feed path separately. Keep the previous database until the recovery is confirmed. Changes made after the snapshot need separate reconciliation. Only restore trusted snapshots made with the matching schema.
+
+Run `python -m unittest backend.test_recovery` to rehearse with four synthetic accounts on two teams, including a reversed award, overlapping tracker data and the next draw from each pending pack.
