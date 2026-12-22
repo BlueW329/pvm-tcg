@@ -214,3 +214,46 @@ td,th{padding:12px 5px}
 .testTier[data-tier=Rune]{color:#8debd9}
 .testTier[data-tier=Dragon]{color:#ff997e}
 .testTier[data-tier=Prismatic]{background:linear-gradient(90deg,#ffabd3,#ffe499,#9beeff,#dbabff);background-clip:text;color:transparent}
+
+.discord{background:#4752c4;color:white;font-weight:600;padding:12px 16px;border-radius:8px}
+.discord:hover:enabled{color:white;background:#5865f2}
+#linkDiscord,#competitionAdmin{display:block;margin:12px auto}
+#target{width:100%;margin:8px 0;padding:10px;background:var(--ink);border:1px solid #536072;border-radius:8px}
+#impact{white-space:normal;overflow-wrap:anywhere}
+#impact button{color:#ffd2ce;border:1px solid #c27570}
+
+#auditOpen,#auditBack,#auditMore,.ledger details button{border:1px solid #536072;color:var(--gold);padding:8px 12px;border-radius:8px;margin:6px 0}
+.ledger select{width:100%;padding:10px;background:var(--ink);color:inherit;border:1px solid #536072;border-radius:8px}
+.ledger details[data-kind]{border-left:3px solid #81bdae;padding:12px;margin:10px 0;background:#111b26}
+.ledger details:is([data-kind=ban],[data-kind=undo],[data-kind=pack]){border-left-color:#e4a377}
+.ledger summary p{margin:6px 0 0;white-space:pre-wrap}
+.ledger ul{padding:0;list-style:none}
+.ledger li{margin:12px 0;font-size:14px;line-height:1.55}
+.ledger .credits{color:var(--gold)}
+.review .refs,.review .refs p{font:12px/1.6 monospace;color:#acbdd2;user-select:text}
+form .remember{display:flex;align-items:center;font-size:14px;cursor:pointer}
+.remember input{width:18px;height:18px;flex-shrink:0;cursor:pointer;accent-color:var(--gold)}
+#newTeamLabel[hidden]{display:none}
+#movePlayer select{min-width:0}
+#teamsBack{color:var(--gold);padding:10px 0}
+#eventBar:not([hidden]){display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 14px;background:#142230;font-size:14px}
+#eventBar span{overflow-wrap:anywhere;min-width:0}
+#eventBar button,.events button,#recoverOpen{color:var(--gold);border:1px solid #536072;border-radius:8px;padding:8px 12px}
+.events button{margin:4px 4px 4px 0}
+.events button.gold,#eventBar button.gold{color:#172130}
+.events textarea{width:100%;font:inherit;color:inherit;background:var(--ink);border:1px solid #627186;border-radius:6px;padding:10px}
+.events input{max-width:100%;color-scheme:dark}
+.eventRow{border-top:1px solid #495767;margin:12px 0;padding-top:8px}
+.eventRow h3{margin:5px 0}
+
+#inspectorOpen,#copyInspector summary{cursor:pointer;color:var(--gold);padding:9px 12px;border:1px solid #536072;border-radius:8px;margin:6px auto}
+#copyInspector{margin:12px auto}
+.copyRecord{overflow-wrap:anywhere;user-select:text;text-align:left;font-size:14px}
+.copyRecord:not(:empty){padding:14px;background:#0a1421;border:1px solid #394d63;border-radius:10px}
+.copyRecord b{font-size:16px}
+.copyRecord .match{color:#92dcbe}
+.copyRecord .mismatch{color:#ffb1a6}
+.copyRecord dl{margin:0}
+.copyRecord dt{color:#abc0d4;font-size:12px;margin-top:8px}
+.copyRecord dd{margin:2px 0 0}
+.copyRecord code{display:block;color:#f2dfb6;font-size:12px;user-select:all}

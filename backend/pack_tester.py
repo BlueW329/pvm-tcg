@@ -6,6 +6,8 @@ from uuid import UUID, uuid4
 from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from backend.competition import banned
+
 SOURCE = ("You naughty little loot goblin. Confess to an admin before I check the logs. "
           "Oh look. You’re in the logs.")
 TIERS = ("Bronze", "Steel", "Mithril", "Rune", "Dragon", "Prismatic",
@@ -14,6 +16,8 @@ TIERS = ("Bronze", "Steel", "Mithril", "Rune", "Dragon", "Prismatic",
 
 def issue(store, player, batch, event):
     with store.connect(write=True) as db:
+        if banned(db,player,event):
+            raise HTTPException(403,"Disqualified from this competition")
         character = db.execute("""
             SELECT c.id,s.seed FROM characters c JOIN draw_seeds s ON s.playerId=c.playerId
             WHERE c.playerId=? AND (c.id IN ('character-a','character-b')

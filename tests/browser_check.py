@@ -6,6 +6,9 @@ import tempfile
 from pathlib import Path
 from threading import Thread
 
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
@@ -14,12 +17,36 @@ from playwright.sync_api import sync_playwright, expect
 from backend.accounts import approve, verified_character
 from backend.catalogue import install, map_item
 from backend.collection import Collection
+from backend.discord_login import Discord
+from backend.standings import event_window
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
+from backend.competition import trade
+from backend.test_identity import signin
 from backend.tracker import Tracker
 
 
-def check(page, url, password):
+def discord_signin(page,url,remember=False,uid="9876543210",expected="Team Lead"):
+    def consent(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        assert query["scope"] == ["identify"]
+        assert query["redirect_uri"] == [url + "/api/v1/discord/callback"]
+        callback = query["redirect_uri"][0] + "?code=stub&state=" + query["state"][0]
+        route.fulfill(status=302, headers={"Location":callback}, body="")
+
+    page.route("https://discord.com/oauth2/authorize**", consent)
+    expect(page.locator("input[type=password]")).to_have_count(0)
+    if remember:
+        page.check("#rememberDiscord")
+    with patch.object(Discord,"identity",return_value=uid):
+        page.click("#discordStart")
+        if expected:
+            expect(page.locator("#profile")).to_contain_text(expected)
+        else:
+            page.wait_for_selector("#lostLogin")
+
+
+def check(page, url):
     page.on("pageerror", lambda error: print("Page error", error))
     page.goto(url + "/tests/smoke.html")
     page.wait_for_function("!document.querySelector('#result').textContent.startsWith('Running')", timeout=60000)
@@ -28,9 +55,7 @@ def check(page, url, password):
     print(result)
     page.set_viewport_size({"width":390, "height":844})
     page.goto(url)
-    page.fill("[name=username]", "Reviewer")
-    page.fill("[name=password]", password)
-    page.click("form button.gold")
+    discord_signin(page,url)
     page.click("#profile")
     page.click("#syncDrops")
     expect(page.locator("#syncReport")).to_contain_text("First missing record 2")
@@ -51,6 +76,7 @@ def check(page, url, password):
     expect(page.locator("#awards summary")).to_contain_text("Reversed")
     page.click("#awards summary")
     expect(page.locator("#awards")).to_contain_text("Incorrect assignment")
+    expect(page.locator("#awards")).to_contain_text("Reversed by Team Lead")
     print("PASS mobile review and audit")
     page.click("#close")
     page.click('[data-nav="packs"]')
@@ -65,7 +91,7 @@ def check(page, url, password):
     print("PASS persistent test packs, Prismatic reveal and source")
 
 
-def check_spread(page, url, password, store, tmp):
+def check_spread(page, url, store, tmp):
     """Populate actual studio assets and time the participant path under CPU throttling."""
     page.goto(url + "/studio/index.html")
     cid = verified_character(store, "Team Lead")
@@ -87,16 +113,18 @@ def check_spread(page, url, password, store, tmp):
         pack = record_drop(store, drop)
         store.open_pack(pack["playerId"], pack["id"])
 
+    duplicate = record_drop(store,dict(drop,itemId="50001",sourceId="inspect-duplicate"))
+    second = store.open_pack(duplicate["playerId"],duplicate["id"])["copies"][0]
+    copies = [c for c in store.binder(duplicate["playerId"])["copies"] if c["designId"]=="base-001"]
+    first = copies[0]
     requests = []
     page.on("request", lambda r: requests.append(r.url) if "/data/designs/" in r.url else None)
     session = page.context.new_cdp_session(page)
     session.send("Emulation.setCPUThrottlingRate", {"rate":4})
     page.set_viewport_size({"width":1366,"height":920})
     page.goto(url)
-    page.fill("[name=username]", "Reviewer")
-    page.fill("[name=password]", password)
-    page.evaluate("performance.mark('login-start')")
-    page.click("form button.gold")
+    page.add_init_script("performance.mark('login-start')")
+    discord_signin(page,url)
     expect(page.locator("#book .custom img")).to_have_count(18)
     expect(page.locator("#book .pvm-stamp")).to_have_count(18)
     elapsed = page.evaluate("""async ()=>{
@@ -133,7 +161,121 @@ def check_spread(page, url, password, store, tmp):
     expect(page.locator("#flip .custom img")).to_have_count(2)
     page.click("#flip")
     expect(page.locator("#flip")).to_have_attribute("aria-pressed","true")
+    page.click("#copyInspector summary")
+    record=page.locator("#copyResult")
+    expect(record).to_contain_text("Binder mapping verified")
+    expect(record).to_contain_text(first["id"])
+    page.locator(".history [data-copy]").last.click()
+    expect(record).to_contain_text(second["id"])
+    expect(record).to_contain_text(second["packId"])
+    expect(record).not_to_contain_text(first["id"])
+    page.click("#close")
+    page.click("#profile")
+    page.click("#inspectorOpen")
+    page.fill("#lookupCopy input",first["id"])
+    page.click("#lookupCopy button")
+    expect(record).to_contain_text(first["id"])
+    expect(record).to_contain_text("Bronze · Slot 1")
+    page.click("#close")
+    page.click('[data-nav="team"]')
+    page.locator('#book [data-card="base-001"]').click()
+    page.click("#copyInspector summary")
+    expect(record).to_contain_text(first["id"])
+    print("PASS inspector duplicate switching, UID search and team binder")
     print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
+
+
+def check_discord_and_ban(page, url):
+    page.goto(url)
+    discord_signin(page,url,True)
+    page.reload()
+    expect(page.locator("#profile")).to_contain_text("Team Lead")
+    page.click("#profile")
+    page.click("#competitionAdmin")
+    page.click("#teamsOpen")
+    page.select_option("#movePlayer [name=player]",index=1)
+    page.select_option("#movePlayer [name=destination]","new")
+    page.fill("#movePlayer [name=newTeam]","North")
+    page.fill("#movePlayer [name=reason]","Roster balance")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#movePlayer button")
+    expect(page.locator("#reviewStatus")).to_contain_text("to North")
+    page.click("#teamsBack")
+    page.select_option("#target", index=1)
+    page.fill("#impact [name=reason]", "Synthetic competition breach")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#impact button")
+    expect(page.locator("#status")).to_contain_text("Test Hero disqualified")
+    page.click('[data-nav="scores"]')
+    expect(page.locator("tbody")).not_to_contain_text("Test Hero")
+    page.click("#profile")
+    page.click("#competitionAdmin")
+    page.click("#auditOpen")
+    undo = page.locator('#auditRows [data-kind=undo]')
+    expect(undo).to_contain_text("Synthetic competition breach")
+    undo.locator("summary").first.click()
+    expect(undo.locator(".credits")).to_have_text("Team Lead +1 token")
+    undo.locator("[data-trace]").first.click()
+    expect(page.locator("#auditRows > details")).to_have_count(2)
+    expect(page.locator("#auditRows")).not_to_contain_text("Incorrect assignment")
+    page.fill("#auditSearch [name=q]", "test hero")
+    page.select_option("#auditSearch select", "ban")
+    page.click("#auditSearch button")
+    expect(page.locator("#auditRows > details")).to_have_count(1)
+    expect(page.locator("#auditRows")).to_contain_text("Competition ban")
+    page.select_option("#auditSearch select","move")
+    page.click("#auditSearch button")
+    expect(page.locator("#auditRows")).to_contain_text("→ North")
+    page.click("#close")
+    page.click("#eventsOpen")
+    page.click("#createEvent")
+    page.fill("#newEvent [name=title]","Winter test")
+    page.fill("#newEvent [name=closes]","2090-01-01T10:00")
+    page.fill("#newEvent [name=start]","2090-01-01T11:00")
+    page.fill("#newEvent [name=end]","2090-01-04T11:00")
+    page.fill("#newEvent textarea","Which role?")
+    page.click("#newEvent button")
+    page.click("[data-register]")
+    page.fill("#signUp [name=q1]","Tank")
+    page.click("#signUp button")
+    expect(page.locator("#reviewStatus")).to_contain_text("Registration saved")
+    with page.expect_download() as downloaded:
+        page.click("[data-export]")
+    file=json.loads(downloaded.value.path().read_text())
+    assert file["registrations"][0]["answers"]=={"q1":"Tank"}
+    page.click("[data-manage]")
+    page.click("#teamsOpen")
+    expect(page.locator("#movePlayer [name=player]")).to_contain_text("Team Lead · Unassigned")
+    page.click("#close")
+    print("PASS create event, registration, private JSON download and roster")
+    replacement=page.context.browser.new_page()
+    replacement.goto(url)
+    discord_signin(replacement,url,uid="9876543212",expected=None)
+    replacement.fill("[name=name]","Test Hero")
+    replacement.click("#lostLogin")
+    expect(replacement.locator("#code")).to_contain_text("privately in RuneScape")
+    code=replacement.locator("#code").inner_text().split()[1]
+    page.click("#profile")
+    page.click("#recoverOpen")
+    page.fill("#recover [name=name]","Test Hero")
+    page.fill("#recover [name=code]",code)
+    page.fill("#recover [name=reason]","In-game verification")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#recover button")
+    expect(page.locator("#reviewStatus")).to_contain_text("Login replaced")
+    page.click("#close")
+    replacement.reload()
+    discord_signin(replacement,url,uid="9876543212",expected="Test Hero")
+    replacement.close()
+    print("PASS recovery from an unused Discord login, admin confirmation and return")
+    page.click("#profile")
+    page.click("#exit")
+    page.wait_for_selector("#discordStart")
+    page.reload()
+    page.wait_for_selector("#discordStart")
+    print("PASS remembered Discord reload, logout, team move and audit")
+    print("PASS audit copy trace, player search and credits")
+    print("PASS simulated Discord sign-in, admin preview and competition ban")
 
 
 def main():
@@ -141,32 +283,42 @@ def main():
         store = Collection(Path(tmp) / "browser.sqlite")
         seed(store)
         feed = Path(tmp) / "feed.json"
-        app = make_app(store, {}, tracker=Tracker(store, feed), test_packs=True)
+        sock.bind(("127.0.0.1", 0))
+        url = "http://127.0.0.1:" + str(sock.getsockname()[1])
+        discord = Discord("123",secrets.token_hex(16),url + "/api/v1/discord/callback")
+        event = event_window("Browser league","2026-12-01T00:00:00Z","2027-01-01T00:00:00Z")
+        app = make_app(store, {}, event, tracker=Tracker(store, feed), test_packs=True, discord=discord)
         # Expose only the browser test resources in this throwaway app.
         app.mount("/tests", StaticFiles(directory="tests"))
         app.mount("/data", StaticFiles(directory="data"))
-        password = secrets.token_hex(16)
-        with TestClient(app, base_url="http://localhost/api/v1/") as client:
-            for username, name in [("Reviewer", "Team Lead"), ("Collector", "Test Hero")]:
-                token = client.post("register", json=dict(username=username,password=password)).json()["token"]
-                link = client.post("character", json=dict(name=name), headers={"Authorization":"Bearer "+token})
-                approve(store, username, name, link.json()["code"], "test-team")
-        set_role(store, "Team Lead", "moderator")
+        with TestClient(app,base_url=url+"/api/v1/",client=("127.0.0.2",12345)) as client:
+            for uid,name in [(9876543210,"Team Lead"),(9876543211,"Test Hero")]:
+                headers=signin(client,uid)
+                username=client.get("me",headers=headers).json()["username"]
+                link=client.post("character",json=dict(name=name),headers=headers)
+                approve(store,username,name,link.json()["code"],"test-team")
+        set_role(store, "Team Lead", "admin")
         cid = verified_character(store, "Team Lead")
         record = dict(FIXTURE["drop"], characterId=cid, sourceId="browser-sync", seq=1)
         feed.write_text(json.dumps({cid: dict(through=2, records=[record])}))
         drop = dict(FIXTURE["drop"], characterId=verified_character(store, "Test Hero"))
         pack = record_drop(store, drop)
         store.open_pack(pack["playerId"], pack["id"])
-        sock.bind(("127.0.0.1", 0))
         sock.listen()
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
         thread = Thread(target=server.run, kwargs={"sockets":[sock]}, daemon=True)
         thread.start()
         try:
             browser = pw.chromium.launch(channel="chrome")
-            check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
-            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
+            check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]))
+            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), store, tmp)
+            hero = pack["playerId"]
+            fresh = record_drop(store, dict(drop, sourceId="audit-original"))
+            original = store.open_pack(hero,fresh["id"])["copies"][0]["id"]
+            lead = record_drop(store, dict(drop, characterId=cid, sourceId="audit-swap"))
+            payment = store.open_pack(lead["playerId"],lead["id"])["copies"][0]["id"]
+            trade(store,event,hero,original,lead["playerId"],payment)
+            check_discord_and_ban(browser.new_page(), url)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
         finally:

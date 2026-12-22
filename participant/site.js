@@ -32,12 +32,12 @@ $('lite').onclick=()=>{
 };
 async function api(path,body){
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
-    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined});
   if(res.status===204)return;
   const result=await res.json();
   if(!res.ok){
-    if(res.status===401&&token){token='';data=null;modal.close();login()}
+    if(res.status===401&&(token||user)){token='';user=null;data=null;modal.close();login()}
     throw Error(result.detail||'Request failed');
   }
   return result;
@@ -52,24 +52,203 @@ async function run(action){
     else status(error.message)
   }finally{busy=false;for(const control of controls)control.disabled=false}
 }
-function login(register=false){
-  $('nav').replaceChildren();$('profile').hidden=true;
-  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>${register?'Create account':'Sign in'}</h1>
-    <label>Username<input name="username" required pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username"></label>
-    <label>PvM TCG password<input name="password" type="password" required minlength="${register?15:1}" maxlength="256" autocomplete="${register?'new':'current'}-password"></label>
-    <p>Use a separate password for PvM TCG. ${register?'Choose at least 15 characters.':''}</p>
-    <button class="gold">${register?'Register':'Sign in'}</button>
-    <button type="button" id="switch">${register?'Already registered? Sign in':'Create account'}</button></form>`;
-  $('switch').onclick=()=>login(!register);
-  main.querySelector('form').onsubmit=e=>{
-    e.preventDefault(); const body=Object.fromEntries(new FormData(e.target));
-    run(async()=>{token=(await api(register?'register':'login',body)).token;await refresh()});
+const discordEnabled=document.documentElement.dataset.discord==='enabled';
+function discordStart(){
+  run(async()=>{
+    const result=await api(('discord/start'+($('rememberDiscord').checked?'?remember=true':'')),null);
+    location.assign(result.url);
+  });
+}
+const auditTime=v=>esc(v.slice(0,19).replace('T',' '))+' UTC';
+function auditEntry(e){
+  const trade=e.kind==='trade'||e.kind==='undo';
+  const label={move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
+  const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam||'Unassigned')+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
+  const cause=e.ban?'Ban #'+esc(e.ban):'Pack correction';
+  const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
+  const cardLines=e.cards.map((c,i)=>`<li>
+    ${trade?esc(i?e.second:e.first)+' offered ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} #${num(c.number)}
+    <br>Collected by ${esc(c.collector)} · ${c.revoked?'Award revoked':'Valid award'}
+    <br><button type="button" data-trace="${esc(c.copyId)}">Trace this copy</button></li>`).join('');
+  return `<details data-kind="${e.kind}"><summary><b>${label}${e.kind==='pack'?'':' #'+esc(e.ref)}</b> · ${parties}
+    <br><small>${auditTime(e.changed)}${e.moderator?' · by '+esc(e.moderator):''}</small>
+    ${e.reason?'<p>'+esc(e.reason)+'</p>':''}</summary>
+    ${trade?'<p>Traded '+auditTime(e.created)+(e.kind==='undo'?' · Reversed under '+cause:'')+'</p>':''}
+    ${e.kind==='pack'?'<p>Earned '+auditTime(e.created)+(cardLines?'':' · Unopened')+'</p>':''}
+    ${cardLines?'<ul>'+cardLines+'</ul>':''}
+    ${e.kind==='undo'?'<p class="credits">'+(credit||'No tokens awarded')+'</p>':''}
+    <details class="refs"><summary>Record IDs and exact time</summary>
+      <p>${esc(e.changed)}<br>Player: ${esc(e.a)}${e.b?'<br>Partner: '+esc(e.b):''}
+      ${e.actor?'<br>Admin or moderator: '+esc(e.actor):''}${e.pack?'<br>Pack: '+esc(e.pack):''}</p>
+      ${e.cards.map(c=>`<p>Copy: ${esc(c.copyId)}<br>Pack: ${esc(c.packId)}<br>Collector: ${esc(c.collectorId)}</p>`).join('')}
+    </details></details>`;
+}
+async function auditPanel(event){
+  show(`<section class="review ledger"><h2>Competition audit</h2>
+    <p>${esc(event.name)} · Newest changes first · All teams</p>
+    <form id="auditSearch"><label>Player, card, reason or record ID<input name="q" maxlength="100" type="search"></label>
+    <label>Activity<select name="kind"><option value="">All activity</option><option value="move">Team moves</option><option value="ban">Bans</option>
+    <option value="pack">Reversed packs</option><option value="undo">Reversed trades</option>
+    <option value="trade">Kept trades</option></select></label><button class="gold">Search</button></form>
+    <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
+    <button id="auditMore" hidden>Show older records</button>
+    <button id="auditBack">Back to competition admin</button></section>`);
+  const form=$('auditSearch'),rows=$('auditRows'),more=$('auditMore'),message=$('reviewStatus');
+  let params;
+  async function load(reset){
+    if(reset){
+      params=new URLSearchParams(new FormData(form));
+      rows.replaceChildren();
+    }
+    message.textContent='Checking records…';
+    params.set('offset',rows.children.length);
+    const result=await api('competition/audit?'+params);
+    if(!rows.isConnected)return;
+    rows.insertAdjacentHTML('beforeend',result.entries.map(auditEntry).join(''));
+    more.hidden=!result.more;
+    message.textContent=rows.children.length?'Records shown: '+rows.children.length:'No matching records.';
+  }
+  form.onsubmit=e=>{e.preventDefault();run(()=>load(true))};
+  rows.onclick=e=>{
+    const button=e.target.closest('[data-trace]');
+    if(button)run(async()=>{
+      form.elements.q.value=button.dataset.trace;
+      form.elements.kind.value='';
+      form.scrollIntoView();
+      await load(true);
+    });
   };
+  more.onclick=()=>run(()=>load(false));
+  $('auditBack').onclick=()=>run(competitionPanel);
+  await load(true);
+}
+async function manageTeams(){
+  const {event,players,teams}=await api('competition/roster');
+  show(`<section class="review ledger"><h2>Manage teams</h2>
+    <p>${esc(event.name)} · Current roster</p>
+    <p>${teams.map(t=>esc(t.id)+' ('+t.size+')').join(' · ')}</p>
+    <form id="movePlayer">
+      <label>Player and current team<select name="player" required>
+        <option value="">Select a character</option>
+        ${players.filter(p=>!p.created).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</option>`).join('')}
+      </select></label>
+      <label>Destination<select name="destination" required disabled></select></label>
+      <label id="newTeamLabel" hidden>New team name<input maxlength="32" name="newTeam" disabled></label>
+      <p id="moveImpact"></p>
+      <label>Reason for move<input name="reason" required maxlength="500"></label>
+      <button class="gold" disabled>Confirm team move</button>
+    </form>
+    <p id="reviewStatus" role="status"></p><button id="teamsBack">Back to competition admin</button></section>`);
+  const form=$('movePlayer'),{player,destination,newTeam,reason}=form.elements;
+  const submit=form.querySelector('button');
+  const selected=()=>players.find(p=>p.id===player.value);
+  const creating=()=>destination.value==='new';
+  destination.onchange=()=>{
+    $('newTeamLabel').hidden=newTeam.disabled=!creating();
+    newTeam.required=creating();
+    submit.disabled=!destination.value;
+  };
+  player.onchange=()=>{
+    const p=selected();
+    destination.disabled=!p;
+    destination.innerHTML='<option value="">Choose a team</option>'+teams.map((t,i)=>
+      t.id===p?.teamId?'':`<option value="${i}">${esc(t.id)} · ${t.size} members</option>`).join('')+
+      '<option value="new">Create a new team…</option>';
+    reason.value=newTeam.value='';
+    destination.onchange();
+    $('moveImpact').textContent=p&&event.id?'Only this competition changes. The player keeps their cards.':p?'All currently held cards follow this player. Both team binders and standings will update. '+
+      (p.admin?'Competition admin rights remain.':p.moderator?'Their team moderator access will be removed.':''):'';
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const p=selected(),toTeam=creating()?newTeam.value.trim():teams[destination.value]?.id;
+    if(!p||!toTeam||!reason.value.trim())return;
+    if(!confirm('Move '+p.name+' from '+(p.teamId||'Unassigned')+' to '+toTeam+'?'))return;
+    run(async()=>{
+      submit.disabled=true;
+      try{
+        await api('competition/moves/'+encodeURIComponent(p.id),{
+          fromTeam:p.teamId,toTeam,create:creating(),version:p.version,reason:reason.value.trim(),
+          start:event.start,end:event.end});
+        await refresh();
+        if(form.isConnected){
+          await manageTeams();
+          $('reviewStatus').textContent=p.name+' moved from '+(p.teamId||'Unassigned')+' to '+toTeam+'.';
+        }
+      }finally{submit.disabled=false}
+    });
+  };
+  $('teamsBack').onclick=()=>run(competitionPanel);
+}
+async function competitionPanel(){
+  const {event,players,actor}=await api('competition/roster');
+  show(`<section class="review"><h2>Competition admin</h2>
+    <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
+    <p id="reviewStatus" role="status"></p>
+    <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
+    <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
+    ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
+    <div id="impact"></div></section>`);
+  const target=$('target'),impact=$('impact');
+  $('teamsOpen').onclick=()=>run(manageTeams);
+  $('auditOpen').onclick=()=>run(()=>auditPanel(event));
+  target.onchange=()=>{
+    impact.replaceChildren();
+    $('reviewStatus').textContent='';
+    const p=players.find(row=>row.id===target.value);
+    if(!p)return;
+    if(p.created){
+      impact.textContent='Banned '+utc(p.created)+' by '+p.actorName+' · '+p.reason;
+      return;
+    }
+    const path='competition/bans/'+encodeURIComponent(p.id);
+    run(async()=>{
+      target.disabled=true;
+      try{
+        const plan=await api(path);
+        if(!impact.isConnected)return;
+        impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</b>
+          <p>${plan.packs} packs including ${plan.copies} opened cards · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
+          <p>Removes this player's results for the whole event, including late drops. Other dates and account access are preserved. No automatic undo.</p>
+          <label>Reason for ban<input name="reason" required maxlength="500"></label>
+          <button>Ban from this competition</button></form>`;
+        const form=impact.querySelector('form');
+        form.onsubmit=e=>{
+          e.preventDefault();
+          const reason=form.elements.reason.value.trim();
+          if(!reason||!confirm('Disqualify '+p.name+' from '+event.name+' and reverse these awards?'))return;
+          run(async()=>{
+            target.disabled=true;
+            try{
+              const result=await api(path,{reason,preview:plan});
+              modal.close();
+              await refresh();
+              status(result.name+' disqualified · '+result.packs+' packs reversed · '+result.bonuses+' bonus tokens');
+            }finally{target.disabled=false}
+          });
+        };
+      }finally{target.disabled=false}
+    });
+  };
+}
+function login(){
+  selectedEvent='';eventList=[];$('eventBar').hidden=true;
+  $('nav').replaceChildren();$('profile').hidden=true;
+  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>Sign in</h1>
+    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><label class="remember"><input type="checkbox" id="rememberDiscord"> Keep me signed in for 14 days on this device</label><p>First visit? Your account will be created automatically.</p>':'<p>Discord sign-in is unavailable. The organiser needs to configure Discord.</p>'}</form>`;
+  if($('discordStart'))$('discordStart').onclick=discordStart;
 }
 function link(){
   main.innerHTML=`<form><h1>Link character</h1><label>RuneScape name<input name="name" required maxlength="12"></label>
   <button class="gold">Get verification code</button><p id="code">Send your code and PvM TCG username privately to the clan admin in-game from this character.</p>
-  <button type="button" id="check">Check verification</button></form>`;
+  <button type="button" id="check">Check verification</button>
+  <button type="button" id="lostLogin">Recover an existing character</button></form>`;
+  $('lostLogin').onclick=()=>run(async()=>{
+    const name=main.querySelector('[name=name]').value.trim();
+    if(!name)return status('Enter your verified RuneScape name first.');
+    const {code}=await api('recovery/request',{name});
+    $('code').textContent='Send '+code+' privately in RuneScape as '+name+' to an admin within 15 minutes. After approval, sign in again with this Discord account.';
+  });
   main.querySelector('form').onsubmit=e=>{
     e.preventDefault();const name=e.target.elements.name.value;
     run(async()=>{const r=await api('character',{name});$('code').textContent=
@@ -88,14 +267,15 @@ function indexCopies(copies){
   }
   return groups;
 }
-async function refresh(){
-  user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:await api('me');
+async function refresh(existingUser=null){
+  user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:existingUser||await api('me');
   const name=user.character||user.username;
   $('profile').hidden=false;
   $('profile').innerHTML=`<b>${esc(name[0])}</b><span>${esc(name)}</span>${icon('down')}`;
   if(!user.character)return link();
   if(demo)data=preview.snapshot();
   else{
+    await loadEvents();
     const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
     if(!data){
       const ids=new Set(personal.copies.map(copy=>copy.designId));
@@ -127,13 +307,20 @@ function reviewAwards(){
       const state=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
       entry.innerHTML=`<summary><b>${esc(row.collector)}</b> · ${state}<br>
         <small>${esc(utc(row.earnedAt))} · ${esc(row.drops[0]?.encounter||'Unknown')}</small></summary>
-        <p>Pack <code>${esc(row.id)}</code><br>${esc(row.event||'No event')} · ${esc(row.rule)}</p>
-        ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.sourceId)}<br>
-          ${esc(d.quantity)} × ${esc(d.itemId)} · ${esc(d.evidence)}<br>
-          Earned ${esc(d.occurredAt)}<br>Received ${esc(d.receivedAt)}</p>`).join('')}
-        ${row.openedAt?'<p>Opened '+esc(row.openedAt)+'</p>':''}
-        ${row.copies.map(c=>`<p>${esc(c.designId)} · Copy <code>${esc(c.copyId)}</code></p>`).join('')}
-        ${row.reversedAt?`<p>Reversed by ${esc(row.actor)} at ${esc(row.reversedAt)}</p><p>${esc(row.reason)}</p>`:
+        ${row.reversedAt?`<p><b>Reversed by ${esc(row.actorName)}</b> · ${auditTime(row.reversedAt)}<br>${esc(row.reason)}</p>`:''}
+        <p>Earned ${auditTime(row.earnedAt)} · ${esc(row.event||'No event')}
+        ${row.openedAt?'<br>Opened '+auditTime(row.openedAt):''}</p>
+        ${row.copies.map(c=>{
+          const design=cards.find(d=>d.id===c.designId);
+          return '<p>'+esc(design?design.name+' · '+design.deck+' #'+num(design.number):c.designId)+'</p>';
+        }).join('')}
+        ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.quantity)} × item ${esc(d.itemId)}<br>
+          Received ${auditTime(d.receivedAt)} · ${esc(d.evidence)}</p>`).join('')}
+        <div class="refs"><p>Pack: ${esc(row.id)} · Rule: ${esc(row.rule)}
+        ${row.actor?'<br>Reviewer ID: '+esc(row.actor):''}
+        ${row.drops.map(d=>'<br>Drop: '+esc(d.sourceId)+' · '+esc(d.occurredAt)).join('')}
+        ${row.copies.map(c=>'<br>Copy: '+esc(c.copyId)+' · '+esc(c.designId)).join('')}</p></div>
+        ${row.reversedAt?'':
           `<form><label>Reason for reversal<input name="reason" required maxlength="500"></label>
           <p>Removes the pack and its cards from both binders and standings. This action is permanent.</p>
           <button>Reverse award</button></form>`}`;
@@ -186,15 +373,23 @@ function trackerPanel(){
 }
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  ${discordEnabled?'<p>Discord linked</p>':''}
+  ${user.eventOrganizer?'<button id="inspectorOpen">Card inspector</button><button id="recoverOpen">Recover Discord access</button>':''}
+  ${user.competitionAdmin?'<button class="gold" id="competitionAdmin">Competition admin</button>':''}
+  ${user.competitionBanned?'<p>Disqualified from this competition. Other events are unaffected.</p>':''}
+  ${user.tradeCredits?'<p>Bonus trade tokens · '+user.tradeCredits+'</p>':''}
   ${user.character&&document.documentElement.dataset.tracker==='fixture'?
     '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('inspectorOpen'))$('inspectorOpen').onclick=inspectorPanel;
+  if($('recoverOpen'))$('recoverOpen').onclick=()=>run(recoveryPanel);
+  if($('competitionAdmin'))$('competitionAdmin').onclick=()=>run(competitionPanel);
   if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
     modal.close();page=0;deck='Bronze';section='personal';
-    if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';data=null;login()}
+    if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';user=null;data=null;login()}
   });
 };
 function go(key){section=key;draw()}
@@ -348,6 +543,46 @@ function stageReveal(flip, c){
   flip.focus({preventScroll:true});
 }
 
+// Only request private metadata when an admin opens the inspector.
+async function inspectUID(output,uid,expected){
+  const key=Symbol();
+  output.requestKey=key;
+  output.textContent='Checking card UID…';
+  try{
+    const r=await api('admin/cards/'+encodeURIComponent(uid));
+    if(!output.isConnected||output.requestKey!==key)return;
+    const design=cards.find(c=>c.id===r.designId);
+    const matches=design&&design.number===r.number&&design.deck===r.material&&design.slot===r.slot&&
+      (!expected||expected.id===r.designId);
+    const who=(name,id)=>name?esc(name)+'<code>'+esc(id)+'</code>':'<code>'+esc(id)+'</code>';
+    const fields=[
+      ['Card UID',recordId(r.copyId)],['Design ID',recordId(r.designId)],
+      ['Binder',esc(r.material)+' · Slot '+r.slot],
+      ['Original collector',who(r.collector,r.collectorId)],
+      ['Current owner',r.reversedAt?'None · award reversed':who(r.owner,r.ownerId)],
+      ['Event',esc(r.eventName||r.recordedEvent||'No recorded event')+(r.eventId?recordId(r.eventId):'')],
+      ['Source pack ID',recordId(r.packId)],['Pack earned',auditTime(r.earnedAt)],['Card obtained',auditTime(r.obtainedAt)]
+    ];
+    if(r.reversedAt)fields.push(['Reversed',auditTime(r.reversedAt)]);
+    output.innerHTML=`<b>#${num(r.number)} · ${esc(r.title)}</b>
+      <p class="${matches?'match':'mismatch'}">${matches?'Binder mapping verified':'Check mapping · database and catalogue disagree'}</p>
+      <dl>${fields.map(([name,value])=>`<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl>`;
+    function recordId(value){return '<code>'+esc(value)+'</code>'}
+  }catch(error){
+    if(output.requestKey===key)output.textContent=error.message;
+  }
+}
+function inspectorPanel(){
+  show(`<section class="review"><h2>Card inspector</h2>
+    <form id="lookupCopy"><label>Card UID<input name="uid" required maxlength="120" autocomplete="off"></label>
+    <button class="gold">Inspect copy</button></form>
+    <div class="copyRecord" id="copyResult" role="status"></div></section>`);
+  $('lookupCopy').onsubmit=e=>{
+    e.preventDefault();
+    const uid=e.target.elements.uid.value.trim();
+    if(uid)inspectUID($('copyResult'),uid);
+  };
+}
 function inspect(c,copies,reveal=false){
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
@@ -359,6 +594,7 @@ function inspect(c,copies,reveal=false){
     <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
     <p>${found.length?found.length+' owned · Tap card to flip':'Missing from this binder'}</p>
     <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
+    ${user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
     ${reveal?'<button class="gold" id="find">View in binder</button>':''}</div></div>`);
   const flip=$('flip');
   if(flip){
@@ -372,8 +608,18 @@ function inspect(c,copies,reveal=false){
   }
   if(flip){
     const rows=detail.querySelectorAll('[data-copy]');
+    const inspector=$('copyInspector'),output=$('copyResult');
+    let activeCopy;
+    if(inspector)inspector.ontoggle=()=>{
+      if(inspector.open)inspectUID(output,activeCopy.id,c);
+    };
     function select(i){
       const copy=found[i];
+      activeCopy=copy;
+      if(inspector){
+        inspector.querySelector('summary').textContent='Card inspector · Copy '+(i+1)+' of '+found.length;
+        if(inspector.open)inspectUID(output,copy.id,c);
+      }
       if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
       $('origin').textContent=[copy.event,copy.source].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
@@ -444,5 +690,20 @@ run(async()=>{
   const r=await fetch('/data/base-set.json');
   if(!r.ok)throw Error('Catalogue unavailable');
   cards=catalogue(await r.json());
-  if(demo){preview=await sample(cards);await refresh()}else login();
+  if(demo){preview=await sample(cards);await refresh();return}
+  const outcome=new URLSearchParams(location.search).get('discord');
+  if(discordEnabled&&outcome){
+    history.replaceState(null,'',location.pathname);
+    if(outcome==='finish'){
+      try{
+        token=(await api('discord/finish',null)).token||'';
+        await refresh();return;
+      }catch{token=''}
+    }
+    status('Discord sign-in failed or expired. Check your account link and try again.');
+  }else if(discordEnabled){
+    const res=await fetch('/api/v1/me',{headers:{'X-PvM-Login':'discord'},cache:'no-store'});
+    if(res.ok){await refresh(await res.json());return}
+  }
+  login();
 });

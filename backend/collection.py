@@ -12,6 +12,7 @@ from backend import catalogue
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
+    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql",
 )
 
 
@@ -79,6 +80,10 @@ class Collection:
                            (links[0][0] if len(links) == 1 else None,
                             "Item " + row["itemId"], row["id"]))
             pack_id = uuid4().hex
+            match=db.execute("""SELECT e.name FROM events e JOIN registrations r ON r.eventId=e.id
+                WHERE r.playerId=? AND e.start<=? AND e.end>?""",(row["playerId"],row["occurredAt"],row["occurredAt"])).fetchone()
+            if match:
+                event=match[0]
             # A delayed sync must not shift a reward into a different spotlight.
             db.execute("""
                 INSERT INTO packs(id,playerId,awardKey,rule,earnedAt,event,fixed_design) VALUES(?,?,?,?,?,?,?)
@@ -117,34 +122,41 @@ class Collection:
                 design_id = pack_design(db, pack)
                 now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 db.execute("UPDATE packs SET openedAt=? WHERE id=?", (now, pack_id))
-                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at)
-                              VALUES(?,?,0,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now))
+                db.execute("""INSERT INTO card_copies(copy_id,packId,slot,design_id,owner_id,obtained_at,current_owner_id)
+                              VALUES(?,?,0,?,?,?,?)""", (uuid4().hex, pack_id, design_id, player, now, player))
             return {"pack": self._pack(db, pack_id),
                     "copies": self._copies(db, "p.id=?", pack_id)}
 
     @staticmethod
     def _copies(db, condition, key):
-        # The owner is the recipient of the pack for this non-trading MVP.
+        # Provenance follows the original collector, inventory follows the holder.
         rows = db.execute(f"""
-            SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.owner_id AS ownerId,
+            SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.holder AS ownerId,
                    c.obtained_at AS obtainedAt,p.earnedAt,p.openedAt,d.kind,p.event,
                    COALESCE(v.name,c.owner_id) AS collector,
                    (SELECT CASE WHEN dr.evidence='test-pack' THEN dr.source ELSE COALESCE(e.name,dr.encounter) END
                     FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
                     LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
                     WHERE pd.packId=p.id ORDER BY pd.dropId LIMIT 1) AS source
-            FROM card_copies c JOIN active_packs p ON p.id=c.packId
-            JOIN players m ON m.id=c.owner_id JOIN card_designs d ON d.design_id=c.design_id
-            LEFT JOIN characters ch ON ch.playerId=m.id AND ch.id IN (SELECT characterId FROM verified_names)
+            FROM held_cards c JOIN active_packs p ON p.id=c.packId
+            JOIN players m ON m.id=c.holder JOIN card_designs d ON d.design_id=c.design_id
+            LEFT JOIN characters ch ON ch.playerId=c.owner_id AND ch.id IN (SELECT characterId FROM verified_names)
             LEFT JOIN verified_names v ON v.characterId=ch.id
-            WHERE {condition} ORDER BY c.rowid
-        """, (key,))
+            WHERE {condition} ORDER BY c.sequence
+        """, key if isinstance(key,tuple) else (key,))
         return [dict(row) for row in rows]
 
-    def binder(self, player, *, team=False):
+    def binder(self, player, *, team=False,event=None):
         with self.connect() as db:
-            condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.owner_id=?"
-            cards = self._copies(db, condition, player)
+            condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.holder=?"
+            if team and event and event.get("id"):
+                condition = """p.earnedAt>=? AND p.earnedAt<? AND c.holder IN (
+                    SELECT r.playerId FROM registrations r JOIN registrations me ON r.eventId=me.eventId AND r.team=me.team
+                    WHERE r.eventId=? AND me.playerId=? AND NOT EXISTS (
+                      SELECT 1 FROM competition_bans b WHERE b.starts=? AND b.ends=? AND b.playerId IN (me.playerId,r.playerId)))"""
+                cards=self._copies(db,condition,(event["start"],event["end"],event["id"],player,event["start"],event["end"]))
+            else:
+                cards = self._copies(db, condition, player)
             def distinct(kind):
                 return len({c["designId"] for c in cards if c["kind"] == kind})
             return {"copies": cards, "standardDesigns": distinct("standard"),
