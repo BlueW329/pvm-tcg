@@ -46,6 +46,9 @@ def approve(store, username, sender, code, team):
         """, (username, normalize(sender), int(time()))).fetchone()
         if not claim or not secrets.compare_digest(claim["digest"], digest(code)):
             raise ValueError("Invalid or expired link request")
+        if team is None:
+            team="private-"+uuid4().hex
+            db.execute("INSERT INTO teams VALUES(?)",(team,))
         if not db.execute("SELECT 1 FROM teams WHERE id=?", (team,)).fetchone():
             raise ValueError("Unknown team")
         player, character = uuid4().hex, uuid4().hex

@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.accounts import normalize
+from backend.events import selected_event
 from backend.competition import plan, unwind, banned
 
 
@@ -28,6 +29,8 @@ def set_role(store, name, role):
 
 
 def moderator_team(db, player, event):
+    if event and event.get("id"):
+        raise HTTPException(403,"Use the competition audit for website events")
     if banned(db,player,event):
         raise HTTPException(403,"Competition access revoked")
     row = db.execute("""
@@ -46,7 +49,7 @@ class Correction(BaseModel):
 
 def install_moderation(app, store, identify, event=None):
     @app.get('/api/v1/moderation/awards')
-    def awards(q: str = Query('', max_length=100), player: str = Depends(identify)):
+    def awards(q: str = Query('', max_length=100), player: str = Depends(identify),event=Depends(selected_event)):
         with store.connect() as db:
             team = moderator_team(db, player, event)
             rows = db.execute("""
@@ -82,7 +85,7 @@ def install_moderation(app, store, identify, event=None):
             return results
 
     @app.post('/api/v1/moderation/awards/{pack_id}/reverse')
-    def reverse(pack_id: str, body: Correction, player: str = Depends(identify)):
+    def reverse(pack_id: str, body: Correction, player: str = Depends(identify),event=Depends(selected_event)):
         # Serialize with opening and role changes. Never trust a client-supplied team or actor.
         with store.connect(write=True) as db:
             team = moderator_team(db, player, event)

@@ -28,28 +28,44 @@ Repeat the open request to retrieve the same result. Try player-b's token to see
 
 ## Participant accounts (local API)
 
-Use `python -m backend.local serve` to test without fixture tokens. Use synthetic names and fresh test passwords. Never enter Jagex credentials or Jagex security codes. Migration 003 adds accounts, sessions and character verification. Use a separate database for testing.
+Configure [Discord sign-in](#discord-sign-in) and run `python -m backend.local serve`. The website has no password registration or login. The fixture tokens above only address synthetic players.
 
-1. POST `/api/v1/register` with JSON fields `username` (3–32 letters A–Z, digits, hyphens or underscores, case insensitive) and `password` (15–256 characters). Registration returns a bearer token. POST `/api/v1/login` with the same fields for a new session. Keep tokens in memory. Sessions expire after 24 hours. POST `/api/v1/logout` to revoke the current token.
-2. With the bearer token, POST `/api/v1/character` with `{"name":"Test Hero"}`. The response contains a code valid for 15 minutes. A new request replaces the old code. GET `/api/v1/me` shows the username, playerId and verified character. Until approval, both playerId and character are null and collection routes return 403.
-3. For the planned clan pilot, the applicant sends their own site username and PvM TCG code privately in-game to the designated admin. Never relay another person's code. The admin reads the actual sender name in the game client. For local testing simulate that exchange. The operator runs `python -m backend.local verify Collector "Test Hero" --team test-team` and enters the code at the prompt. No public approval endpoint exists.
-4. Simulate a qualifying drop with `python -m backend.local drop demo-03 --rsn "Test Hero"`. Check the pending pack with the participant token. The verified name maps to a stable internal character ID. A pending claim never reserves the name.
+1. Choose **Continue with Discord**. New players get an internal username automatically. Remembering a login for 14 days is optional.
+2. Enter your RuneScape name. Send your generated username and 15-minute verification code in-game to the designated operator. Never send a Jagex or Discord security code.
+3. The operator reads the sender directly from the game client, runs `python -m backend.local verify GENERATED_USERNAME "Test Hero"` and enters the code privately. The default private collection group is independent of every competition. The optional `--team` flag assigns a pre-existing legacy group only.
+4. Choose **Check verification**. A pending claim grants no collection access. The operator can simulate a reward with `python -m backend.local drop demo-03 --rsn "Test Hero"`.
 
-The local MVP allows one verified name per account. The operator assigns the existing team at verification. Name changes, name reuse and recovery require further work before live tracking. Public activity alone does not establish ownership. See [RuneScape Adventurer’s Log](https://developer.runescape.com/platform/modules/adventurers-log/index.html).
+## Website events
 
-Passwords use salted [scrypt](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) with N=32768, r=8 and p=3. Sessions and verification codes are stored as digests. Login and registration share a limit of 10 attempts per minute per client IP. Keep the prototype local. Public deployment still needs HTTPS, browser session handling, recovery and proxy-aware rate limits.
+After verification grant the first organiser access with `python -m backend.local set-role "Test Hero" admin`. Open **Events → Create competition**. Enter the UTC signup deadline, start and end. Registration opens immediately. Dates cannot overlap because rewards are matched by earned time. The deadline must be no later than the start. Published dates and questions are fixed for this version.
+
+Enter one optional prompt per line. Each prompt produces a required text answer with a stable key within the event (q1, q2, etc.). Leave the field blank for registration without questions. Players open **Events → Register** and may edit until the deadline. The server uses the verified player ID. One submission per player per event is kept. Editing preserves any team assignment.
+
+Use **Events → Manage → Manage teams** to assign or move a registered player. Teams and assignments are local to the selected event. A registered organiser may assign themselves. Unassigned players count individually and have no team binder. Selecting **View event** switches the board and team binder. The personal binder remains all-time. The app defaults to the current competition, then the next or most recent. The API accepts the selected ID in the X-PvM-Event header. Legacy team moderators receive no automatic authority over event rosters.
+
+### Files for team balancing
+
+**Events → Download registrations (.json)** downloads the selected event, question definitions, verified names, stable player IDs, latest answers, UTC submission times, team names and ban status. It requires competition admin access. Exclude banned participants before balancing. Automatic assignment is deferred.
+
+To refresh a separate JSON file after every submission or edit, run:
+
+```sh
+python -m backend.local serve --registration-dir "$HOME/.pvm-tcg/registration-files"
+```
+
+Choose a private directory outside the checkout. The server replaces `submissions-<event-id>.json` atomically. This input file contains submissions only. Use the website download for current ban and team state. SQLite remains authoritative if file writing fails. Check the server error log and use the website download to recover. Protect or delete exports separately from backups. Neither file includes Discord IDs or authentication data.
+
+### Recover Discord access
+
+1. The player signs in with an unused replacement Discord account, enters the existing RuneScape name and selects **Recover an existing character**. They send the 15-minute code privately in RuneScape from that exact character.
+2. A different administrator opens **Profile → Recover Discord access**, checks the actual in-game sender, enters the name, code and reason, and confirms. Never rely on a Discord display name, forwarded message or screenshot. This action transfers any existing privileged access too.
+3. Both logins are signed out. The replacement Discord ID now points at the original website account. Its empty temporary account is removed. No player or inventory rows are copied. The admin panel lists recent changes. The private login_changes ledger records the previous and replacement IDs.
+
+This also reconnects a verified password-only account after upgrade. If the sole admin is locked out, the operator must first grant another verified participant admin access. A replacement already linked to a different verified player cannot be merged.
 
 ## Website and hiscores
 
-Open [the website](http://127.0.0.1:8001/) with the local server running. Sign in again after a reload because browser tokens stay in memory. Use the refresh button to fetch new awards. For additional teams, run `python -m backend.local create-team "Dawn Guard"` before verifying members.
-
-Without an event, hiscores show all-time collection progress. To scope the board to a single UTC window, start the server with the following options.
-
-```sh
-python -m backend.local serve --event "Winter Clan League" --start 2026-12-18T00:00:00Z --end 2026-12-25T00:00:00Z
-```
-
-All verified characters participate. Team membership is assumed fixed. Unique standard designs from opened packs earned in [start, end) determine rank. An opening after the end still updates this provisional board. Shared designs count once per team. Ties share rank and Jokers are informational. This local view does not implement signups, roster snapshots, final settlement or poker scoring.
+Use [the website](http://127.0.0.1:8001/) and refresh after external changes. Without a web event, collection standings are all-time unless a legacy local fixture window was configured with `--event`, `--start`, and `--end`. Unique standard designs earned from start inclusive to end exclusive determine rank once opened. Jokers are informational. Final settlement and poker scoring are deferred.
 
 ## API contract
 
@@ -212,18 +228,18 @@ Before inviting players, repeat the check on a slower physical laptop and a phon
 
 ## Discord sign-in
 
-Before upgrading, take a private backup with the previous version. Migrations 008 through 010 run on normal startup. Install the updated runtime requirements. This integration is optional. With no Discord settings, the existing password login continues unchanged.
+Before upgrading, take a private backup with the previous version. Migration 011 removes password columns and clears sessions and pending codes. It preserves collections and existing Discord links. Install the updated requirements. With no Discord settings the website shows a configuration notice.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create or select an application. Under OAuth2, register the exact redirect URI `http://127.0.0.1:8001/api/v1/discord/callback` for local tests. Use the same host when opening the site. No bot or server permissions are required.
 2. Set `PVM_DISCORD_CLIENT_ID`, `PVM_DISCORD_CLIENT_SECRET` and `PVM_DISCORD_REDIRECT_URI` in the server process environment. Keep the secret out of the repo, chat, logs and frontend. There is no automatic .env loader. Restart the local server. Discord endpoints are absent unless all settings are configured. The server rejects incomplete configuration.
-3. New participants choose **Continue with Discord**. Existing users should sign in with their password and use **Profile → Link Discord** first. A Discord ID can belong to one local account only. Display names never trigger a merge. If someone accidentally created a second account, do not move their character or remove database records manually. Resolve the ownership conflict before enrollment.
+3. Choose **Continue with Discord**. Display names never trigger a merge. Use [account recovery](#recover-discord-access) for a verified account without a working Discord login.
 4. Verify the RuneScape character using the normal in-game code. The generated website username is shown with the instructions. New sessions reuse the same account, player, collection and draw seed. Any Discord user can initiate sign-in. Discord membership and clan eligibility are not verified by login.
 
 The server uses the [Discord authorization code flow](https://docs.discord.com/developers/topics/oauth2) with the identify scope, S256 PKCE and browser-bound state. It stores the Discord ID, account association and timestamps. OAuth access and refresh tokens are not stored. A short-lived, single-use cookie hands the browser a local session. Without **Keep me signed in**, the website holds a session token in memory and reloading requires sign-in. Opting in on Discord sign-in sets a local HttpOnly, SameSite=Strict cookie for a fixed 14 days (Secure under HTTPS). The database stores a digest. Sign out to revoke the session on this device. Leave it unchecked on shared devices. Recovery snapshots omit pending flows, handoffs, sessions and verification claims. Disable request query logging on any future proxy to keep callback codes out of logs. This setup is still for loopback testing.
 
 ## Competition disqualification
 
-Configure the event with the existing `--event`, `--start` and `--end` options. The UTC interval identifies a competition. Keep its start and end fixed and do not overlap events. This version supports one configured competition at a time. Changing the event name alone does not reset a ban.
+Select the competition under **Events → Manage**. The UTC interval also identifies its reversal ledger.
 
 Grant the verified organiser access with `python -m backend.local set-role "Test Hero" admin`. This grants cross-team competition access and the organiser's own team moderation rights. Switch to `moderator` or `member` to revoke admin rights. Ordinary team moderators cannot ban participants.
 
@@ -237,13 +253,11 @@ In **Profile → Competition admin**, select a participant, inspect the impact, 
 
 Open **Profile → Competition admin → View competition audit**. Only competition admins can read this cross-team view. It lists team moves, bans, reversed packs and swaps in the configured competition, ordered by the most recent change in UTC. An undone swap shows the original trade time and who received each bonus token. A pack reversal identifies the recorded actor, which may be the admin whose ban automatically rejected a late award.
 
-Search by character, card title, reason or exact record ID. Expand a swap and choose **Trace this copy** to see just that physical card's swaps and any pack reversal. A valid payment can appear in both reversed and kept trades. The award label describes its current validity. Names and titles are current display values. Expand **Record IDs and exact time** for stable references. This is a read-only view over the existing ledgers. For ordinary awards, drops and supporting evidence, use **Review team awards** within your team.
+Search by character, card title, reason or exact record ID. Expand a swap and choose **Trace this copy** to see just that physical card's swaps and any pack reversal. A valid payment can appear in both reversed and kept trades. The award label describes its current validity. Names and titles are current display values. Expand **Record IDs and exact time** for stable references. This is a read-only view over the existing ledgers. The legacy **Review team awards** tool is available only outside web competitions.
 
 ### Managing teams and ownership
 
-With an event configured, use **Profile → Competition admin → Manage teams**. Select a verified player, choose another team or create one with the move, enter a reason and confirm. Admins cannot move themselves or disqualified players. The roster shows current team sizes. Changes affect the single shared roster, including all currently held cards, future pack openings and standings. Refresh other open clients to see them. There are no separate historical roster snapshots yet.
-
-The operator grants access by player ID through the verified character using the role command above. A team move removes a team moderator's grant. Competition admins retain their global role and moderation of their new team. Moves record the actor, player, source, destination, UTC timestamp and reason in the competition audit. They never rewrite trade records.
+Website competitions use the [event roster](#website-events). Roster moves record the actor, player, source, destination, UTC timestamp and reason. They never rewrite trade records or change membership in another competition. In the legacy CLI fixture only, moves update the shared team and remove team moderator grants.
 
 Migration 010 backfills current owners from the previous view. The immutable collector is card_copies.owner_id. The indexed current_owner_id is updated with the swap, and trade_swaps.x and y index the copy UIDs. Reversals repair only touched UIDs using surviving trades. Reversed awards remain excluded from inventory. Snapshot verification checks ownership against history.
 

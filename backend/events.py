@@ -1,6 +1,10 @@
 """Website competitions, private registrations and event-local teams."""
 from datetime import datetime, timezone
 import json
+import logging
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Request
@@ -26,9 +30,14 @@ def lookup(db, key):
 
 def selected_event(request: Request):
     key = request.headers.get("X-PvM-Event")
-    if not key:
-        return request.app.state.legacy_event
     with request.app.state.store.connect() as db:
+        if not key:
+            # Omitting the header must not expose a previous shared roster.
+            row=db.execute("""SELECT id FROM events ORDER BY end<=:now,
+                              CASE WHEN end>:now THEN start END ASC,start DESC LIMIT 1""",{"now":now()}).fetchone()
+            if not row:
+                return request.app.state.legacy_event
+            key=row[0]
         return lookup(db,key)
 
 
@@ -52,7 +61,32 @@ def questions(db,key):
     return json.loads(db.execute("SELECT questions FROM events WHERE id=?", (key,)).fetchone()[0])
 
 
-def install_events(app,store,identify,legacy):
+def mirror_submissions(store,directory,key):
+    """Export answers only. The SQLite rows remain authoritative after an I/O failure."""
+    # Re-read after commit, serialized with other submissions to avoid stale replacement.
+    with store.connect(write=True) as db:
+        event=lookup(db,key)
+        rows=db.execute("""SELECT r.playerId,v.name,r.submitted,r.answers FROM registrations r
+            JOIN characters c ON c.playerId=r.playerId JOIN verified_names v ON v.characterId=c.id
+            WHERE r.eventId=? ORDER BY r.playerId""",(key,))
+        payload=dict(schema=1,event=event,questions=questions(db,key),
+                     registrations=[dict(r,answers=json.loads(r["answers"])) for r in rows])
+        target=directory/f"submissions-{event['id']}.json"
+        with NamedTemporaryFile(dir=directory,mode="w",encoding="utf-8",delete=False) as tmp:
+            try:
+                json.dump(payload,tmp,indent=2,ensure_ascii=False)
+                tmp.close()
+                os.replace(tmp.name,target)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+
+
+def install_events(app,store,identify,legacy,directory=None):
+    if directory is not None:
+        directory=Path(directory).expanduser().resolve()
+        if directory.is_relative_to(Path(__file__).resolve().parents[1]):
+            raise ValueError("Choose a private registration directory outside the checkout")
+        directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     app.state.store,app.state.legacy_event = store,legacy
 
     @app.get("/api/v1/events")
@@ -114,7 +148,12 @@ def install_events(app,store,identify,legacy):
             db.execute("""INSERT INTO registrations(eventId,playerId,answers,submitted) VALUES(?,?,?,?)
                           ON CONFLICT(eventId,playerId) DO UPDATE SET answers=excluded.answers,submitted=excluded.submitted""",
                        (key,player,json.dumps(body.answers),stamp))
-            return dict(registered=True,submitted=stamp)
+        if directory:
+            try:
+                mirror_submissions(store,directory,key)
+            except OSError:
+                logging.exception("Registration saved but private export failed for event %s",key)
+        return dict(registered=True,submitted=stamp)
 
     @app.get("/api/v1/events/{key}/registrations.json")
     def download(key: str, actor: str=Depends(identify)):

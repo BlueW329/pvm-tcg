@@ -80,6 +80,10 @@ class Collection:
                            (links[0][0] if len(links) == 1 else None,
                             "Item " + row["itemId"], row["id"]))
             pack_id = uuid4().hex
+            match=db.execute("""SELECT e.name FROM events e JOIN registrations r ON r.eventId=e.id
+                WHERE r.playerId=? AND e.start<=? AND e.end>?""",(row["playerId"],row["occurredAt"],row["occurredAt"])).fetchone()
+            if match:
+                event=match[0]
             # A delayed sync must not shift a reward into a different spotlight.
             db.execute("""
                 INSERT INTO packs(id,playerId,awardKey,rule,earnedAt,event,fixed_design) VALUES(?,?,?,?,?,?,?)

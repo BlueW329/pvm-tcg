@@ -26,7 +26,7 @@ from backend.test_identity import signin
 from backend.tracker import Tracker
 
 
-def discord_signin(page,url,remember=False):
+def discord_signin(page,url,remember=False,uid="9876543210",expected="Team Lead"):
     def consent(route):
         query = parse_qs(urlsplit(route.request.url).query)
         assert query["scope"] == ["identify"]
@@ -38,9 +38,12 @@ def discord_signin(page,url,remember=False):
     expect(page.locator("input[type=password]")).to_have_count(0)
     if remember:
         page.check("#rememberDiscord")
-    with patch.object(Discord,"identity",return_value="9876543210"):
+    with patch.object(Discord,"identity",return_value=uid):
         page.click("#discordStart")
-        expect(page.locator("#profile")).to_contain_text("Team Lead")
+        if expected:
+            expect(page.locator("#profile")).to_contain_text(expected)
+        else:
+            page.wait_for_selector("#lostLogin")
 
 
 def check(page, url):
@@ -220,6 +223,26 @@ def check_discord_and_ban(page, url):
     expect(page.locator("#movePlayer [name=player]")).to_contain_text("Team Lead · Unassigned")
     page.click("#close")
     print("PASS create event, registration, private JSON download and roster")
+    replacement=page.context.browser.new_page()
+    replacement.goto(url)
+    discord_signin(replacement,url,uid="9876543212",expected=None)
+    replacement.fill("[name=name]","Test Hero")
+    replacement.click("#lostLogin")
+    expect(replacement.locator("#code")).to_contain_text("privately in RuneScape")
+    code=replacement.locator("#code").inner_text().split()[1]
+    page.click("#profile")
+    page.click("#recoverOpen")
+    page.fill("#recover [name=name]","Test Hero")
+    page.fill("#recover [name=code]",code)
+    page.fill("#recover [name=reason]","In-game verification")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#recover button")
+    expect(page.locator("#reviewStatus")).to_contain_text("Login replaced")
+    page.click("#close")
+    replacement.reload()
+    discord_signin(replacement,url,uid="9876543212",expected="Test Hero")
+    replacement.close()
+    print("PASS recovery from an unused Discord login, admin confirmation and return")
     page.click("#profile")
     page.click("#exit")
     page.wait_for_selector("#discordStart")

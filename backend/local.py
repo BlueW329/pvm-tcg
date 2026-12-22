@@ -53,7 +53,7 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, discord=None):
+def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, discord=None, registration_dir=None):
     app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -64,7 +64,7 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
 
     identify = install_accounts(app, store, tokens, discord, event)
-    install_events(app,store,identify,event)
+    install_events(app,store,identify,event,registration_dir)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
     install_audit(app,store,identify,event)
@@ -156,6 +156,7 @@ def main():
     serve.add_argument("--fixture-feed", type=Path, help="Local synthetic feed JSON for manual and scheduled checks")
     serve.add_argument("--test-packs", action="store_true",
                        help="Allow linked players to issue real test packs that count in collections")
+    serve.add_argument("--registration-dir",type=Path,help="Private directory for automatic JSON submissions")
     serve.add_argument("--event")
     serve.add_argument("--start")
     serve.add_argument("--end")
@@ -181,7 +182,7 @@ def main():
     verify = commands.add_parser("verify")
     verify.add_argument("username")
     verify.add_argument("sender")
-    verify.add_argument("--team", default="test-team",help="Legacy collection group only")
+    verify.add_argument("--team", help="Legacy collection group only")
     args = parser.parse_args()
     if args.action == "health":
         try:
@@ -258,7 +259,7 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         tracker = Tracker(store, args.fixture_feed, event) if args.fixture_feed else None
-        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs, discord=discord), host="127.0.0.1", port=args.port,
+        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs, discord=discord,registration_dir=args.registration_dir), host="127.0.0.1", port=args.port,
                     proxy_headers=False, access_log=not bool(discord))
 
 

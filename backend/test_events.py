@@ -1,4 +1,5 @@
 import tempfile
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,7 +20,8 @@ class RegistrationTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.store=Collection(Path(tmp.name)/"league.sqlite")
         seed(self.store)
-        self.client=TestClient(make_app(self.store,{},discord=provider()),base_url="http://localhost/api/v1/")
+        self.directory=Path(tmp.name)/"private"
+        self.client=TestClient(make_app(self.store,{},discord=provider(),registration_dir=self.directory),base_url="http://localhost/api/v1/")
         self.admin,self.member,self.other=[signin(self.client,i) for i in [111,222,333]]
         for name,h in zip(("Leader","Hero","Other"),(self.admin,self.member,self.other)):
             username=self.client.get("me",headers=h).json()["username"]
@@ -58,6 +60,8 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual([x["toTeam"] for x in log],[team])
         self.join(first,self.member,q1="Two")
         self.assertEqual(self.client.get(path+"/form",headers=self.other).json()["answers"],{})
+        export=json.loads((self.directory/f"submissions-{key}.json").read_text())
+        self.assertEqual([r["answers"] for r in export["registrations"]],[{"q1":"Two"}])
         file=path+"/registrations.json"
         self.assertEqual(self.client.get(file,headers=self.other).status_code,403)
         result=self.client.get(file,headers=self.admin)
@@ -104,3 +108,25 @@ class RegistrationTests(unittest.TestCase):
         self.assertIsNone(self.client.get("me",headers=signin(fresh,222)).json()["playerId"])
         self.assertEqual(self.client.get("recovery/history",headers=self.admin).json()[0]["name"],"Hero")
         snapshot(self.store.path,self.store.path.with_name("backup.sqlite"))
+
+    def test_expired_request_and_already_linked_replacement(self):
+        new=signin(self.client,445)
+        code=self.client.post("recovery/request",headers=new,json={"name":"Hero"}).json()["code"]
+        body=dict(name="Hero",code=code,reason="Lost access")
+        with patch("backend.login_recovery.time",return_value=10**10):
+            self.assertEqual(self.client.post("recovery/confirm",headers=self.admin,json=body).status_code,409)
+        claim=self.client.post("character",headers=new,json={"name":"Fourth"}).json()["code"]
+        new_name=self.client.get("me",headers=new).json()["username"]
+        approve(self.store,new_name,"Fourth",claim,None)
+        self.assertEqual(self.client.post("recovery/confirm",headers=self.admin,json=body).status_code,409)
+        self.assertEqual(self.client.get("me",headers=self.member).json()["playerId"],self.player)
+
+    def test_signup_without_questions_and_no_team_leak_on_missing_header(self):
+        event=self.create(2090)
+        self.join(event,self.member)
+        self.assertEqual(self.client.get("team/binder",headers=self.member).json()["copies"],[])
+        board=self.client.get("hiscores",headers=self.member).json()
+        self.assertEqual(board["event"]["id"],event["id"])
+        self.assertEqual(board["teams"],[])
+        self.assertEqual(len(board["players"]),1)
+        self.assertEqual(self.client.get("moderation/awards",headers=self.admin).status_code,403)
