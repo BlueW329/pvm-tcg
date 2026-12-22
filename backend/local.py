@@ -1,5 +1,6 @@
 """Loopback-only development server and synthetic drop adapter."""
 import argparse
+import sqlite3
 import json
 from getpass import getpass
 import secrets
@@ -18,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.health import health
+from backend.recovery import snapshot, verify as verify_database
 from backend.moderation import install_moderation, set_role
 from backend.synthetic import award, validate_drop
 from backend.tracker import Tracker, install_tracker
@@ -46,7 +49,7 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None, *, tracker=None):
+def make_app(store, tokens, event=None, *, tracker=None, test_packs=False):
     app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -58,6 +61,9 @@ def make_app(store, tokens, event=None, *, tracker=None):
 
     identify = install_accounts(app, store, tokens)
     install_moderation(app, store, identify)
+    if test_packs:
+        from backend.pack_tester import install_pack_tester
+        install_pack_tester(app, store, identify, event)
     if tracker:
         install_tracker(app, tracker, identify)
 
@@ -90,6 +96,8 @@ def make_app(store, tokens, event=None, *, tracker=None):
     def website():
         html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
         mode = 'data-mode="server"' + (' data-tracker="fixture"' if tracker else '')
+        if test_packs:
+            mode += ' data-test-packs="enabled"'
         return HTMLResponse(html.replace('data-mode="demo"', mode))
 
     @app.get("/data/base-set.json")
@@ -123,12 +131,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path.home() / ".pvm-tcg/local.sqlite")
     commands = parser.add_subparsers(dest="action", required=True)
+    monitor = commands.add_parser("health", help="Report tracker gaps, overdue checks and pending packs")
+    monitor.add_argument("--fixture-feed", type=Path, help="Compare tracked accounts to this test feed")
+    backup = commands.add_parser("backup", help="Snapshot --db to a new private SQLite file")
+    backup.add_argument("destination", type=Path)
+    restore = commands.add_parser("restore", help="Restore a snapshot into a new database")
+    restore.add_argument("source", type=Path)
+    restore.add_argument("destination", type=Path)
+    commands.add_parser("verify-db", help="Check --db without seeding or migrating it")
     example = commands.add_parser("fixture-example")
     example.add_argument("--rsn", required=True)
     example.add_argument("path", type=Path)
     serve = commands.add_parser("serve")
     serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
     serve.add_argument("--fixture-feed", type=Path, help="Local synthetic feed JSON for manual and scheduled checks")
+    serve.add_argument("--test-packs", action="store_true",
+                       help="Allow linked players to issue real test packs that count in collections")
     serve.add_argument("--event")
     serve.add_argument("--start")
     serve.add_argument("--end")
@@ -156,6 +174,25 @@ def main():
     verify.add_argument("sender")
     verify.add_argument("--team", required=True)
     args = parser.parse_args()
+    if args.action == "health":
+        try:
+            report = health(args.db, args.fixture_feed)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            print(json.dumps({"status":"error","detail":"Check the database path, schema and sync reports"}))
+            raise SystemExit(2) from None
+        print(json.dumps(report, sort_keys=True))
+        raise SystemExit(1 if report["status"] == "attention" else 0)
+    if args.action in ("backup", "restore", "verify-db"):
+        try:
+            if args.action == "verify-db":
+                report = verify_database(args.db)
+            else:
+                source = args.source if args.action == "restore" else args.db
+                report = snapshot(source, args.destination)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(report, sort_keys=True))
+        return
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Collection(args.db)
     seed(store)
@@ -211,7 +248,7 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         tracker = Tracker(store, args.fixture_feed, event) if args.fixture_feed else None
-        uvicorn.run(make_app(store, tokens, event, tracker=tracker), host="127.0.0.1", port=args.port,
+        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs), host="127.0.0.1", port=args.port,
                     proxy_headers=False)
 
 

@@ -9,21 +9,24 @@ from backend.draws import pack_design
 from backend import catalogue
 
 
+MIGRATIONS = (
+    "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
+    "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
+)
+
+
 class Collection:
     def __init__(self, path):
         self.path = path
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
-                          "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql",
-                          "007_fixture_sync.sql")
-            if not 0 <= version <= len(migrations):
+            if not 0 <= version <= len(MIGRATIONS):
                 raise RuntimeError(f"Unknown database version {version}")
-            for index in range(version, len(migrations)):
-                migration = Path(__file__).parent / "migrations" / migrations[index]
+            for index in range(version, len(MIGRATIONS)):
+                migration = Path(__file__).parent / "migrations" / MIGRATIONS[index]
                 # autocommit=True keeps the explicit BEGIN across executescript.
                 db.executescript(migration.read_text(encoding="utf-8"))
-                if migrations[index] == "005_catalogue.sql":
+                if MIGRATIONS[index] == "005_catalogue.sql":
                     catalogue.migrate(db)
                 db.execute(f"PRAGMA user_version={index + 1}")
             if version >= 5:
@@ -88,11 +91,13 @@ class Collection:
     def _pack(db, pack_id):
         row = db.execute("SELECT id,playerId,earnedAt,openedAt FROM packs WHERE id=?", (pack_id,)).fetchone()
         sources = db.execute("""
-            SELECT sourceId FROM drops JOIN pack_drops ON drops.id=dropId
+            SELECT sourceId,evidence,itemId FROM drops JOIN pack_drops ON drops.id=dropId
             WHERE packId=? ORDER BY dropId
         """, (pack_id,))
         reversed_award = db.execute("SELECT 1 FROM award_reversals WHERE packId=?", (pack_id,)).fetchone()
-        return {**row, "sourceIds": [s[0] for s in sources],
+        sources = list(sources)
+        tier = {"testTier": sources[0]["itemId"]} if sources and sources[0]["evidence"] == "test-pack" else {}
+        return {**row, **tier, "sourceIds": [s[0] for s in sources],
                 "state": "reversed" if reversed_award else "opened" if row["openedAt"] else "pending"}
 
     def pending(self, player):
@@ -124,7 +129,8 @@ class Collection:
             SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.owner_id AS ownerId,
                    c.obtained_at AS obtainedAt,p.earnedAt,p.openedAt,d.kind,p.event,
                    COALESCE(v.name,c.owner_id) AS collector,
-                   (SELECT COALESCE(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
+                   (SELECT CASE WHEN dr.evidence='test-pack' THEN dr.source ELSE COALESCE(e.name,dr.encounter) END
+                    FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
                     LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
                     WHERE pd.packId=p.id ORDER BY pd.dropId LIMIT 1) AS source
             FROM card_copies c JOIN active_packs p ON p.id=c.packId

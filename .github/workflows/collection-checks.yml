@@ -1,7 +1,7 @@
 name: Collection checks
 on:
   pull_request:
-    branches: [main, feature/team-award-review]
+    branches: [main, "feature/**"]
 permissions:
   contents: read
 jobs:

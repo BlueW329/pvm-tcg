@@ -205,3 +205,12 @@ td,th{padding:12px 5px}
 
 .syncBox{padding:16px 0;border-block:1px solid #536072;margin:16px 0}
 #syncReport{white-space:pre-line;font-size:14px;line-height:1.55;color:#c3cede}
+
+.packTester{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px;margin-bottom:18px;border:1px dashed #73634c;border-radius:12px;background:#1a2130}
+.packTester p{margin:4px 0 0;color:#c3cede;font-size:14px}
+.testTier{display:block;color:#db9e70;margin:12px 0 -6px}
+.testTier[data-tier=Steel]{color:#ccdae9}
+.testTier[data-tier=Mithril]{color:#b4adff}
+.testTier[data-tier=Rune]{color:#8debd9}
+.testTier[data-tier=Dragon]{color:#ff997e}
+.testTier[data-tier=Prismatic]{background:linear-gradient(90deg,#ffabd3,#ffe499,#9beeff,#dbabff);background-clip:text;color:transparent}
