@@ -116,9 +116,11 @@ def install_competition(app,store,identify,event):
         with store.connect() as db:
             authorize(db,actor,event)
             rows = db.execute("""
-                SELECT m.id,m.teamId,v.name,b.reason,b.created,b.actor FROM players m
+                SELECT m.id,m.teamId,v.name,b.reason,b.created,b.actor,coalesce(av.name,b.actor) AS actorName FROM players m
                 JOIN characters c ON c.playerId=m.id JOIN verified_names v ON v.characterId=c.id
                 LEFT JOIN competition_bans b ON b.playerId=m.id AND b.starts=? AND b.ends=?
+                LEFT JOIN characters ac ON ac.playerId=b.actor AND ac.id IN (SELECT characterId FROM verified_names)
+                LEFT JOIN verified_names av ON av.characterId=ac.id
                 WHERE m.id<>? ORDER BY v.name
             """,(event["start"],event["end"],actor))
             return dict(event=event,players=list(map(dict,rows)))

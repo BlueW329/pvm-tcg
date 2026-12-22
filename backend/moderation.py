@@ -52,11 +52,13 @@ def install_moderation(app, store, identify, event=None):
             rows = db.execute("""
                 SELECT p.id,p.playerId,p.earnedAt,p.openedAt,p.event,p.rule,
                        COALESCE(v.name,p.playerId) AS collector,
-                       r.actor,r.reversedAt,r.reason
+                       r.actor,r.reversedAt,r.reason,coalesce(av.name,r.actor) AS actorName
                 FROM packs p JOIN players m ON m.id=p.playerId
                 LEFT JOIN characters c ON c.playerId=m.id AND c.id IN (SELECT characterId FROM verified_names)
                 LEFT JOIN verified_names v ON v.characterId=c.id
                 LEFT JOIN award_reversals r ON r.packId=p.id
+                LEFT JOIN characters ac ON ac.playerId=r.actor AND ac.id IN (SELECT characterId FROM verified_names)
+                LEFT JOIN verified_names av ON av.characterId=ac.id
                 WHERE m.teamId=:team AND (
                     :q='' OR p.id=:q OR p.playerId=:q OR v.name=:q
                     OR EXISTS (SELECT 1 FROM pack_drops pd JOIN drops d ON d.id=pd.dropId

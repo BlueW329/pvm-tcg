@@ -21,6 +21,7 @@ from backend.discord_login import Discord
 from backend.standings import event_window
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
+from backend.competition import trade
 from backend.tracker import Tracker
 
 
@@ -56,6 +57,7 @@ def check(page, url, password):
     expect(page.locator("#awards summary")).to_contain_text("Reversed")
     page.click("#awards summary")
     expect(page.locator("#awards")).to_contain_text("Incorrect assignment")
+    expect(page.locator("#awards")).to_contain_text("Reversed by Team Lead")
     print("PASS mobile review and audit")
     page.click("#close")
     page.click('[data-nav="packs"]')
@@ -174,6 +176,22 @@ def check_discord_and_ban(page, url, password):
     expect(page.locator("#status")).to_contain_text("Test Hero disqualified")
     page.click('[data-nav="scores"]')
     expect(page.locator("tbody")).not_to_contain_text("Test Hero")
+    page.click("#profile")
+    page.click("#competitionAdmin")
+    page.click("#auditOpen")
+    undo = page.locator('#auditRows [data-kind=undo]')
+    expect(undo).to_contain_text("Synthetic competition breach")
+    undo.locator("summary").first.click()
+    expect(undo.locator(".credits")).to_have_text("Team Lead +1 token")
+    undo.locator("[data-trace]").first.click()
+    expect(page.locator("#auditRows > details")).to_have_count(2)
+    expect(page.locator("#auditRows")).not_to_contain_text("Incorrect assignment")
+    page.fill("#auditSearch [name=q]", "test hero")
+    page.select_option("#auditSearch select", "ban")
+    page.click("#auditSearch button")
+    expect(page.locator("#auditRows > details")).to_have_count(1)
+    expect(page.locator("#auditRows")).to_contain_text("Competition ban")
+    print("PASS audit copy trace, player search and credits")
     print("PASS simulated Discord linking, sign-in, admin preview and competition ban")
 
 
@@ -211,6 +229,10 @@ def main():
             browser = pw.chromium.launch(channel="chrome")
             check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
             check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
+            hero = pack["playerId"]
+            lead = record_drop(store, dict(drop, characterId=cid, sourceId="audit-swap"))
+            payment = store.open_pack(lead["playerId"],lead["id"])["copies"][0]["id"]
+            trade(store,event,hero,store.binder(hero)["copies"][0]["id"],lead["playerId"],payment)
             check_discord_and_ban(browser.new_page(), url, password)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]

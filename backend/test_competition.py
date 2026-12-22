@@ -152,3 +152,42 @@ class CompetitionTests(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM trade_undo").fetchone()[0],1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM trade_credits WHERE playerId='player-b'").fetchone()[0],1)
+
+    def test_audit_traces_only_requested_copy_and_names_credits(self):
+        a,b,c,d = [self.card(k,k) for k in "abcd"]
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        trade(self.store,self.event,"player-b",a,"c",c)
+        trade(self.store,self.event,"player-b",c,"d",d)
+        self.ban()
+        def find(**params):
+            return self.client.get("competition/audit",headers=self.auth,params=params).json()["entries"]
+        self.assertEqual(len(find(q=a)),3)
+        self.assertEqual(len(find(kind="undo",q="hErO B")),2)
+        self.assertEqual(len(find(q="Invalid entry")),4)
+        kept, = find(kind="trade",q=c)
+        self.assertEqual((kept["second"],kept["credits"],kept["reason"]),("Hero d",[],None))
+        undo, = find(kind="undo",q=c)
+        self.assertEqual(undo["moderator"],"Hero d")
+        self.assertEqual(set(undo["credits"]),{"Hero b","Hero c"})
+        self.assertEqual([(r["collector"],r["revoked"]) for r in undo["cards"]],[("Hero a",1),("Hero c",0)])
+        self.assertIn(undo,find(q=undo["cards"][0]["title"]))
+        self.assertEqual(find(kind="ban")[0]["ref"],undo["ban"])
+
+    def test_audit_scope_and_pagination(self):
+        url = "competition/audit"
+        set_role(self.store,"Hero c","moderator")
+        for who in ("b","c"):
+            self.assertEqual(self.client.get(url,headers={"Authorization":"Bearer "+who}).status_code,403)
+        earlier = self.award("a","past",occurredAt="2026-12-19T23:59:59Z")
+        path = "moderation/awards/"+earlier["id"]+"/reverse"
+        self.assertEqual(self.client.post(path,headers=self.auth,json={"reason":"Excluded"}).status_code,200)
+        for i in range(26):
+            self.award("a",str(i))
+        self.ban()
+        first = self.client.get(url,headers=self.auth).json()
+        last = self.client.get(url+"?offset=25",headers=self.auth).json()
+        self.assertTrue(first["more"])
+        self.assertFalse(last["more"])
+        entries = first["entries"]+last["entries"]
+        self.assertEqual(len({r["ref"] for r in entries}),27)
+        self.assertTrue(all(r["reason"]=="Invalid entry" for r in entries))

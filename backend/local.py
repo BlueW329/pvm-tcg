@@ -20,6 +20,7 @@ from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
 from backend.competition import install_competition
+from backend.audit import install_audit
 from backend.discord_login import Discord
 from backend.health import health
 from backend.recovery import snapshot, verify as verify_database
@@ -64,6 +65,7 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
     identify = install_accounts(app, store, tokens, discord, event)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
+    install_audit(app,store,identify,event)
     if test_packs:
         from backend.pack_tester import install_pack_tester
         install_pack_tester(app, store, identify, event)

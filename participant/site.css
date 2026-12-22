@@ -221,3 +221,13 @@ td,th{padding:12px 5px}
 #target{width:100%;margin:8px 0;padding:10px;background:var(--ink);border:1px solid #536072;border-radius:8px}
 #impact{white-space:normal;overflow-wrap:anywhere}
 #impact button{color:#ffd2ce;border:1px solid #c27570}
+
+#auditOpen,#auditBack,#auditMore,.ledger details button{border:1px solid #536072;color:var(--gold);padding:8px 12px;border-radius:8px;margin:6px 0}
+.ledger select{width:100%;padding:10px;background:var(--ink);color:inherit;border:1px solid #536072;border-radius:8px}
+.ledger details[data-kind]{border-left:3px solid #81bdae;padding:12px;margin:10px 0;background:#111b26}
+.ledger details:is([data-kind=ban],[data-kind=undo],[data-kind=pack]){border-left-color:#e4a377}
+.ledger summary p{margin:6px 0 0;white-space:pre-wrap}
+.ledger ul{padding:0;list-style:none}
+.ledger li{margin:12px 0;font-size:14px;line-height:1.55}
+.ledger .credits{color:var(--gold)}
+.review .refs,.review .refs p{font:12px/1.6 monospace;color:#acbdd2;user-select:text}

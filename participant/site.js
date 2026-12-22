@@ -59,22 +59,87 @@ function discordStart(linking){
     location.assign(result.url);
   });
 }
+const auditTime=v=>esc(v.slice(0,19).replace('T',' '))+' UTC';
+function auditEntry(e){
+  const trade=e.kind==='trade'||e.kind==='undo';
+  const label={ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
+  const parties=esc(e.first)+(trade?' ↔ '+esc(e.second):'');
+  const cause=e.ban?'Ban #'+esc(e.ban):'Pack correction';
+  const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
+  const cardLines=e.cards.map((c,i)=>`<li>
+    ${trade?esc(i?e.second:e.first)+' offered ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} #${num(c.number)}
+    <br>Collected by ${esc(c.collector)} · ${c.revoked?'Award revoked':'Valid award'}
+    <br><button type="button" data-trace="${esc(c.copyId)}">Trace this copy</button></li>`).join('');
+  return `<details data-kind="${e.kind}"><summary><b>${label}${e.kind==='pack'?'':' #'+esc(e.ref)}</b> · ${parties}
+    <br><small>${auditTime(e.changed)}${e.moderator?' · by '+esc(e.moderator):''}</small>
+    ${e.reason?'<p>'+esc(e.reason)+'</p>':''}</summary>
+    ${trade?'<p>Traded '+auditTime(e.created)+(e.kind==='undo'?' · Reversed under '+cause:'')+'</p>':''}
+    ${e.kind==='pack'?'<p>Earned '+auditTime(e.created)+(cardLines?'':' · Unopened')+'</p>':''}
+    ${cardLines?'<ul>'+cardLines+'</ul>':''}
+    ${e.kind==='undo'?'<p class="credits">'+(credit||'No tokens awarded')+'</p>':''}
+    <details class="refs"><summary>Record IDs and exact time</summary>
+      <p>${esc(e.changed)}<br>Player: ${esc(e.a)}${e.b?'<br>Partner: '+esc(e.b):''}
+      ${e.actor?'<br>Admin or moderator: '+esc(e.actor):''}${e.pack?'<br>Pack: '+esc(e.pack):''}</p>
+      ${e.cards.map(c=>`<p>Copy: ${esc(c.copyId)}<br>Pack: ${esc(c.packId)}<br>Collector: ${esc(c.collectorId)}</p>`).join('')}
+    </details></details>`;
+}
+async function auditPanel(event){
+  show(`<section class="review ledger"><h2>Competition audit</h2>
+    <p>${esc(event.name)} · Newest changes first · All teams</p>
+    <form id="auditSearch"><label>Player, card, reason or record ID<input name="q" maxlength="100" type="search"></label>
+    <label>Activity<select name="kind"><option value="">All activity</option><option value="ban">Bans</option>
+    <option value="pack">Reversed packs</option><option value="undo">Reversed trades</option>
+    <option value="trade">Kept trades</option></select></label><button class="gold">Search</button></form>
+    <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
+    <button id="auditMore" hidden>Show older records</button>
+    <button id="auditBack">Back to competition admin</button></section>`);
+  const form=$('auditSearch'),rows=$('auditRows'),more=$('auditMore'),message=$('reviewStatus');
+  let params;
+  async function load(reset){
+    if(reset){
+      params=new URLSearchParams(new FormData(form));
+      rows.replaceChildren();
+    }
+    message.textContent='Checking records…';
+    params.set('offset',rows.children.length);
+    const result=await api('competition/audit?'+params);
+    if(!rows.isConnected)return;
+    rows.insertAdjacentHTML('beforeend',result.entries.map(auditEntry).join(''));
+    more.hidden=!result.more;
+    message.textContent=rows.children.length?'Records shown: '+rows.children.length:'No matching records.';
+  }
+  form.onsubmit=e=>{e.preventDefault();run(()=>load(true))};
+  rows.onclick=e=>{
+    const button=e.target.closest('[data-trace]');
+    if(button)run(async()=>{
+      form.elements.q.value=button.dataset.trace;
+      form.elements.kind.value='';
+      form.scrollIntoView();
+      await load(true);
+    });
+  };
+  more.onclick=()=>run(()=>load(false));
+  $('auditBack').onclick=()=>run(competitionPanel);
+  await load(true);
+}
 async function competitionPanel(){
   const {event,players}=await api('competition/roster');
   show(`<section class="review"><h2>Competition admin</h2>
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
+    <button id="auditOpen">View competition audit</button>
     <label>Participant<select id="target"><option value="">Select a character</option>
     ${players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`);
   const target=$('target'),impact=$('impact');
+  $('auditOpen').onclick=()=>run(()=>auditPanel(event));
   target.onchange=()=>{
     impact.replaceChildren();
     $('reviewStatus').textContent='';
     const p=players.find(row=>row.id===target.value);
     if(!p)return;
     if(p.created){
-      impact.textContent='Banned '+utc(p.created)+' by '+p.actor+' · '+p.reason;
+      impact.textContent='Banned '+utc(p.created)+' by '+p.actorName+' · '+p.reason;
       return;
     }
     const path='competition/bans/'+encodeURIComponent(p.id);
@@ -184,13 +249,20 @@ function reviewAwards(){
       const state=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
       entry.innerHTML=`<summary><b>${esc(row.collector)}</b> · ${state}<br>
         <small>${esc(utc(row.earnedAt))} · ${esc(row.drops[0]?.encounter||'Unknown')}</small></summary>
-        <p>Pack <code>${esc(row.id)}</code><br>${esc(row.event||'No event')} · ${esc(row.rule)}</p>
-        ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.sourceId)}<br>
-          ${esc(d.quantity)} × ${esc(d.itemId)} · ${esc(d.evidence)}<br>
-          Earned ${esc(d.occurredAt)}<br>Received ${esc(d.receivedAt)}</p>`).join('')}
-        ${row.openedAt?'<p>Opened '+esc(row.openedAt)+'</p>':''}
-        ${row.copies.map(c=>`<p>${esc(c.designId)} · Copy <code>${esc(c.copyId)}</code></p>`).join('')}
-        ${row.reversedAt?`<p>Reversed by ${esc(row.actor)} at ${esc(row.reversedAt)}</p><p>${esc(row.reason)}</p>`:
+        ${row.reversedAt?`<p><b>Reversed by ${esc(row.actorName)}</b> · ${auditTime(row.reversedAt)}<br>${esc(row.reason)}</p>`:''}
+        <p>Earned ${auditTime(row.earnedAt)} · ${esc(row.event||'No event')}
+        ${row.openedAt?'<br>Opened '+auditTime(row.openedAt):''}</p>
+        ${row.copies.map(c=>{
+          const design=cards.find(d=>d.id===c.designId);
+          return '<p>'+esc(design?design.name+' · '+design.deck+' #'+num(design.number):c.designId)+'</p>';
+        }).join('')}
+        ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.quantity)} × item ${esc(d.itemId)}<br>
+          Received ${auditTime(d.receivedAt)} · ${esc(d.evidence)}</p>`).join('')}
+        <div class="refs"><p>Pack: ${esc(row.id)} · Rule: ${esc(row.rule)}
+        ${row.actor?'<br>Reviewer ID: '+esc(row.actor):''}
+        ${row.drops.map(d=>'<br>Drop: '+esc(d.sourceId)+' · '+esc(d.occurredAt)).join('')}
+        ${row.copies.map(c=>'<br>Copy: '+esc(c.copyId)+' · '+esc(c.designId)).join('')}</p></div>
+        ${row.reversedAt?'':
           `<form><label>Reason for reversal<input name="reason" required maxlength="500"></label>
           <p>Removes the pack and its cards from both binders and standings. This action is permanent.</p>
           <button>Reverse award</button></form>`}`;
