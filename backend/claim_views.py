@@ -43,7 +43,9 @@ def install_views(app,store,identify):
                 WHERE claimId=? ORDER BY id""",(key,))
             matches=duplicates(db,key)
             revoked=db.execute("SELECT reversedAt,reason FROM award_reversals WHERE packId=?",(row["packId"],)).fetchone()
-            return dict(row,player=name(db,row["playerId"]),mine=row["playerId"]==actor,
+            team=db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",
+                            (event["id"],row["playerId"])).fetchone()[0]
+            return dict(row,player=name(db,row["playerId"]),team=team,mine=row["playerId"]==actor,
                         canReview=reviewer and (row["status"]=="pending" or (admin and row["status"]=="escalated")),
                         images=list(map(dict,images)),history=list(map(dict,history)),
                         duplicate=bool(matches),matches=matches if reviewer else [],revoked=dict(revoked) if revoked else None)

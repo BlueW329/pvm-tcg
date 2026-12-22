@@ -1,6 +1,6 @@
 # PvM TCG
 
-[Invite-only deployment](deploy/README.md) · [Readiness and remaining work](docs/pilot-readiness.md)
+[Screenshot submissions and review](docs/drop-review.md) · [Invite-only deployment](deploy/README.md) · [Readiness and remaining work](docs/pilot-readiness.md)
 
 **0.1.0-alpha · Private prototype**
 

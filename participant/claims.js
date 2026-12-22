@@ -95,8 +95,13 @@ function dropForm(d,row=null){
       const body=new FormData();
       body.append('claim',JSON.stringify(claim));
       for(const file of files)body.append('image',file);
+      const submit=form.querySelector('button[type=submit]');
+      submit.disabled=true;
+      submit.textContent='Uploading…';
       msg.textContent='Uploading screenshots…';msg.scrollIntoView({block:'nearest'});
-      const result=await api('claims/upload',body);
+      let result;
+      try{result=await api('claims/upload',body)}
+      finally{submit.disabled=false;submit.textContent='Send for review'}
       await dropPanel('mine',0,result.duplicate?'Submitted with a warning. An identical screenshot is already on file.':'Sent for review.');
     });
   };
@@ -113,7 +118,7 @@ async function readDrop(key,d,back){
   const r=await api('claims/detail/'+key);
   dropScreen(r.item+' × '+r.quantity,`
     <button id="dropBack">Back</button>
-    <p>${esc(r.player)} · ${esc(d.bosses[r.encounterId])} · ${claimStatus(r)}</p>
+    <p>${esc(r.player)} · ${esc(r.team||'Unassigned')} · ${esc(d.bosses[r.encounterId])} · ${claimStatus(r)}</p>
     <p>Dropped ${utc(r.occurredAt)} · Submitted ${utc(r.submittedAt)}</p>
     ${r.revoked?'<p>Reversed '+utc(r.revoked.reversedAt)+'</p>':''}
     ${r.duplicate?`<p class="alert">Identical screenshot in another submission. Check before awarding a second pack.</p>
@@ -140,6 +145,8 @@ async function readDrop(key,d,back){
     a.download=b.dataset.file+'.'+r.images.find(i=>i.id===b.dataset.file).format.toLowerCase();a.click();
   });
   const judge=$('judge');
+  const actions=judge?.querySelectorAll('button')||[];
+  for(const button of actions)button.disabled=true;
   if(judge)judge.onsubmit=e=>{
     e.preventDefault();
     run(async()=>{
@@ -158,4 +165,5 @@ async function readDrop(key,d,back){
     b.firstElementChild.src=screenshotURL(blob);
     b.firstElementChild.alt='Screenshot · tap to zoom';
   }
+  for(const button of actions)button.disabled=false;
 }
