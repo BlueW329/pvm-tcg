@@ -17,10 +17,14 @@ def install_views(app,store,identify):
                 raise HTTPException(403,"Drop Verifier required")
             member=db.execute("SELECT 1 FROM registrations WHERE playerId=? AND eventId=?",
                               (actor,event["id"])).fetchone()
+            # Show the oldest actionable claims first. Escalations remain in the
+            # admin queue until an organiser decides or requests more evidence.
             waiting="status IN ('pending','escalated')" if admin else "status='pending'"
             where={"mine":"playerId=?","queue":waiting,"history":"1"}[view]
             args=[event["id"]]+([actor] if view=="mine" else [])
             order="ASC" if view=="queue" else "DESC"
+            # Fetch one extra row for pagination. Images are loaded separately so
+            # opening a queue never downloads a page of full screenshots.
             rows=db.execute(f"""SELECT id,item,quantity,occurredAt,submittedAt,status,playerId,packId,
                 (SELECT name FROM encounters WHERE encounter_id=encounterId) AS boss,
                 EXISTS(SELECT 1 FROM award_reversals ar WHERE ar.packId=drop_claims.packId) AS revoked
@@ -41,6 +45,8 @@ def install_views(app,store,identify):
             images=db.execute("SELECT id,bytes,format,removed FROM drop_evidence WHERE claimId=? ORDER BY rowid",(key,))
             history=db.execute("""SELECT actorName,action,created,reason FROM drop_actions
                 WHERE claimId=? ORDER BY id""",(key,))
+            # Warn claimants about a match without exposing another player's
+            # submission ID. Only reviewers can follow links across claims.
             matches=duplicates(db,key)
             revoked=db.execute("SELECT reversedAt,reason FROM award_reversals WHERE packId=?",(row["packId"],)).fetchone()
             team=db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",
@@ -54,6 +60,8 @@ def install_views(app,store,identify):
     def image_file(key:str,image:str,original:bool=False,actor:str=Depends(identify),event=Depends(scope)):
         with store.connect() as db:
             fetch(db,event,key,actor)
+            # Bind the file ID to the authorized claim and honour removal immediately,
+            # even if a failed disk deletion needs a retry.
             file=db.execute("SELECT id,format FROM drop_evidence WHERE id=? AND claimId=? AND removed IS NULL",
                             (image,key)).fetchone()
             if not file:

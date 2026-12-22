@@ -1,6 +1,8 @@
 'use strict';
 // Blobs are fetched with the same private session and event header as the binder.
 const screenshotURLs=new Set();
+// Release browser-held files when the dialog closes or its contents change.
+// Otherwise repeated reviews can retain dozens of large screenshots.
 function forgetImages(){
   for(const url of screenshotURLs)URL.revokeObjectURL(url);
   screenshotURLs.clear();
@@ -28,6 +30,8 @@ function pager(offset,more,step,render){
 async function dropPanel(view='mine',offset=0,message=''){
   const d=await api('claims?view='+view+'&offset='+offset);
   const tabs={mine:'My submissions',...(d.reviewer?{queue:'Review queue ('+d.waiting+')',history:'All submissions'}:{})};
+  // Mirror the server's 12-hour grace period for new submissions. Requested
+  // follow-ups start from the existing claim and have no such cutoff.
   const live=d.now>=d.event.start&&Date.parse(d.now)<Date.parse(d.event.end)+43200000;
   dropScreen('Drops · '+d.event.name,`
     <div class="dropActions">${Object.entries(tabs).map(([v,label])=>`<button data-claims="${v}" aria-pressed="${v===view}">${label}</button>`).join('')}
@@ -49,7 +53,11 @@ async function dropPanel(view='mine',offset=0,message=''){
 
 function dropForm(d,row=null){
   const files=[];
+  // Generate the ID once per form so retrying after a lost response cannot
+  // create another claim. Follow-ups keep the original ID and revision.
   const id=row?.id||crypto.randomUUID().replaceAll('-','');
+  // The event end is exclusive. A late submission defaults to the last
+  // eligible second and the player can enter the actual UTC drop time.
   const end=Math.min(Date.parse(d.event.end)-1000,Date.parse(d.now));
   const when=new Date(end).toISOString().slice(0,19);
   dropScreen(row?'Add evidence':'Submit drop',`
@@ -89,6 +97,8 @@ function dropForm(d,row=null){
     run(async()=>{
       if(!files.length)throw Error('Attach a screenshot first.');
       const fields=Object.fromEntries(new FormData(form));
+      // datetime-local has no offset. Treat the typed fields as RuneScape UTC
+      // so submitting from another time zone cannot shift the drop window.
       const claim={id,revision:row?.revision||0,encounter:row?.encounterId||fields.encounter,
         item:row?.item||fields.item,quantity:row?.quantity||Number(fields.quantity),notes:fields.notes,
         occurredAt:row?.occurredAt||new Date(fields.occurredAt+'Z').toISOString().slice(0,19)+'Z'};
@@ -107,6 +117,8 @@ function dropForm(d,row=null){
   };
   form.addFiles=add;
 }
+// Listen on the document so pasting works regardless of focus. Leave text
+// pastes and all other dialogs alone.
 document.addEventListener('paste',e=>{
   const form=document.getElementById('dropForm');
   if(form?.closest('dialog[open]')&&e.clipboardData?.files.length){
@@ -151,6 +163,8 @@ async function readDrop(key,d,back){
     e.preventDefault();
     run(async()=>{
       const action=e.submitter.value;
+      // Send the revision shown with these images. Never retry a conflict
+      // against a newer revision without giving the reviewer another look.
       const body={action,revision:r.revision,reason:judge.elements.reason.value,acknowledge:!!judge.elements.ack?.checked};
       if(action==='approve'&&!confirm('Award one pack to '+r.player+' for '+r.item+'?'))return;
       await api('claims/'+key+'/review',body);
@@ -158,6 +172,8 @@ async function readDrop(key,d,back){
       await back();
     });
   };
+  // Fetch previews sequentially to limit concurrent downloads on mobile.
+  // Keep decisions disabled if any download fails. Originals load on demand.
   for(const b of detail.querySelectorAll('[data-zoom]')){
     b.onclick=()=>b.classList.toggle('zoom');
     const blob=await api(path+b.dataset.zoom,undefined,true);

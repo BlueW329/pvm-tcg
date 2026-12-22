@@ -1,4 +1,6 @@
 pilot.example.org {
+    # Three 50 MiB images plus multipart framing fit under 159 decimal MB.
+    # Limit this exception to uploads so ordinary API requests stay small.
     @screenshots path /api/v1/claims/upload
     @ordinary not path /api/v1/claims/upload
     request_body @screenshots {

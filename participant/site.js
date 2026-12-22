@@ -37,6 +37,8 @@ $('lite').onclick=()=>{
   lite=!lite; document.body.classList.toggle('lite',lite); $('lite').setAttribute('aria-pressed',String(lite));
 };
 async function api(path,body,blob=false){
+  // Let fetch supply the multipart boundary for screenshots. Download private
+  // images through this same helper so session and event headers travel with them.
   const multipart=body instanceof FormData;
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
     headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body&&!multipart?{'Content-Type':'application/json'}:{})},

@@ -69,6 +69,8 @@ class Claims(unittest.TestCase):
     def test_racing_approvals_and_provenance(self):
         key=self.upload().raise_for_status().json()["id"]
         self.assertEqual(self.decide(key,self.hero).status_code,403)
+        # Use separate authenticated requests against the same SQLite file.
+        # Either reviewer may win, but the saved provenance must identify that winner.
         with ThreadPoolExecutor(2) as pool:
             outcomes=list(pool.map(lambda h:self.decide(key,h),[self.mod,self.admin]))
         self.assertEqual(sorted(r.status_code for r in outcomes),[200,409])
@@ -118,6 +120,8 @@ class Claims(unittest.TestCase):
         self.assertEqual(preview["count"],1)
         self.assertEqual(self.batch(**body,token=preview["token"]).status_code,409)
         self.confirm(preview,**body).raise_for_status()
+        # A 404 alone could hide forgotten files. Check the original and the
+        # preview on disk as well as the surviving award.
         self.assertFalse(any(f.exists() for f in files(self.store,image)))
         self.assertEqual(self.client.get(url,headers=self.hero).status_code,404)
         self.assertEqual(self.batch(action="delete",limit=0).json()["count"],0)
@@ -135,6 +139,8 @@ class Claims(unittest.TestCase):
         y=self.decide(self.upload(self.admin,picture("blue")).json()["id"],self.admin).json()["packId"]
         self.decide(self.upload(image=picture("yellow")).json()["id"]).raise_for_status()
         body=dict(action="revoke",target=self.mid)
+        # Opening and trading after the preview changes the impact. The original
+        # confirmation must fail even though the number of packs stays constant.
         stale=self.batch(**body).json()
         a=self.store.open_pack(self.pid,x)["copies"][0]["id"]
         b=self.store.open_pack(other,y)["copies"][0]["id"]

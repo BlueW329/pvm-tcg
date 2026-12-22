@@ -377,6 +377,8 @@ def check_pilot(browser,tmp):
                 player.click("#submitDrop")
                 player.select_option('#dropForm [name=encounter]',"tzkal-zuk")
                 player.fill('#dropForm [name=item]',"Sword fragment")
+                # Use the same image through both input paths. Remove the duplicate
+                # before sending because one claim cannot attach the same file twice.
                 player.evaluate("""async () => {
                   const c=document.createElement("canvas");
                   const image=await new Promise(r=>c.toBlob(r));
@@ -415,6 +417,8 @@ def check_pilot(browser,tmp):
                 player.click("#close")
                 lead.click("#close")
                 print("PASS mobile paste, drag and drop, private review, approval, award and verifier grant")
+            # Move the server clock across the retention boundary without changing
+            # sessions. The claimant should lose the file but keep the approval.
             with patch("backend.events.now",return_value=event["end"]):
                 lead.click("#dropsOpen")
                 lead.click("#verifiers")

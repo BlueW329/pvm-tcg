@@ -1,4 +1,4 @@
-"""Event-scoped manual drop intake. Only review can call the award service."""
+"""Event-scoped manual drop intake. Only approval awards a manual pack."""
 from datetime import datetime,timedelta
 from typing import Literal
 import json
@@ -12,6 +12,8 @@ from backend.draws import STANDARD_V1
 
 
 class Upload(events.Input):
+    # The client reuses this ID across retries. The server derives ownership from
+    # session and roster data so a supplied ID alone never authorizes a change.
     id: str = Field(pattern=r"^[a-f0-9]{32}$")
     revision: int = Field(ge=0)
     encounter: str = Field(min_length=1,max_length=100)
@@ -29,6 +31,7 @@ class Decision(events.Input):
 
 
 def scope(event=Depends(events.selected_event)):
+    """Require a website event because fixture events have no registration or role records."""
     if not event or not event.get("id"):
         raise HTTPException(409,"Choose a website event")
     return event
@@ -41,12 +44,15 @@ def name(db,player):
 
 
 def log(db,event,actor,action,reason="",claim=None,target=None,**details):
+    """Record the actor ID and name together so later renames preserve attribution."""
     db.execute("""INSERT INTO drop_actions(eventId,actor,actorName,action,created,reason,claimId,target,details)
                   VALUES(?,?,?,?,?,?,?,?,?)""",
                (event["id"],actor,name(db,actor),action,events.now(),reason,claim,target,json.dumps(details)))
 
 
 def access(db,event,actor):
+    """Return administrator and reviewer rights for this event, including self-review."""
+    # Check bans first so an old verifier grant cannot keep a banned reviewer active.
     if banned(db,actor,event):
         raise HTTPException(403,"Event access revoked")
     admin=bool(db.execute("SELECT 1 FROM competition_admins WHERE playerId=?",(actor,)).fetchone())
@@ -56,6 +62,7 @@ def access(db,event,actor):
 
 
 def eligible(db,event,player):
+    """Resolve the registered player's verified character again at each write."""
     row=db.execute("""SELECT c.id FROM registrations r JOIN characters c ON c.playerId=r.playerId
         JOIN verified_names v ON v.characterId=c.id WHERE r.eventId=? AND r.playerId=?""",
         (event["id"],player)).fetchone()
@@ -65,6 +72,8 @@ def eligible(db,event,player):
 
 
 def duplicates(db,key):
+    """Find other claims in this event using the same original bytes, even after cleanup."""
+    # A screenshot can show multiple drops. Cross-claim matches need human review.
     return [r[0] for r in db.execute("""SELECT DISTINCT b.claimId FROM drop_evidence a
         JOIN drop_evidence b ON a.digest=b.digest AND a.claimId<>b.claimId
         JOIN drop_claims x ON x.id=a.claimId JOIN drop_claims y ON y.id=b.claimId
@@ -72,8 +81,10 @@ def duplicates(db,key):
 
 
 def fetch(db,event,key,actor,review=False):
+    """Check visibility first, then apply the stricter rules for making a decision."""
     admin,verifier=access(db,event,actor)
     row=db.execute("SELECT * FROM drop_claims WHERE id=? AND eventId=?",(key,event["id"])).fetchone()
+    # Return the same response for missing and private records to avoid revealing claim IDs.
     if not row or (not verifier and row["playerId"]!=actor):
         raise HTTPException(404,"Unknown submission")
     if review and (not verifier or (row["status"]=="escalated" and not admin)):
@@ -83,10 +94,14 @@ def fetch(db,event,key,actor,review=False):
 
 def save_upload(store,event,actor,raw,images):
     try:
+        # The UTC wire format is fixed-width for comparisons with event timestamps.
+        # Parsing also rejects impossible calendar dates that match the format.
         body=Upload.model_validate_json(raw)
         datetime.strptime(body.occurredAt,"%Y-%m-%dT%H:%M:%SZ")
     except (ValidationError,ValueError):
         raise HTTPException(422,"Check the drop details and UTC time") from None
+    # Stage large files before taking the SQLite writer lock. Contexts exit in
+    # reverse order so a failed commit also triggers cleanup of the staged files.
     with evidence.stage(store,images) as staged, store.connect(write=True) as db:
         character=eligible(db,event,actor)
         now=events.now()
@@ -94,6 +109,8 @@ def save_upload(store,event,actor,raw,images):
             raise HTTPException(422,"Drop must already have happened within this event")
         if not db.execute("SELECT 1 FROM encounters WHERE encounter_id=?",(body.encounter,)).fetchone():
             raise HTTPException(422,"Choose an encounter from the list")
+        # A requested follow-up can arrive after the grace period. Keep the original
+        # facts fixed and advance the revision so an old review tab cannot approve it.
         if body.revision:
             row=fetch(db,event,body.id,actor)
             if row["playerId"]!=actor or row["status"]!="requested" or row["revision"]!=body.revision:
@@ -111,6 +128,8 @@ def save_upload(store,event,actor,raw,images):
                 quantity,occurredAt,submittedAt,notes,status) VALUES(?,?,?,?,?,?,?,?,?,?,'pending')""",
                 (body.id,event["id"],actor,character,body.encounter,body.item,body.quantity,
                  body.occurredAt,now,body.notes))
+        # Within one claim the identical file adds no evidence. Check both this
+        # upload and earlier attachments before committing any of the new files.
         if len(set(s[1] for s in staged))!=len(staged) or any(db.execute(
                 "SELECT 1 FROM drop_evidence WHERE claimId=? AND digest=?",(body.id,s[1])).fetchone() for s in staged):
             raise HTTPException(409,"Identical screenshot already attached to this submission")
@@ -126,6 +145,8 @@ def decide(store,event,actor,key,body):
     # BEGIN IMMEDIATE covers the current role, revision, duplicate check, grant and log.
     with store.connect(write=True) as db:
         row=fetch(db,event,key,actor,True)
+        # A delayed second click sees the committed revision after the lock clears.
+        # A status check alone would miss a request that returned to pending.
         if row["revision"]!=body.revision or row["status"] not in ("pending","escalated"):
             raise HTTPException(409,"Already reviewed or changed. Refresh the queue.")
         action=body.action
@@ -140,9 +161,13 @@ def decide(store,event,actor,key,body):
             if duplicates(db,key) and not body.acknowledge:
                 raise HTTPException(409,"Identical screenshot found. Review the matching claims and acknowledge.")
             boss=db.execute("SELECT name FROM encounters WHERE encounter_id=?",(row["encounterId"],)).fetchone()[0]
+            # The claim ID identifies the drop across retries. Preserve the reported
+            # drop time for spotlight eligibility regardless of when the queue clears.
             drop=dict(source="Manual verification",sourceId=key,characterId=row["characterId"],
                       itemId=row["item"],quantity=row["quantity"],encounter=boss,
                       occurredAt=row["occurredAt"],receivedAt=row["submittedAt"])
+            # Award one standard pack per approved drop, even for a stack. Reusing the
+            # transaction keeps the pack, approval and audit entry inseparable.
             pack=store.accept(drop,evidence="screenshot",rule=STANDARD_V1,
                               encounter_id=row["encounterId"],transaction=db)["id"]
             db.execute("UPDATE drop_claims SET status=?,reviewer=?,reviewerName=?,reviewedAt=?,packId=?,revision=revision+1 WHERE id=?",
@@ -161,6 +186,8 @@ def install_claims(app,store,identify):
 
     @app.post("/api/v1/claims/upload")
     async def upload(request:Request,actor:str=Depends(identify),event=Depends(scope)):
+        # Reject ineligible callers before parsing the upload. save_upload checks
+        # again because roster access can change during a long transfer.
         with store.connect() as db:
             eligible(db,event,actor)
         return await evidence.multipart(request,lambda raw,images:save_upload(store,event,actor,raw,images))

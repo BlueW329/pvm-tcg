@@ -2,6 +2,8 @@ fastapi==0.141.1
 pydantic==2.13.4
 uvicorn==0.52.1
 httpx==0.28.1
+# Screenshot forms use python-multipart. Pillow creates review previews,
+# with pillow-heif registering the decoder for mobile HEIC uploads.
 Pillow>=12.2,<14
 python-multipart>=0.0.26,<1
 pillow-heif>=1.2,<2

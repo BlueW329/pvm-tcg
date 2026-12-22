@@ -315,6 +315,7 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
 #dropZone{border:2px dashed #7b9fbb;border-radius:12px;padding:20px;text-align:center;background:#122536}
 #attachments img{width:90px;height:70px;object-fit:contain;vertical-align:middle;margin-right:8px}
 #proofs figure{margin:12px 0;max-width:100%;overflow:auto}
+/* Keep enlarged evidence scrollable within the dialog on narrow screens. */
 #proofs [data-zoom]{display:block;padding:0;cursor:zoom-in;overflow:auto;max-height:65vh;touch-action:pan-x pan-y pinch-zoom}
 #proofs img{display:block;width:100%}
 #proofs .zoom img{width:auto;max-width:none}

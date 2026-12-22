@@ -25,6 +25,9 @@ class Batch(events.Input):
 
 
 def approvals(db,event,target):
+    """Trace active awards to the approving reviewer, even after a grant is withdrawn."""
+    # The left join includes unopened packs. Revocation follows the original award
+    # regardless of who holds the card today.
     return db.execute("""SELECT p.id,m.teamId,c.copy_id,p.playerId,d.id AS claimId
         FROM drop_claims d JOIN active_packs p ON p.id=d.packId JOIN players m ON m.id=p.playerId
         LEFT JOIN card_copies c ON c.packId=p.id
@@ -32,6 +35,9 @@ def approvals(db,event,target):
 
 
 def deletion(db,event,limit):
+    """Select whole resolved claims, oldest first, and include every file in each."""
+    # The UI uses zero for all eligible claims. SQLite uses a negative LIMIT.
+    # Apply the limit before joining files so a batch never splits a submission.
     if events.now()<event["end"]:
         raise HTTPException(409,"Originals are protected until the event ends")
     return db.execute("""WITH batch AS (
@@ -49,6 +55,8 @@ def purge_files(store,event):
             WHERE c.eventId=? AND e.removed IS NOT NULL AND e.purged=0""",(event["id"],)).fetchall()
         failed=0
         for row in rows:
+            # A previous attempt may already have removed one file. Mark the pair
+            # purged only after both paths are gone, so retrying is safe.
             try:
                 for file in evidence.files(store,row[0]):
                     file.unlink(missing_ok=True)
@@ -60,6 +68,7 @@ def purge_files(store,event):
 
 
 def execute(store,event,actor,body):
+    """Preview or commit an event-wide correction against a fresh database snapshot."""
     with store.connect(write=True) as db:
         authorize(db,actor,event)
         revoke=body.action=="revoke"
@@ -73,6 +82,8 @@ def execute(store,event,actor,body):
             rows=deletion(db,event,body.limit)
             summary=dict(images=len(rows),submissions=len({r["claimId"] for r in rows}),
                          bytes=sum(r["bytes"] for r in rows))
+        # Bind the confirmation to the actor, event, selected rows and impact totals.
+        # The digest detects a stale preview. Authorization is checked on every call.
         snapshot=[event["id"],actor,body.action,body.target,body.limit,summary,[tuple(r) for r in rows]]
         token=hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
         phrase=body.action.upper()+" "+str(len(rows))
@@ -87,6 +98,8 @@ def execute(store,event,actor,body):
                 db.execute("INSERT INTO award_reversals VALUES(?,?,?,?,?)",
                            (row["id"],actor,row["teamId"],stamp,body.reason))
                 if row["copy_id"]:
+                    # Two affected cards can share a swap. Recompute from live swaps
+                    # so earlier reversals in this batch cannot issue credit twice.
                     unwind(db,plan(db,[row["copy_id"]]),pack=row["id"])
                 log(db,event,actor,"approval revoked",body.reason,row["claimId"],body.target,pack=row["id"])
             log(db,event,actor,"verifier approvals revoked",body.reason,target=body.target,**summary)
@@ -94,6 +107,8 @@ def execute(store,event,actor,body):
             db.executemany("UPDATE drop_evidence SET removed=? WHERE id=?",[(stamp,r["id"]) for r in rows])
             log(db,event,actor,"evidence deletion",body.reason,images=[r["id"] for r in rows],**{
                 "submissions":summary["submissions"],"bytes":summary["bytes"]})
+    # Commit the access restriction and audit entry before touching disk.
+    # A crash here leaves a durable list of files for the retry endpoint.
     return dict(summary=summary,failed=0 if revoke else purge_files(store,event))
 
 
@@ -103,6 +118,8 @@ def install_admin(app,store,identify):
         with store.connect() as db:
             authorize(db,actor,event)
             key=event["id"]
+            # Include past approvers such as an unregistered organiser. Losing access
+            # must never hide an approval from the correction tools.
             candidates=db.execute("""SELECT playerId FROM registrations WHERE eventId=?
                 UNION SELECT reviewer FROM drop_claims WHERE eventId=? AND reviewer IS NOT NULL""",(key,key))
             players=[]
@@ -124,6 +141,8 @@ def install_admin(app,store,identify):
     def role(player:str,body:Role,actor:str=Depends(identify),event=Depends(scope)):
         with store.connect(write=True) as db:
             authorize(db,actor,event)
+            # Changing a role only controls future access. Reversing past awards
+            # requires the separate impact preview and explicit confirmation.
             if body.grant:
                 eligible(db,event,player)
                 db.execute("INSERT OR IGNORE INTO drop_verifiers VALUES(?,?)",(event["id"],player))

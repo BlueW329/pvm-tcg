@@ -26,6 +26,8 @@
     const when=time?time.slice(0,16).replace('T',' ')+' UTC':copy.timestamp;
     const values=[copy.collector,copy.event,when,copy.source];
     values.forEach((value,i)=>ctx.fillText('• '+(value||'—'),i===3?276:4,i===3?18:18+i*26,i===3?133:166));
+    // Stamp the reviewer on this copy so trading preserves its provenance
+    // without changing the shared design or its other copies.
     if(copy.verifiedBy){
       const label='Verified by '+copy.verifiedBy;
       ctx.fillText(label,276,44,133);

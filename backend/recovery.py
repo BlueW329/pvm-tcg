@@ -46,6 +46,8 @@ def verify(path):
                 latest AS (SELECT copy,holder,row_number() OVER (PARTITION BY copy ORDER BY id DESC) AS pos FROM moves)
                 SELECT 1 FROM card_copies c LEFT JOIN latest ON copy=c.copy_id AND pos=1
                 WHERE c.current_owner_id IS NOT coalesce(holder,c.owner_id)""",
+            # Snapshots cover database links. A deleted screenshot retains its evidence
+            # row, so this check also works after intentional post-event cleanup.
             "Broken manual verification": """
                 SELECT 1 FROM drop_claims dc LEFT JOIN packs p ON p.id=dc.packId
                 JOIN events ev ON ev.id=dc.eventId

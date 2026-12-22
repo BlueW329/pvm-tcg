@@ -136,6 +136,8 @@ class Collection:
 
     @staticmethod
     def _copies(db, condition, key):
+        # A manual award has at most one claim per pack. The outer join preserves
+        # tracker and test cards that have no human verifier.
         # Provenance follows the original collector, inventory follows the holder.
         rows = db.execute(f"""
             SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.holder AS ownerId,

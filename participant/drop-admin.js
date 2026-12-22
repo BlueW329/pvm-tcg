@@ -31,6 +31,8 @@ async function dropAdmin(offset=0,message=''){
   for(const b of detail.querySelectorAll('[data-audit-claim]'))b.onclick=()=>run(async()=>{
     await readDrop(b.dataset.auditClaim,await api('claims'),()=>dropAdmin(offset));
   });
+  // Role changes affect future reviews. Keep the historical correction action
+  // available even for a banned player or someone whose grant was removed.
   $('reviewer').onchange=e=>{
     const p=d.players[e.target.value],node=$('reviewerActions');
     node.replaceChildren();
@@ -55,6 +57,8 @@ async function dropAdmin(offset=0,message=''){
   pager(offset,d.more,25,n=>dropAdmin(n));
 }
 
+// Use the server's impact report and confirmation phrase. The limit counts
+// submissions, while the deletion confirmation counts individual images.
 async function batchPreview(body,eventName){
   const res=await api('claims/batch',body),del=body.action==='delete',s=res.summary;
   if(!res.count)return dropAdmin(0,'No eligible records remain.');
@@ -73,6 +77,8 @@ async function batchPreview(body,eventName){
     e.preventDefault();
     run(async()=>{
       if(!confirm(eventName+'\n'+impact+'\nProceed permanently?'))return;
+      // Send the preview token with the original scope. If the affected records
+      // changed, the server refuses the batch and requires a fresh preview.
       const result=await api('claims/batch',{...body,token:res.token,...Object.fromEntries(new FormData(form))});
       await refresh();
       await dropAdmin(0,result.failed?'Some files could not be removed. Retry cleanup below.':del?'Evidence deleted.':'Awards revoked.');
