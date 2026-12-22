@@ -1,5 +1,7 @@
 # PvM TCG
 
+[Clan league build order and decisions](docs/league-roadmap.md) · [Balance checklist](docs/league-balance.md)
+
 [Experimental team league, reforging and simulator](docs/league.md) · Opt-in rehearsal only
 
 [Screenshot submissions and review](docs/drop-review.md) · [Invite-only deployment](deploy/README.md) · [Readiness and remaining work](docs/pilot-readiness.md)

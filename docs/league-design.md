@@ -1,5 +1,7 @@
 # Two-week clan league design
 
+[Build order and decisions](league-roadmap.md) · [Balance checklist](league-balance.md)
+
 **Experimental proposal.** This records the intended next iteration before implementation. See [the playable league](league.md) for current behaviour and [the original team event sketch](team-events.md) for earlier ideas. The old daily-hand schedule and simulations using unrestricted bonus ranks describe different rules.
 
 ## What should feel rewarding

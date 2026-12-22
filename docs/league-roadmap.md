@@ -1,0 +1,105 @@
+# Clan league build order and decisions
+
+**Start with one verified drop and two independent packs.** Prove that a captain can change team inventory without touching the player's collection. Every competitive feature depends on knowing exactly which cards the team owns.
+
+This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **No stage below is marked complete.**
+
+## Dependency map
+
+Arrows mean the earlier stage must pass its exit test before the next stage can be accepted. The numbers also give a suggested order for one developer.
+
+```mermaid
+flowchart TD
+    A["1 · Define the award and roster rules"] --> B["2 · Issue and recover two packs"]
+    A --> C["3 · Define boss rewards and spotlights"]
+    B --> D["4 · Show independent binders and team transfers"]
+    D --> E["5 · Move trading and reforging to team inventory"]
+    C --> D
+    E --> F["6 · Score binders and hands"]
+    F --> G["7 · Settle rounds and close the event"]
+    F --> H["8 · Simulate and tune the economy"]
+    G --> I["9 · Rehearse on the host"]
+    H --> I
+```
+
+**First playable milestone:** stages 1–4 with manual approvals, fixed test odds and separate binders. Keep the existing shared-copy league available for comparison on separate rehearsal data. Enable competitive actions on the new inventory only after stage 5 passes.
+
+## Decisions that unblock work
+
+The agreed direction is two databases, one personal pack and one team pack per qualifying drop, binder-first scoring, overlapping hand ranges, a maximum of one Joker and group-only spotlights. The following defaults are recommendations for the first rehearsal. Record the chosen answers here before their dependent stage.
+
+| Decide before | Question | Recommended first choice | Why it matters |
+| --- | --- | --- | --- |
+| 2 | Do both packs contain the same designs? | Roll once at award time and store the result. Give each pack and copy its own ID. | A retry must reproduce both receipts. This also decides whether a team bonus changes a personal pull. |
+| 2 | Who opens the team pack? | Credit the team automatically. Let the player reveal their personal pack whenever they like. | An offline member cannot hold up a submission. This defines when cards count at deadlines. |
+| 2 | Which roster receives a delayed award? | Use the drop's UTC earn time. Hold an unassigned player's team entitlement until first assignment. After a transfer, earlier drops stay personal only, even when approved later. | A late approval must never credit the new team for an old drop. |
+| 2 | How do existing events migrate? | Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
+| 3 | Can a bonus draw bypass a boss's ranks? | Keep ordinary and bonus draws in the encounter pool. Define Croesus separately. Resolve Ace, AoD and Amascut overlap before freezing a table. | An unrestricted bonus can remove the need to target bosses. |
+| 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Decide how to unwind counterpart payments and compensate affected teams before enabling trades. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
+| 5 | Who can spend copies? | Captains use a shared team budget and team copies. Keep personal actions isolated. Decide whether to protect the last original of a design. | Trading, forging and hand submission must agree on available copies. |
+| 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
+| 6 | How does a hand affect standings and the next legal hand? | Trial overlapping material bands for round ranking, with a small placement bonus added to binder points. Compare direct points in simulation. Define the floor, repeats, partial hands and ties explicitly. | A bonus for five of a kind does not by itself change which hands are legal next round. |
+| 7 | When is a result final? | Publish UTC submission, review and appeal cutoffs. Settle from a recorded snapshot after review. Require an audited correction to change a final result. | Decide how a late approval can affect a submitted hand before the first live round. |
+
+## Build stages and exit tests
+
+### 1 · Define the award and roster rules
+
+**Start now.** Extend the [single-drop fixture](../tests/fixtures/collection.json) with a separate league example. Use two teams and a player who moves between them. Record drop ID, earn time, approval time, event, roster history, rule version, both pack IDs and copy origins. Include first assignment, delayed approval and reversal. Keep the original fixture for compatibility.
+
+**Pass when** each example has exact expected personal and team holdings before and after the action. An organiser can tell which team gets a drop without reading implementation code.
+
+### 2 · Issue and recover two packs
+
+**Needs 1.** Start with fixed designs. Reuse [claim approval](../backend/claims.py) and [collection receipts](../backend/collection.py). Persist the award decision with a durable record of outstanding work. Make each database accept a given source and destination once. Surface incomplete deliveries for retry. Keep an incomplete award out of competitive scoring. Extend [recovery checks](../backend/recovery.py) to reconcile paired backups.
+
+**Pass when** concurrent approvals, a crash between writes, repeated opens and a restart all produce exactly one pair of receipts. Restore into empty storage, reconcile an interrupted pair, then reverse it twice without creating or losing unrelated cards.
+
+### 3 · Define boss rewards and spotlights
+
+**Needs 1. Can run alongside 2.** Build a versioned encounter table and a shared draw function for the server and simulator in [economy.py](../backend/economy.py). Use provisional weights. Cover rank pools, suits, material, rare Prismatic rolls, Croesus and group-only rotations such as Amascut, AoD and possibly Raids. Select the spotlight by earn time. Leave binder-dependent bonuses disabled until stage 6 defines completion.
+
+**Pass when** tests show every intended slot is reachable, restricted ranks stay restricted and the same drop keeps its original outcome across a spotlight boundary and a retry. Preserve permanent catalogue IDs.
+
+### 4 · Show independent binders and team transfers
+
+**Needs 2 and 3.** Use [signup answers and assignments](../backend/events.py) to form teams. Connect personal and team pages, basic collection counts, recent pulls, the inspector and moderation to the correct store. Preserve the [transfer cutoff](../backend/team_cards.py) and end a moved captain's grant.
+
+**Pass when** two signed-in players see the correct binders after a reload. Moving A → B → A never restores old team contributions. Delayed approval, unopened packs, first assignment and same-second transfers agree across the binder, standings and audit. Personal collections survive every valid move.
+
+### 5 · Move trading and reforging to team inventory
+
+**Needs 4.** Adapt [league actions](../backend/league.py) and [reforging](../backend/reforge.py). First enforce one reservation per copy across pending hands, offers and recipes. Then enable exchanges, followed by single-generation upgrades. Record the original inputs, team and recipient for each operation. Apply the same correction rules to transfers, bans and verifier revocations.
+
+**Pass when** racing a trade against a reforge or submission succeeds at most once. Expiry refunds the reservation once. Move a contributor after a trade and reverse an ingredient after its output was traded. Check both teams, tokens and audit against the agreed examples. Personal copies remain unchanged by competitive actions.
+
+### 6 · Score binders and hands
+
+**Needs 5, including the reward rules from 3.** Build binder scoring first, then one hand evaluator shared by preview, submission and simulation. The lowest ordinary material selects the band. Support one Joker and five of a kind. Show the player the score, cost and next-round restriction before confirmation. If testing completion bonuses, specify whether each milestone fires once and which future draws it affects.
+
+**Pass when** a strong Bronze hand can beat a weak Steel hand. A Bronze five of a kind has a documented legal follow-up. Preview and actual scoring agree. A traded slot cannot repeatedly trigger a completion bonus. Recalculate standings from recorded actions and get identical totals.
+
+### 7 · Settle rounds and close the event
+
+**Needs 6.** Reuse [scheduled settlement](../backend/settle_league.py). Cover days 3, 6, 9, 12 and 14, including the shortened last round. Freeze final inventories, scores, rule version and outstanding decisions. Export a breakdown by team, binder and round.
+
+**Pass when** read-only refreshes, missed scheduler runs and repeated settlement leave the same results. Rehearse a last-minute screenshot, a delayed decision, a captain change and an appeal. A restart or late pack reveal cannot silently change the published winners.
+
+### 8 · Simulate and tune the economy
+
+**Needs 6. Can run alongside 7.** Extend the [simulator](../backend/simulate_league.py) with the actual eligibility and scoring rules. Use the [balance checklist](league-balance.md). Compare 13 and 15 teams, seven players each, uneven schedules, different boss access and missed spotlights. Treat 100 drops per team per day as a scenario. Record seeds and rule versions.
+
+**Pass when** the organiser can compare late useful pulls, natural versus forged Dragon fill, Joker coverage, trade shortages, skipped hands and podium changes with and without poker. Choose provisional odds and weights for the closed beta. Revisit them with uncapped pilot data.
+
+### 9 · Rehearse on the host
+
+**Needs 7 and 8 for a full rehearsal.** Follow the [deployment guide](../deploy/README.md). Run a short invite-only event with real Discord sign-in, a phone upload, a team move, exchanges, settlement and a restore. Disable test pack claims for scored events. Load-test simultaneous approvals and binder refreshes near a deadline. At 15 teams × 100 drops × 14 days, expect 21,000 source drops and 42,000 pack receipts.
+
+**Ready for a clan event when** both databases, evidence and registration exports restore consistently, totals match the published breakdown, the review queue clears within the agreed window and the host handles the measured peak. If manual review cannot keep up, reduce the pilot size or add reliable ingestion before expanding.
+
+## Work that can proceed independently
+
+- Draft signup questions and check overlapping group availability now. Use the existing private export and manual assignment flow.
+- Test hosting, Discord, evidence storage and monitoring with the current pilot. Repeat recovery after the database split.
+- Investigate plugin and Adventurer's Log coverage separately. Feed future sources through the same verified-drop decision. Keep mobile screenshot review available. OCR can wait.
+- Leave final odds, bonus multipliers, token curves and bulk artwork off the critical path to the first playable milestone.
