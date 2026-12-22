@@ -1,7 +1,7 @@
 name: Collection checks
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/**"]
 permissions:
   contents: read
 jobs:

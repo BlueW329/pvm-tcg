@@ -45,10 +45,12 @@ async function api(path,body){
 async function run(action){
   if(busy)return;
   busy=true;
+  const controls=['profile','reviewTeam','exit'].map($).filter(Boolean);
+  for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
     if(modal.open&&$('reviewStatus'))$('reviewStatus').textContent=error.message;
     else status(error.message)
-  }finally{busy=false}
+  }finally{busy=false;for(const control of controls)control.disabled=false}
 }
 function login(register=false){
   $('nav').replaceChildren();$('profile').hidden=true;
@@ -77,6 +79,15 @@ function link(){
     const me=await api('me');if(me.character)await refresh();else status('Waiting for admin verification.');
   });
 }
+// Group once per refresh. Keep each copy in its original acquisition order.
+function indexCopies(copies){
+  const groups=new Map();
+  for(const copy of copies){
+    if(!groups.has(copy.designId))groups.set(copy.designId,[]);
+    groups.get(copy.designId).push(copy);
+  }
+  return groups;
+}
 async function refresh(){
   user=demo?{character:'Noir',username:'Noir',playerId:'Noir'}:await api('me');
   const name=user.character||user.username;
@@ -87,12 +98,15 @@ async function refresh(){
   else{
     const [packs,personal,team,scores]=await Promise.all(['packs','binder','team/binder','hiscores'].map(p=>api(p)));
     if(!data){
-      const first=cards.find(c=>personal.copies.some(x=>x.designId===c.id));
+      const ids=new Set(personal.copies.map(copy=>copy.designId));
+      const first=cards.find(c=>ids.has(c.id));
       if(first){deck=first.deck;page=Math.floor((first.slot-1)/pages())}
       else if(packs.length)section='packs';
     }
     data={packs,personal:personal.copies,team:team.copies,scores};
   }
+  data.personal=indexCopies(data.personal);
+  data.team=indexCopies(data.team);
   draw();
 }
 function reviewAwards(){
@@ -139,13 +153,44 @@ function reviewAwards(){
       list.append(entry);
     }
   }
-  form.onsubmit=e=>{e.preventDefault();run(search)};
-  run(search);
+  async function lookup(){
+    const submit=form.querySelector('button');
+    submit.disabled=true;
+    try{await search()}finally{submit.disabled=false}
+  }
+  form.onsubmit=e=>{e.preventDefault();run(lookup)};
+  run(lookup);
+}
+function trackerPanel(){
+  const output=$('syncReport'),button=$('syncDrops');
+  const stamp=seconds=>utc(new Date(seconds*1000).toISOString());
+  function report(r){
+    if(!r){output.textContent='No checks yet.';return}
+    const lines=[r.added+' new packs · '+r.missing+' missing',
+      'Checked '+stamp(r.checkedAt),'Next check '+stamp(r.nextCheck)];
+    if(r.firstMissing)lines.push('First missing record '+r.firstMissing);
+    if(r.issueCount)lines.push(r.issueCount+' to review',...r.issues);
+    output.textContent=lines.join('\\n');
+  }
+  async function check(manual){
+    button.disabled=true;
+    try{
+      const result=await api(manual?'tracker/sync':'tracker',manual?null:undefined);
+      if(manual)await refresh();
+      if(output.isConnected)report(result);
+    }catch(error){output.textContent=error.message}
+    finally{button.disabled=false}
+  }
+  button.onclick=()=>run(()=>check(true));
+  check(false);
 }
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  ${user.character&&document.documentElement.dataset.tracker==='fixture'?
+    '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
     modal.close();page=0;deck='Bronze';section='personal';
@@ -173,7 +218,7 @@ function art(c,count=1,face='thumb'){
     ${count>1?'<strong>×'+count+'</strong>':''}<span>${esc(c.name)}</span></span>`;
 }
 function binder(){
-  const copies=data[section], owned=new Set(copies.map(c=>c.designId));
+  const owned=data[section];
   const list=cards.filter(c=>c.deck===deck);
   const size=pages(), total=Math.ceil(list.length/size);
   page=Math.min(page,total-1);
@@ -188,15 +233,17 @@ function binder(){
   const book=$('book');
   function sheet(offset){
     const leaf=document.createElement('div'); leaf.className='leaf';
+    let html='';
     for(let i=0;i<9;i++){
       const c=list[offset+i];
-      if(!c){leaf.innerHTML+='<div class="blank">✧</div>';continue}
-      const count=copies.filter(x=>x.designId===c.id).length;
-      leaf.innerHTML+=`<button class="slot" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
+      if(!c){html+='<div class="blank">✧</div>';continue}
+      const count=owned.get(c.id)?.length||0;
+      html+=`<button class="slot" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${count?'× '+count:'missing'}">${count?art(c,count):`<span class="missing"><i>${c.symbol}</i>#${num(c.number)}</span>`}</button>`;
     }
+    leaf.innerHTML=html;
     for(const node of leaf.querySelectorAll('.custom')){
       const id=node.parentElement.dataset.card;
-      PvMBinder.stamp(node,copies.find(x=>x.designId===id));
+      PvMBinder.stamp(node,owned.get(id)[0]);
     }
     return leaf;
   }
@@ -251,7 +298,7 @@ function binder(){
   };
   book.onclick=e=>{
     const slot=e.target.closest('[data-card]');
-    if(slot&&(!block||!e.detail))inspect(cards.find(c=>c.id===slot.dataset.card),copies);
+    if(slot&&(!block||!e.detail))inspect(cards.find(c=>c.id===slot.dataset.card),owned);
   };
 }
 // The server has already committed the reward. All reveal controls are local.
@@ -302,7 +349,7 @@ function stageReveal(flip, c){
 }
 
 function inspect(c,copies,reveal=false){
-  const found=copies.filter(x=>x.designId===c.id);
+  const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
   show(`<div id="reward" class="${c.deck}">
     <small class="result">${reveal?badge+' · '+c.deck.toUpperCase():c.deck.toUpperCase()+' · #'+num(c.number)}</small>
@@ -337,11 +384,29 @@ function inspect(c,copies,reveal=false){
   if(reveal&&flip)stageReveal(flip,c);
   if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
 }
+let pendingBatch;
 function packs(){
+  const testing=!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+    (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
+      <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
+      <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
     (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil()}
+    ${p.testTier?`<strong class="testTier" data-tier="${esc(p.testTier)}">${esc(p.testTier)} · Test pack</strong>`:''}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  if(testing)$('spawnPacks').onclick=()=>run(async()=>{
+    const button=$('spawnPacks');
+    button.disabled=true;
+    try{
+      // Reuse the same operation ID when a request or its refresh fails.
+      if(pendingBatch?.owner!==user.playerId)pendingBatch={owner:user.playerId,id:crypto.randomUUID()};
+      await api('test-packs/'+pendingBatch.id,null);
+      await refresh();
+      pendingBatch=null;
+      status('Ten test packs issued. The loot goblin has been notified.');
+    }finally{button.disabled=false}
+  });
   main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
     const pack=data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
     try{
