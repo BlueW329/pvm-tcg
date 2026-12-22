@@ -51,6 +51,17 @@ def check(page, url, password):
     page.click("#awards summary")
     expect(page.locator("#awards")).to_contain_text("Incorrect assignment")
     print("PASS mobile review and audit")
+    page.click("#close")
+    page.click('[data-nav="packs"]')
+    page.click("#spawnPacks")
+    expect(page.locator(".testTier")).to_have_count(10)
+    expect(page.locator("[data-open]")).to_have_count(11)
+    page.locator('article:has([data-tier="Prismatic"]) button').click()
+    page.click("#reveal .skip")
+    expect(page.locator("#origin")).to_contain_text("loot goblin")
+    page.click("#find")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("10")
+    print("PASS persistent test packs, Prismatic reveal and source")
 
 
 def main():
@@ -58,7 +69,7 @@ def main():
         store = Collection(Path(tmp) / "browser.sqlite")
         seed(store)
         feed = Path(tmp) / "feed.json"
-        app = make_app(store, {}, tracker=Tracker(store, feed))
+        app = make_app(store, {}, tracker=Tracker(store, feed), test_packs=True)
         # Expose only the browser test resources in this throwaway app.
         app.mount("/tests", StaticFiles(directory="tests"))
         app.mount("/data", StaticFiles(directory="data"))

@@ -370,11 +370,29 @@ function inspect(c,copies,reveal=false){
   if(reveal&&flip)stageReveal(flip,c);
   if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
 }
+let pendingBatch;
 function packs(){
+  const testing=!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+    (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
+      <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
+      <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
     (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil()}
+    ${p.testTier?`<strong class="testTier" data-tier="${esc(p.testTier)}">${esc(p.testTier)} · Test pack</strong>`:''}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  if(testing)$('spawnPacks').onclick=()=>run(async()=>{
+    const button=$('spawnPacks');
+    button.disabled=true;
+    try{
+      // Reuse the same operation ID when a request or its refresh fails.
+      if(pendingBatch?.owner!==user.playerId)pendingBatch={owner:user.playerId,id:crypto.randomUUID()};
+      await api('test-packs/'+pendingBatch.id,null);
+      await refresh();
+      pendingBatch=null;
+      status('Ten test packs issued. The loot goblin has been notified.');
+    }finally{button.disabled=false}
+  });
   main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
     const pack=data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
     try{

@@ -46,7 +46,7 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None, *, tracker=None):
+def make_app(store, tokens, event=None, *, tracker=None, test_packs=False):
     app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -58,6 +58,9 @@ def make_app(store, tokens, event=None, *, tracker=None):
 
     identify = install_accounts(app, store, tokens)
     install_moderation(app, store, identify)
+    if test_packs:
+        from backend.pack_tester import install_pack_tester
+        install_pack_tester(app, store, identify, event)
     if tracker:
         install_tracker(app, tracker, identify)
 
@@ -90,6 +93,8 @@ def make_app(store, tokens, event=None, *, tracker=None):
     def website():
         html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
         mode = 'data-mode="server"' + (' data-tracker="fixture"' if tracker else '')
+        if test_packs:
+            mode += ' data-test-packs="enabled"'
         return HTMLResponse(html.replace('data-mode="demo"', mode))
 
     @app.get("/data/base-set.json")
@@ -129,6 +134,8 @@ def main():
     serve = commands.add_parser("serve")
     serve.add_argument("--demo-tokens", action="store_true", help="Enable synthetic player access")
     serve.add_argument("--fixture-feed", type=Path, help="Local synthetic feed JSON for manual and scheduled checks")
+    serve.add_argument("--test-packs", action="store_true",
+                       help="Allow linked players to issue real test packs that count in collections")
     serve.add_argument("--event")
     serve.add_argument("--start")
     serve.add_argument("--end")
@@ -211,7 +218,7 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         tracker = Tracker(store, args.fixture_feed, event) if args.fixture_feed else None
-        uvicorn.run(make_app(store, tokens, event, tracker=tracker), host="127.0.0.1", port=args.port,
+        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs), host="127.0.0.1", port=args.port,
                     proxy_headers=False)
 
 

@@ -150,3 +150,13 @@ The file is a JSON object keyed by internal character ID. Each value has a `thro
 - Limits are 2 MB per file and 1,000 records per character per snapshot. This is a local simulation. There is no network adapter, player file submission or proof of RuneScape drop coverage.
 
 GET `/api/v1/tracker` reads the last check. POST `/api/v1/tracker/sync` accepts an empty body only. Both resolve the character from the authenticated player. Times in reports are Unix seconds. Earned times remain the original UTC drop times. Only drops inside the configured event window receive its label.
+
+## Test pack dispenser
+
+Run `python -m backend.local serve --test-packs` to enable the dispenser for all linked accounts on this server. Sign in, open **Packs** and select **Spawn 10 test packs**. This feature requires the account-backed site at the server root. The static sample binder remains independent.
+
+Each click creates ten persistent sealed packs for the authenticated player. Expect two Bronze, two Steel, two Mithril, two Rune, one Dragon and one Prismatic. A batch draws ten distinct designs from the catalogue. Different batches can repeat cards. These forced tiers test coverage and do not change normal drop odds.
+
+Opening uses the usual pack route. Cards enter the personal and team binders, count in applicable standings, and retain separate UTC earn and opening times. Test records have evidence `test-pack`, rule `test-pack-v1` and a humorous source visible in the card details and moderator review. The item label is the tier. Normal moderator reversals apply.
+
+Restart without the flag to disable issuance. Existing packs remain openable and their copies remain in the database. Only enable this option where test awards are intended to count. Repeating an empty POST to `/api/v1/test-packs/{batch_uuid}` for the same player and batch returns the same pack IDs.

@@ -25,7 +25,7 @@ def draw(seed, rule, source, source_id, slot):
 
 
 def pack_design(db, pack):
-    if pack["rule"] == "mapped-v1":
+    if pack["rule"] in ("mapped-v1", "test-pack-v1"):
         return pack["fixed_design"]
     if pack["rule"] == "fixture-zuk-v1":
         return "base-209"
