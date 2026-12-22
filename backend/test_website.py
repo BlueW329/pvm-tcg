@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.collection import Collection
+from backend.competition import trade
 from backend.local import FIXTURE, make_app, seed
 from backend.standings import event_window
 
@@ -24,8 +25,13 @@ class WebsiteTests(TestCase):
 
     def test_assets_and_scope(self):
         self.assertIn('data-mode="server"', self.client.get("/").text)
-        for path in ["site.css", "site.js", "model.js", "ridge.svg", "art.webp"]:
-            self.assertEqual(self.client.get("/participant/" + path).status_code, 200)
+        for path in [
+            "site.css", "model.js", "navigation.js", "binder.js", "inspect.js",
+            "packs.js", "hiscores.js", "admin.js", "events.js", "claims.js",
+            "drop-admin.js", "site.js", "ridge.svg", "art.webp",
+        ]:
+            self.assertEqual(self.client.get("/participant/" + path).status_code, 200, path)
+        self.assertEqual(self.client.get("/renderer/cinzel.woff2").status_code, 200)
         self.assertEqual(len(self.client.get("/data/base-set.json").json()["designs"]), 280)
         self.assertEqual(self.client.get("/backend/local.py").status_code, 404)
         self.assertEqual(self.client.get("/api/v1/hiscores").status_code, 401)
@@ -77,3 +83,27 @@ class WebsiteTests(TestCase):
         with patch("backend.standings.viewer_clock", return_value=1605.0):
             expired = self.client.get("/api/v1/hiscores", headers=self.other_headers).json()
             self.assertEqual([v["name"] for v in expired["viewers"]], ["Ember"])
+
+    def test_recent_pulls_preserve_original_collector_after_trade(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Noir','character-a',0)")
+            db.execute("INSERT INTO verified_names VALUES('Ember','character-b',0)")
+            db.execute("INSERT INTO item_designs VALUES('item-1','base-001')")
+            db.execute("INSERT INTO item_designs VALUES('item-2','base-209')")
+        pack_a = self.store.accept(
+            dict(FIXTURE["drop"], characterId="character-a", sourceId="pull-a",
+                 itemId="item-1", occurredAt=self.event["start"]),
+            evidence="synthetic", rule="mapped-v1"
+        )
+        pack_b = self.store.accept(
+            dict(FIXTURE["drop"], characterId="character-b", sourceId="pull-b",
+                 itemId="item-2", occurredAt=self.event["start"]),
+            evidence="synthetic", rule="mapped-v1"
+        )
+        copy_a = self.store.open_pack("player-a", pack_a["id"])["copies"][0]["id"]
+        copy_b = self.store.open_pack("player-b", pack_b["id"])["copies"][0]["id"]
+        trade(self.store, self.event, "player-a", copy_a, "player-b", copy_b)
+        pulls = self.client.get("/api/v1/hiscores", headers=self.headers).json()["recentPulls"]
+        by_number = {p["number"]: p["collector"] for p in pulls}
+        self.assertEqual(by_number[1], "Noir")
+        self.assertEqual(by_number[209], "Ember")

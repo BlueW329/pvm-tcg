@@ -65,7 +65,7 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             FROM held_cards h
             JOIN active_packs p ON p.id=h.packId
             JOIN card_designs d ON d.design_id=h.design_id
-            JOIN players m ON m.id=h.holder
+            JOIN players m ON m.id=h.owner_id
             LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id

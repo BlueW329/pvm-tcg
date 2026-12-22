@@ -1,0 +1,165 @@
+'use strict';
+function art(c,count=1,face='thumb'){
+  if(c.installed)return `<span class="card ${c.deck} custom">
+    <img alt="" draggable="false" src="/data/designs/${esc(c.id)}/${face}">
+    ${count>1?'<strong>×'+count+'</strong>':''}</span>`;
+
+  const x=(c.art%4)*100/3,y=Math.floor(c.art/4)*50;
+  return `<span class="card ${c.deck}" style="--pos:${x}% ${y}%">
+    <i>${c.rank==='Joker'?'★':c.rank.length>2?c.rank[0]:c.rank}<br>${c.symbol}</i>
+    ${count>1?'<strong>×'+count+'</strong>':''}<span>${esc(c.name)}</span></span>`;
+}
+function buildBinderEntries(owned){
+  if(deck!=='All'){
+    return cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot).map(c=>{
+      const count=owned.get(c.id)?.length||0;
+      return {card:c,slotNumber:c.number,count,isOwned:count>0,ownedTiers:null};
+    });
+  }
+  const entries=[];
+  for(let slot=1;slot<=52;slot++){
+    const variants=standardTiers.map(t=>cards.find(c=>c.deck===t&&c.slot===slot)).filter(Boolean);
+    const base=variants.at(-1);
+    const best=variants.find(v=>owned.has(v.id));
+    const card=best||base;
+    const ownedTiers=decks.filter(t=>t==='Prismatic'
+      ?cards.some(jc=>jc.deck==='Prismatic'&&jc.encounter_ids.some(eid=>base.encounter_ids.includes(eid))&&owned.has(jc.id))
+      :variants.some(v=>v.deck===t&&owned.has(v.id)));
+    const count=best?(owned.get(best.id)?.length||0):0;
+    entries.push({card,slotNumber:slot,count,isOwned:!!best,ownedTiers});
+  }
+  return entries;
+}
+function binder(){
+  const owned=data[section];
+  const active=activeEvent();
+  if(section==='team'&&active&&(active.banned||!active.team)){
+    const message=active.banned?'Competition access revoked':!active.submitted?
+      (active.open?'Register to join a team':'You did not register for this event'):'Waiting for team assignment';
+    main.innerHTML=heading()+`<section class="panel"><small>${esc(active.name)}</small><h2>${message}</h2>
+      <p>Your personal collection stays in My binder.</p><button class="gold" id="browseEvents">Browse events</button></section>`;
+    $('browseEvents').onclick=()=>run(eventsPanel);
+    return;
+  }
+  const rawEntries=buildBinderEntries(owned);
+  const collected=rawEntries.filter(e=>e.isOwned).length;
+  const missingCount=rawEntries.length-collected;
+  const queryNorm=binderQuery.trim().toLowerCase();
+  const list=rawEntries.filter(e=>
+    (binderFilter==='all'||(binderFilter==='owned'?e.isOwned:!e.isOwned))&&
+    (!queryNorm||e.card.name.toLowerCase().includes(queryNorm))
+  );
+  const size=pages(), total=Math.max(1,Math.ceil(list.length/size));
+  page=Math.max(0,Math.min(page,total-1));
+  const standard=cards.filter(c=>c.number<=260&&owned.has(c.id)).length;
+  const bossesCovered=new Set(cards.filter(c=>c.number<=260&&owned.has(c.id)).map(c=>c.slot)).size;
+  const progressLabel=deck==='All'
+    ?`<span><b>${bossesCovered}</b> / 52 bosses · <b>${standard}</b> / 260 cards</span><meter min="0" max="52" value="${bossesCovered}"></meter>`
+    :`<span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter>`;
+  const deckOptions=['All',...decks];
+  main.innerHTML=heading(`<div class="progress">${progressLabel}</div>`)+
+    `<p class="scopeHint">${section==='personal'?'All events · Cards you currently hold':active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
+    <div class="toolbar">
+      <label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${deckOptions.map(d=>`<option value="${d}" ${d===deck?'selected':''}>${d==='All'?'All Tiers (Bingo)':d}</option>`).join('')}</select>${icon('down')}</label>
+      <div class="filterPills" role="group" aria-label="Filter slots">
+        <button type="button" data-filter="all" aria-pressed="${binderFilter==='all'}">All (${rawEntries.length})</button>
+        <button type="button" data-filter="missing" aria-pressed="${binderFilter==='missing'}">Missing (${missingCount})</button>
+        <button type="button" data-filter="owned" aria-pressed="${binderFilter==='owned'}">Owned (${collected})</button>
+      </div>
+      <input id="bossFilter" class="bossSearch" type="search" maxlength="40" placeholder="Find boss…" aria-label="Find boss" value="${esc(binderQuery)}">
+      <div class="pages"><button aria-label="Previous page" data-turn="-1" ${page===0?'disabled':''}>${icon('left')}</button>
+      <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div>
+    </div>
+    <div id="book" aria-label="${deck==='All'?'All Tiers':deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
+  $('deck').onchange=e=>{deck=e.target.value;page=0;binder();$('deck').focus()};
+  for(const pill of main.querySelectorAll('[data-filter]')){
+    pill.onclick=()=>{binderFilter=pill.dataset.filter;page=0;binder()};
+  }
+  const searchInput=$('bossFilter');
+  searchInput.oninput=e=>{
+    binderQuery=e.target.value;page=0;
+    const pos=searchInput.selectionStart;
+    binder();
+    const nextInput=$('bossFilter');
+    if(nextInput){nextInput.focus();nextInput.setSelectionRange(pos,pos)}
+  };
+  const book=$('book');
+  function sheet(offset){
+    const leaf=document.createElement('div'); leaf.className='leaf';
+    let html='',present=0,ownedHere=0;
+    for(let i=0;i<9;i++){
+      const entry=list[offset+i];
+      if(!entry){html+='<div class="blank">✧</div>';continue}
+      present++;
+      const c=entry.card,count=entry.count;
+      if(entry.isOwned)ownedHere++;
+      const pips=entry.ownedTiers?`<em class="tierPips" aria-hidden="true">${decks.map(t=>`<u class="${t}${entry.ownedTiers.includes(t)?' on':''}"></u>`).join('')}</em>`:'';
+      const missingFace=`<span class="missing"><i>${c.symbol}</i><b class="missingBoss">${esc(c.name)}</b><small>#${num(entry.slotNumber)}</small></span>`;
+      html+=`<button class="slot${entry.isOwned?' owned':''}" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${entry.isOwned?'× '+count+' ('+c.deck+')':'missing'}">${entry.isOwned?art(c,count)+pips:missingFace}</button>`;
+    }
+    if(binderFilter==='all'&&!queryNorm&&present===9&&ownedHere===9){
+      leaf.classList.add('complete');
+      html+=`<b class="sheetBadge">✦ Sheet complete</b>`;
+    }
+    leaf.innerHTML=html;
+    for(const node of leaf.querySelectorAll('.custom')){
+      const id=node.parentElement.dataset.card;
+      const copyList=owned.get(id);
+      if(copyList?.length)PvMBinder.stamp(node,copyList[0]);
+    }
+    return leaf;
+  }
+  book.append(sheet(page*size));if(size===18)book.append(sheet(page*size+9));
+  let drag=null, block=false;
+  function paint(dir,amount){
+    const leaf=dir>0?book.lastElementChild:book.children[1];
+    if(!motion()||!leaf)return;
+    for(const n of book.querySelectorAll('.leaf'))if(n!==leaf)n.removeAttribute('style');
+    leaf.style.transformOrigin=dir>0?'left':'right';
+    leaf.style.transform='rotateY('+(-dir*amount*88)+'deg)';
+    return leaf;
+  }
+  function turn(dir,amount=0,cancel=false){
+    if(turning)return;
+    if(page+dir<0||page+dir>=total)cancel=true;
+    const leaf=paint(dir,amount);
+    const finish=()=>{turning=false;if(!book.isConnected)return;if(cancel){leaf?.removeAttribute('style');return}
+      page+=dir;binder();const next=main.querySelector('[data-turn="'+dir+'"]');
+      if(!next.disabled)next.focus({preventScroll:true});
+    };
+    if(!leaf)return finish();
+    turning=true;
+    const anim=leaf.animate([{transform:leaf.style.transform},{transform:'rotateY('+(cancel?0:-dir*90)+'deg)'}],
+      {duration:cancel?130:210,easing:'ease-in',fill:'forwards'});
+    anim.onfinish=()=>{anim.cancel();if(!book.isConnected){turning=false;return}finish();
+      if(!cancel&&$('book')&&motion()){
+        const next=dir>0?$('book').children[1]:$('book').lastElementChild;
+        next.animate([{transform:'rotateY('+dir*88+'deg)'},{transform:'rotateY(0deg)'}],
+          {duration:210,easing:'ease-out'});
+        next.style.transformOrigin=dir>0?'right':'left';
+      }};
+  }
+  for(const btn of main.querySelectorAll('[data-turn]'))btn.onclick=()=>turn(Number(btn.dataset.turn));
+  book.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||turning)return;
+    block=false;drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+    e.target.setPointerCapture(e.pointerId);
+  };
+  book.onpointermove=e=>{
+    if(drag?.id!==e.pointerId||!e.buttons)return;
+    const dx=drag.x-e.clientX;
+    if(!block&&(Math.abs(dx)<9||Math.abs(dx)<Math.abs(drag.y-e.clientY)))return;
+    block=true;
+    drag.dir=dx>=0?1:-1;drag.amount=Math.min(.95,Math.abs(dx)/(book.clientWidth*.44));
+    paint(drag.dir,drag.amount);
+  };
+  book.onpointerup=book.onpointercancel=book.onlostpointercapture=e=>{
+    if(drag?.id!==e.pointerId)return;
+    const d=drag;drag=null;
+    if(block)turn(d.dir,d.amount,e.type!=='pointerup'||d.amount<.21);
+  };
+  book.onclick=e=>{
+    const slot=e.target.closest('[data-card]');
+    if(slot&&(!block||!e.detail))inspect(cards.find(c=>c.id===slot.dataset.card),owned);
+  };
+}

@@ -1,9 +1,19 @@
 'use strict';
 // Blobs are fetched with the same private session and event header as the binder.
 const screenshotURLs=new Set();
-let dropTarget=null;
+let dropSurface='modal';
+function setDropSurface(surface){
+  if(surface==='main'||surface==='modal')dropSurface=surface;
+  else if(surface===detail)dropSurface='modal';
+  else if(surface&&surface.id==='dropsWorkspace')dropSurface='main';
+  return dropSurface;
+}
 function dropHost(){
-  return (dropTarget&&dropTarget.isConnected)?dropTarget:detail;
+  if(dropSurface==='main'){
+    const ws=$('dropsWorkspace');
+    if(ws)return ws;
+  }
+  return detail;
 }
 // Release browser-held files when the dialog closes or its contents change.
 // Otherwise repeated reviews can retain dozens of large screenshots.
@@ -17,8 +27,8 @@ function screenshotURL(file){
   return url;
 }
 document.getElementById('modal').addEventListener('close',forgetImages);
-function dropScreen(title,html,message='',host=null){
-  if(host)dropTarget=host;
+function dropScreen(title,html,message='',surface=null){
+  if(surface)setDropSurface(surface);
   forgetImages();
   const content=`<section class="review events drops"><h2>${esc(title)}</h2>
     <p id="reviewStatus" role="status">${esc(message)}</p>${html}</section>`;
@@ -41,9 +51,12 @@ function pager(offset,more,step,render){
   dropClick('prevDrop',()=>render(offset-step));
   dropClick('nextDrop',()=>render(offset+step));
 }
-async function dropPanel(view='mine',offset=0,message='',host=null){
-  if(host)dropTarget=host;
-  const root=dropHost();
+async function dropPanel(view='mine',offset=0,message='',surface=null){
+  const activeSurface=surface?setDropSurface(surface):dropSurface;
+  if(activeSurface==='main'){
+    mainDropView=view;
+    mainDropOffset=offset;
+  }
   const d=await api('claims?view='+view+'&offset='+offset);
   dropBadge=(d.waiting||0)+(view==='mine'?(d.items||[]).filter(i=>i.status==='requested').length:0);
   const navDrop=document.querySelector('[data-nav="drops"]');
@@ -66,19 +79,18 @@ async function dropPanel(view='mine',offset=0,message='',host=null){
     ${d.items.map(r=>`<button class="dropRow" data-claim="${r.id}"><div class="dropRowTop"><strong>${esc(r.item)}${r.quantity>1?' × '+r.quantity:''}</strong>
       <span class="statusPill status-${esc(r.revoked?'revoked':r.status)}">${claimStatus(r)}</span></div><small>${esc(r.player)} · ${esc(r.boss)} · ${utc(r.occurredAt)}</small>
       ${r.duplicate?'<b class="alert">Identical screenshot in another submission</b>':''}</button>`).join('')||'<p>No submissions here yet.</p>'}
-    <div id="dropPager"></div><button id="reloadDrops">Refresh</button>`,message,root);
-  const back=()=>dropPanel(view,offset,'',root);
-  dropHost().querySelectorAll('[data-claims]').forEach(b=>b.onclick=()=>run(()=>dropPanel(b.dataset.claims,0,'',root)));
-  dropHost().querySelectorAll('[data-claim]').forEach(b=>b.onclick=()=>run(()=>readDrop(b.dataset.claim,d,back,view)));
-  dropClick('verifiers',()=>dropAdmin(0,'',root));
-  dropClick('submitDrop',()=>dropForm(d,null,root));
+    <div id="dropPager"></div><button id="reloadDrops">Refresh</button>`,message,activeSurface);
+  const back=()=>dropPanel(view,offset,'',activeSurface);
+  dropHost().querySelectorAll('[data-claims]').forEach(b=>b.onclick=()=>run(()=>dropPanel(b.dataset.claims,0,'',activeSurface)));
+  dropHost().querySelectorAll('[data-claim]').forEach(b=>b.onclick=()=>run(()=>readDrop(b.dataset.claim,d,back,view,activeSurface)));
+  dropClick('verifiers',()=>dropAdmin(0,'',activeSurface));
+  dropClick('submitDrop',()=>dropForm(d,null,activeSurface));
   dropClick('reloadDrops',back);
-  pager(offset,d.more,20,n=>dropPanel(view,n,'',root));
+  pager(offset,d.more,20,n=>dropPanel(view,n,'',activeSurface));
 }
 
-function dropForm(d,row=null,host=null){
-  if(host)dropTarget=host;
-  const root=dropHost();
+function dropForm(d,row=null,surface=null){
+  const activeSurface=surface?setDropSurface(surface):dropSurface;
   const files=[];
   // Generate the ID once per form so retrying after a lost response cannot
   // create another claim. Follow-ups keep the original ID and revision.
@@ -108,8 +120,8 @@ function dropForm(d,row=null,host=null){
     <label id="dropZone">Paste with Ctrl+V, drop screenshots here or choose photos
       <input id="chooseImages" type="file" accept="image/png,image/webp,image/jpeg,image/heic,image/heif,.heic,.heif" multiple>
     </label><p>Up to 3 images, 50 MiB each. Crop private chats before uploading. Originals remain available to event reviewers until the admin deletes them after the event.</p>
-    <div id="attachments"></div><button class="gold" type="submit">Send for review</button></form>`,'',root);
-  dropClick('dropBack',()=>dropPanel('mine',0,'',root));
+    <div id="attachments"></div><button class="gold" type="submit">Send for review</button></form>`,'',activeSurface);
+  dropClick('dropBack',()=>dropPanel('mine',0,'',activeSurface));
   const form=dropNode('#dropForm'),zone=dropNode('#dropZone'),msg=dropNode('#reviewStatus');
   const bossSearch=dropNode('#bossSearch');
   if(bossSearch){
@@ -169,7 +181,7 @@ function dropForm(d,row=null,host=null){
       let result;
       try{result=await api('claims/upload',body)}
       finally{submit.disabled=false;submit.textContent='Send for review'}
-      await dropPanel('mine',0,result.duplicate?'Submitted with a warning. An identical screenshot is already on file.':'Sent for review.',root);
+      await dropPanel('mine',0,result.duplicate?'Submitted with a warning. An identical screenshot is already on file.':'Sent for review.',activeSurface);
     });
   };
   form.addFiles=add;
@@ -183,8 +195,8 @@ document.addEventListener('paste',e=>{
   }
 });
 
-async function readDrop(key,d,back,currentView='mine'){
-  const root=dropHost();
+async function readDrop(key,d,back,currentView='mine',surface=null){
+  const activeSurface=surface?setDropSurface(surface):dropSurface;
   const r=await api('claims/detail/'+key);
   dropScreen(r.item+' × '+r.quantity,`
     <button id="dropBack">Back</button>
@@ -207,11 +219,11 @@ async function readDrop(key,d,back,currentView='mine'){
         <button value="reject">Reject</button>
         ${r.status==='pending'?'<button value="escalate">Escalate</button>':''}
       </div></form>`:''}
-      <small>Submission ${esc(key)}</small>`,'',root);
+      <small>Submission ${esc(key)}</small>`,'',activeSurface);
   dropClick('dropBack',back);
-  dropClick('moreProof',()=>dropForm(d,r,root));
+  dropClick('moreProof',()=>dropForm(d,r,activeSurface));
   const path='claims/image/'+key+'/';
-  for(const b of dropHost().querySelectorAll('[data-match]'))b.onclick=()=>run(()=>readDrop(b.dataset.match,d,()=>readDrop(key,d,back,currentView),currentView));
+  for(const b of dropHost().querySelectorAll('[data-match]'))b.onclick=()=>run(()=>readDrop(b.dataset.match,d,()=>readDrop(key,d,back,currentView,activeSurface),currentView,activeSurface));
   for(const b of dropHost().querySelectorAll('[data-file]'))b.onclick=()=>run(async()=>{
     const file=await api(path+b.dataset.file+'?original=true',undefined,true);
     const a=document.createElement('a');
@@ -232,16 +244,17 @@ async function readDrop(key,d,back,currentView='mine'){
       const body={action,revision:r.revision,reason:judge.elements.reason.value,acknowledge:!!judge.elements.ack?.checked};
       if(rawAction==='approve'&&!confirm('Award one pack to '+r.player+' for '+r.item+'?'))return;
       await api('claims/'+key+'/review',body);
-      await refresh();
+      // Sync inventories and nav badges without reconstructing the active workspace mid-action.
+      await refresh(null,{redraw:activeSurface!=='main'});
       if(autoNext){
         const nextQueue=await api('claims?view=queue&offset=0');
         if(nextQueue.items.length){
-          await readDrop(nextQueue.items[0].id,nextQueue,()=>dropPanel('queue',0,'',root),'queue');
+          await readDrop(nextQueue.items[0].id,nextQueue,()=>dropPanel('queue',0,'',activeSurface),'queue',activeSurface);
           const st=dropNode('#reviewStatus');
           if(st)st.textContent='Approved '+r.player+' ('+r.item+'). Loaded next submission ('+nextQueue.waiting+' left).';
           return;
         }
-        await dropPanel('queue',0,'Approved '+r.player+'. Review queue is now clear!',root);
+        await dropPanel('queue',0,'Approved '+r.player+'. Review queue is now clear!',activeSurface);
         return;
       }
       await back();
@@ -252,7 +265,7 @@ async function readDrop(key,d,back,currentView='mine'){
   for(const b of dropHost().querySelectorAll('[data-zoom]')){
     b.onclick=()=>b.classList.toggle('zoom');
     const blob=await api(path+b.dataset.zoom,undefined,true);
-    if(!b.isConnected||(root===detail&&!modal.open))return;
+    if(!b.isConnected||(activeSurface==='modal'&&!modal.open))return;
     b.firstElementChild.src=screenshotURL(blob);
     b.firstElementChild.alt='Screenshot · tap to zoom';
   }

@@ -1,0 +1,54 @@
+'use strict';
+function agoLabel(seconds){
+  if(seconds==null||seconds<45)return 'just now';
+  const mins=Math.floor(seconds/60);
+  return mins<1?'<1m ago':mins+'m ago';
+}
+function tierBadges(tiers){
+  if(!tiers)return '';
+  const order=['Prismatic','Dragon','Rune','Mithril','Steel','Bronze'];
+  const badges=order.filter(t=>tiers[t]).map(t=>`<span class="tierChip ${t}">${tiers[t]} ${t}</span>`);
+  return badges.length?`<div class="tierChips">${badges.join('')}</div>`:'';
+}
+function syncHiscorePresence(){
+  clearInterval(hiscoreTimer);
+  hiscoreTimer=0;
+  if(section!=='scores'||demo)return;
+  const ping=async()=>{
+    if(busy||document.hidden||section!=='scores'||!user?.character)return;
+    try{
+      data.scores=await api('hiscores');
+      if(section==='scores'&&!modal.open)scores();
+    }catch{}
+  };
+  ping();
+  hiscoreTimer=setInterval(ping,45000);
+}
+function scores(){
+  const {event,viewers=[],recentPulls=[]}=data.scores;
+  const rows=data.scores[group]||[];
+  const presenceHtml=`<div class="presenceBar" aria-label="Active spectators">
+    <span class="liveDot" aria-hidden="true"></span>
+    <strong>Watching now <small>(last 10m)</small>:</strong>
+    ${viewers.length?`<div class="viewerChips">${viewers.map(v=>`<span class="viewerChip${v.mine?' mine':''}"><b>${esc(v.name)}</b>${v.mine?' <em>(you)</em>':''}${v.team?' · '+esc(v.team):''} <small>${agoLabel(v.secondsAgo)}</small></span>`).join('')}</div>`:'<span class="mutedText">Just you right now</span>'}
+  </div>`;
+  const pullsHtml=recentPulls.length?`<section class="panel pullsFeed">
+    <small>LIVE CLAN ACTIVITY</small>
+    <h3>Recent pulls</h3>
+    <ul class="pullList">${recentPulls.map(p=>`<li class="pullItem ${esc(p.material)}">
+      <span class="tierChip ${esc(p.material)}">${esc(p.material)}</span>
+      <div><b>${esc(p.title)}</b> <small>#${num(p.number)}</small><br><span>Pulled by <b>${esc(p.collector)}</b>${p.team?' · '+esc(p.team):''} · ${utc(p.obtainedAt)}</span></div>
+    </li>`).join('')}</ul>
+  </section>`:'';
+  main.innerHTML=heading()+`<section class="panel scoresPanel">
+    <small>${event?utc(event.start)+' – '+utc(event.end):'ALL TIME'}</small>
+    <h2>${event?esc(event.name):'Collection standings'}</h2><p>Unique standard cards determine rank. Boss bingo coverage and Jokers are tracked alongside.</p>
+    ${presenceHtml}
+    <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
+    <table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Bosses</th><th>Cards</th><th>Jokers</th></tr></thead>
+    <tbody>${!rows.length?`<tr><td colspan="5">${group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${rows.map(row=>{
+      const bosses=row.bosses??Math.min(52,row.standard);
+      const pct=Math.min(100,Math.round((bosses/52)*100));
+      return `<tr class="${row.mine?'mine':''}"><td>#${row.position}</td><td><div class="rankEntry"><strong>${esc(row.name)}${row.mine?' ✦':''}</strong><div class="raceBar" aria-hidden="true"><span style="width:${pct}%"></span></div>${tierBadges(row.tiers)}</div></td><td>${bosses}<small>/52</small></td><td>${row.standard}</td><td>${row.joker}</td></tr>`;
+    }).join('')}</tbody></table></section>${pullsHtml}`;
+}

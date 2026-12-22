@@ -13,7 +13,7 @@ function eventBar(){
   eventControlsBusy(busy);
   // Participants and verifiers share the same entry point. The claims API
   // returns the actions available to this account in the selected event.
-  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel('mine',0,'',detail));
+  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel('mine',0,'','modal'));
   $('eventsOpen').onclick=()=>run(eventsPanel);
   if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
     const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);

@@ -8,15 +8,90 @@ const scope={crypto:require('node:crypto').webcrypto, TextEncoder,
 const file=name=>fs.readFileSync(__dirname+'/../participant/'+name,'utf8');
 vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
-test('participant catalogue covers all decks and preserves fixture IDs',()=>{
-  for(const script of ['site.js','events.js','claims.js','drop-admin.js']){
-    new vm.Script(file(script),{filename:script});
+const MODULES=[
+  'model.js','navigation.js','binder.js','inspect.js','packs.js',
+  'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','site.js'
+];
+test('participant catalogue covers all decks, modular scripts compile and stay focused',()=>{
+  const html=file('index.html');
+  for(const script of MODULES){
+    const source=file(script);
+    new vm.Script(source,{filename:script});
+    assert.ok(html.includes('/participant/'+script), 'index.html should load '+script);
+    const lines=source.split('\n').length;
+    assert.ok(lines<=300, `${script} grew too large (${lines} lines)`);
   }
+  assert.ok(file('site.js').split('\n').length<=100, 'site.js bootstrap should stay compact');
   new vm.Script(fs.readFileSync(__dirname+'/../renderer/pvm-binder.js','utf8'),{filename:'pvm-binder.js'});
   assert.equal(new Set(cards.map(c=>c.id)).size,280);
   assert.equal(cards[208].id,'base-209');
   assert.equal(cards[208].name,'TzKal-Zuk');
   assert.equal(cards[278].deck,'Prismatic');
+});
+test('refreshing while on Drops does not deadlock on busy lock',async()=>{
+  const nodes=new Map();
+  function makeEl(id){
+    return {
+      id,innerHTML:'',textContent:'',hidden:false,open:false,scrollTop:0,isConnected:true,
+      dataset:{mode:'server'},style:{setProperty(){},removeProperty(){}},
+      classList:{toggle(){},add(){},remove(){},contains(){return false}},
+      setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML=''},
+      insertAdjacentHTML(_,h){this.innerHTML+=h},
+      showModal(){this.open=true},close(){this.open=false},
+      querySelector(sel){
+        if(sel==='#dropsWorkspace')return nodes.get('dropsWorkspace');
+        if(sel==='#reviewStatus')return {textContent:'',scrollIntoView(){}};
+        return null;
+      },
+      querySelectorAll(){return []}
+    };
+  }
+  for(const id of ['main','modal','detail','nav','profile','eventBar','status','close','lite','mode']){
+    nodes.set(id,makeEl(id));
+  }
+  const env={
+    crypto:require('node:crypto').webcrypto,TextEncoder,URL,URLSearchParams,FormData:class{},
+    setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
+    location:{search:'',hash:'#drops',pathname:'/',assign(){}},
+    history:{pushState(){},replaceState(){}},
+    window:{addEventListener(){}},
+    matchMedia:()=>({matches:false,onchange:null}),
+    document:{
+      documentElement:{dataset:{mode:'server'}},
+      body:{classList:{toggle(){}}},
+      hidden:false,
+      getElementById:id=>{
+        if(!nodes.has(id))nodes.set(id,makeEl(id));
+        return nodes.get(id);
+      },
+      querySelector:()=>null,
+      addEventListener(){}
+    },
+    fetch:async url=>{
+      const body=url.includes('/events')?{now:'2026-12-22T12:00:00Z',events:[{id:'ev1',name:'Bingo',start:'2026-12-20T00:00:00Z',end:'2026-12-25T00:00:00Z',closes:'2026-12-19T00:00:00Z',submitted:'2026-12-18T00:00:00Z',team:'North',banned:false}]}:
+        url.includes('/me')?{username:'u1',playerId:'p1',character:'Noir'}:
+        url.includes('/packs')?[]:
+        url.includes('/binder')?{copies:[]}:
+        url.includes('/hiscores')?{event:null,players:[],teams:[],viewers:[],recentPulls:[]}:
+        url.includes('/claims')?{event:{id:'ev1',name:'Bingo',start:'2026-12-20T00:00:00Z',end:'2026-12-25T00:00:00Z'},admin:false,reviewer:true,registered:true,now:'2026-12-22T12:00:00Z',items:[{id:'c1',item:'Wand of the praesul',quantity:1,occurredAt:'2026-12-22T10:00:00Z',status:'pending',player:'Noir',boss:'Nex, Angel of Death',revoked:0,duplicate:false}],more:false,waiting:1,bosses:{}}:
+        {};
+      return {ok:true,status:200,json:async()=>body};
+    }
+  };
+  for(const script of ['model.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js']){
+    vm.runInNewContext(file(script),env,{filename:script});
+  }
+  vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
+  // First refresh sets up #drops from location.hash while run() holds busy=true.
+  await env.run(()=>env.refresh());
+  assert.ok(!nodes.get('dropsWorkspace').innerHTML.includes('Loading event drops'),
+    'Initial load under run(refresh) must not leave Drops stuck loading');
+  assert.ok(nodes.get('dropsWorkspace').innerHTML.includes('Wand of the praesul'));
+  // Second explicit refresh while already on Drops must also reload cleanly under busy=true.
+  nodes.delete('dropsWorkspace');
+  await env.run(()=>env.refresh());
+  assert.ok(nodes.get('dropsWorkspace').innerHTML.includes('Wand of the praesul'),
+    'Refreshing on Drops tab must complete dropPanel load under busy lock');
 });
 test('sample snapshot provides pack origins, active viewers and recent pulls',async()=>{
   const demo=await scope.sample(cards), snap=demo.snapshot();
