@@ -230,9 +230,11 @@ def main():
             check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
             check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
             hero = pack["playerId"]
+            fresh = record_drop(store, dict(drop, sourceId="audit-original"))
+            original = store.open_pack(hero,fresh["id"])["copies"][0]["id"]
             lead = record_drop(store, dict(drop, characterId=cid, sourceId="audit-swap"))
             payment = store.open_pack(lead["playerId"],lead["id"])["copies"][0]["id"]
-            trade(store,event,hero,store.binder(hero)["copies"][0]["id"],lead["playerId"],payment)
+            trade(store,event,hero,original,lead["playerId"],payment)
             check_discord_and_ban(browser.new_page(), url, password)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
