@@ -51,12 +51,17 @@ async function api(path,body){
 async function run(action){
   if(busy)return;
   busy=true;
+  eventControlsBusy(true);
   const controls=['profile','reviewTeam','exit'].map($).filter(Boolean);
   for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
     if(modal.open&&$('reviewStatus')){$('reviewStatus').textContent=error.message;$('reviewStatus').scrollIntoView({block:'nearest'})}
     else status(error.message)
-  }finally{busy=false;for(const control of controls)control.disabled=false}
+  }finally{
+    busy=false;
+    eventControlsBusy(false);
+    for(const control of controls)control.disabled=false;
+  }
 }
 const discordEnabled=document.documentElement.dataset.discord==='enabled';
 function discordStart(){

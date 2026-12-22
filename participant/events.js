@@ -1,11 +1,15 @@
 'use strict';
 let selectedEvent='',eventList=[];
+function eventControlsBusy(loading){
+  for(const button of $('eventBar').querySelectorAll('button'))button.disabled=loading;
+}
 function eventBar(){
   const bar=$('eventBar'),active=eventList.find(e=>e.id===selectedEvent);
   bar.hidden=false;
   bar.innerHTML=`<button id="eventsOpen">Events</button>
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
     ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
+  eventControlsBusy(busy);
   $('eventsOpen').onclick=()=>run(eventsPanel);
   if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
     const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);

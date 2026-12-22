@@ -307,8 +307,16 @@ def check_pilot(browser,tmp):
             page.set_default_timeout(8000)
             page.on("pageerror",lambda exc:errors.append(str(exc)))
             page.goto(url)
+            during_load=[]
+            def pending_claim_status(route):
+                # The event header exists before the final startup request returns.
+                during_load.append(page.locator("#registerOpen").is_disabled())
+                route.continue_()
+            page.route("**/api/v1/pilot/packs",pending_claim_status,times=1)
             discord_signin(page,url,uid=uid,expected=name)
-            page.wait_for_selector("#eventsOpen")
+            expect(page.locator("#eventsOpen")).to_be_enabled()
+            assert during_load==[True]
+            expect(page.locator("#registerOpen")).to_be_enabled()
             return page
         def fits(page):
             assert page.evaluate("""() => [document.documentElement,...document.querySelectorAll('dialog[open]')]
