@@ -1,0 +1,163 @@
+from copy import deepcopy
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from backend.collection import Collection
+from backend.economy import DEFAULTS, evaluate, placements, validate
+from backend.local import FIXTURE, make_app, seed
+from backend.recovery import verify
+
+
+class Poker(unittest.TestCase):
+    def test_floor(self):
+        def hand(*nums, previous=None):
+            return evaluate([f"base-{n:03}" for n in nums], previous, DEFAULTS)
+
+        royal = hand(1, 5, 9, 13, 17)
+        self.assertEqual(royal["score"], [9, 14])
+        self.assertEqual(hand(1, 49, 45, 41, 37)["score"], [8, 5])
+        self.assertEqual(hand(1, 5, 9, 13, 261)["score"], [9, 14])
+        for nums in [(1, 53), (261, 262), (1, 5, 9, 13, 69), (1, 2)]:
+            with self.assertRaises(ValueError):
+                hand(*nums, previous=royal)
+        higher = hand(53, 57, 61, 65, 69, previous=royal)
+        self.assertEqual(placements(dict(a=higher, b=royal, c=hand(1)), 4, 1),
+                         dict(a=3.5, b=3.5, c=2))
+
+    def test_bad_config(self):
+        validate(DEFAULTS)
+        with self.assertRaises(ValueError):
+            validate(dict(DEFAULTS, hours=0))
+
+
+class League(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "game.sqlite"
+        self.store = Collection(self.path)
+        seed(self.store)
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO competition_admins VALUES('player-a')")
+            db.execute("""INSERT INTO events VALUES('e','League','2026-01-01T00:00:00Z',
+                '2026-01-01T00:00:00Z','2026-01-15T00:00:00Z','[]','player-a','2025')""")
+            for t in 'ab':
+                db.execute("INSERT INTO event_teams VALUES('e',?)", (t,))
+                db.execute("INSERT INTO registrations VALUES('e',?,'[]','2025',?,0)", ('player-'+t,t))
+        self.client = TestClient(make_app(self.store, {'a':'player-a','b':'player-b'}),
+                                 base_url='http://localhost')
+        clock = patch("backend.events.now", return_value="2026-01-01T01:00:00Z")
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+        cfg = deepcopy(DEFAULTS)
+        cfg["tokens"] = 1
+        cfg["bosses"]["amascut"][-1] = 1
+        self.call("b", "enable", 403, rules=cfg)
+        self.call("a", "enable", rules=cfg)
+        self.call("b", "submit", 403)
+        for t in "ab":
+            self.call("a", "role", player="player-"+t, grant=True)
+        self.x, self.y = [self.award(t) for t in "ab"]
+
+    def award(self, t):
+        drop = dict(FIXTURE["drop"], characterId="character-"+t, sourceId=t,
+                    occurredAt="2026-01-01T00:01:00Z", receivedAt="2026-01-01T00:02:00Z")
+        pack = self.store.accept(drop, evidence="fixture", rule="standard-v1", encounter_id="amascut")
+        copies = self.store.open_pack("player-"+t, pack["id"])["copies"]
+        self.assertEqual(len(copies), 5)
+        self.assertEqual(copies, self.store.open_pack("player-"+t, pack["id"])["copies"])
+        return copies[0]["id"]
+
+    def call(self, who, action=None, expected=200, **args):
+        r = self.client.request("POST" if action else "GET", "/api/v1/league",
+            headers={"Authorization":"Bearer "+who, "X-PvM-Event":"e"},
+            json={"round":1,"action":action,**args} if action else None)
+        self.assertEqual(r.status_code, expected, r.text)
+        return r.json()
+
+    def test_round(self):
+        self.call("a","submit",ids=[self.x])
+        self.assertFalse(self.call("b")["submissions"])
+        self.assertIsNone(self.call("b")["hand"])
+        self.call("a","offer",409,target="b",ids=[self.x],want="base-001")
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        self.assertEqual(self.call("a")["history"][0]["points"], 2)
+        self.assertEqual(len(self.call("a")["history"]), 1)
+        self.call("a","submit",409,ids=[self.x],round=2)
+        self.swap(2)
+        self.call("b","submit",409,ids=[self.x],round=2)
+        self.clock.return_value = "2026-01-07T00:00:00Z"
+        self.call("b","submit",ids=[self.x],round=3)
+        verify(self.path)
+
+    def swap(self, number):
+        want = next(c["design"] for c in self.call("b")["cards"] if c["id"] == self.y)
+        out = self.call("a","offer",ids=[self.x],target="b",want=want,round=number)
+        oid = out["offers"][-1]["id"]
+        self.call("b","accept",ids=[self.y],offer=oid,round=number)
+        self.call("b","accept",409,ids=[self.y],offer=oid,round=number)
+
+    def test_refund_swap_and_restore(self):
+        out = self.call("a","offer",ids=[self.x],target="b",want="base-001")
+        self.assertEqual(out["tokens"],0)
+        self.call("b","reject",offer=out["offers"][0]["id"])
+        self.assertEqual(self.call("a")["tokens"],1)
+        self.swap(1)
+        self.assertEqual(self.call("a")["tokens"],0)
+        self.assertEqual(self.call("b")["tokens"],0)
+        self.assertEqual(verify(self.path)["copies"],10)
+
+    def test_racing_acceptance(self):
+        from concurrent.futures import ThreadPoolExecutor
+        want = next(c["design"] for c in self.call("b")["cards"] if c["id"] == self.y)
+        out = self.call("a", "offer", ids=[self.x], target="b", want=want)
+        body = dict(action="accept", offer=out["offers"][0]["id"], ids=[self.y], round=1)
+
+        def accept(_):
+            return self.client.post("/api/v1/league", json=body,
+                headers={"Authorization":"Bearer b", "X-PvM-Event":"e"}).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(accept, range(2))), [200, 409])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM trade_swaps").fetchone()[0], 1)
+
+    def test_final_settlement(self):
+        from backend.settle_league import settle
+        self.clock.return_value = "2026-01-14T03:00:00Z"
+        self.call("a", "submit", ids=[self.x], round=5)
+        self.clock.return_value = "2026-01-15T00:00:00Z"
+        self.assertEqual(settle(self.store), 1)
+        self.assertEqual(settle(self.store), 0)
+        self.assertEqual(len(self.call("b")["history"]), 1)
+        self.call("a", "submit", 409, ids=[self.x], round=5)
+
+    def test_expiry_and_stale_submission(self):
+        self.call("a", "offer", ids=[self.x], target="b", want="base-001")
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        self.call("a", "submit", 409, ids=[self.x])
+        out = self.call("a")
+        self.assertEqual(out["tokens"], 4)
+        self.assertEqual(out["offers"][0]["status"], "expired")
+        self.call("a", "submit", ids=[self.x], round=2)
+
+    def test_revocation_and_withdrawal(self):
+        self.call("b", "submit", ids=[self.y])
+        self.assertIsNone(self.call("b", "withdraw")["hand"])
+        self.call("b", "submit", ids=[self.y])
+        self.call("a", "role", player="player-b", grant=False)
+        self.assertIsNone(self.call("b")["hand"])
+        self.call("b", "submit", 403, ids=[self.y])
+
+
+class Simulation(unittest.TestCase):
+    def test_repeatable(self):
+        from backend.simulate_league import simulate
+        config = dict(seed=23, teams=3, packs=10, days=4, spread=0)
+        result = simulate(**config)
+        self.assertEqual(result, simulate(**config))
+        self.assertEqual(result["perEvent"]["packs"], 120)
+        self.assertEqual(result["rounds"], 2)

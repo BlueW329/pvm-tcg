@@ -51,6 +51,18 @@ function stageReveal(flip,c){
 async function openPackAndInspect(pack){
   const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
   await refresh();
+  if(result.copies.length>1){
+    const rewards=result.copies.map(copy=>cards.find(card=>card.id===copy.designId));
+    show(`<section class="review"><small>PACK OPENED</small><h2>${rewards.length} cards</h2>
+      ${rewards.map((c,i)=>`<p><button data-reward="${i}">${esc(c.deck)} · ${esc(c.rank)}${esc(c.symbol)} · ${esc(c.name)}</button></p>`).join('')}
+      ${data.packs.length?'<button id="openNext" class="gold">Open next pack</button>':''}</section>`);
+    detail.querySelectorAll('[data-reward]').forEach(button=>button.onclick=()=>{
+      const i=button.dataset.reward;
+      inspect(rewards[i],data.personal,true,result.copies[i].id);
+    });
+    if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
+    return;
+  }
   const c=cards.find(x=>x.id===result.copies[0].designId);
   if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
 }

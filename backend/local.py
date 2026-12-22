@@ -72,6 +72,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
     # modes. It remains available independently of the test dispenser.
     from backend.claims import install_claims
     install_claims(app,store,identify)
+    from backend.league import install_league
+    install_league(app, store, identify)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
     install_audit(app,store,identify,event)

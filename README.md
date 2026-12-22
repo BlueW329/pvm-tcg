@@ -1,5 +1,7 @@
 # PvM TCG
 
+[Experimental team league, setup and simulator](docs/league.md) · Opt-in rehearsal only
+
 [Screenshot submissions and review](docs/drop-review.md) · [Invite-only deployment](deploy/README.md) · [Readiness and remaining work](docs/pilot-readiness.md)
 
 **0.1.0-alpha · Private prototype**
@@ -8,7 +10,7 @@
 
 Track RuneScape 3 drops, award personal packs and show the same earned cards in individual and team binders. Collection standings show progress. The current alpha supports editing and inspection with demonstration data. The [local server](backend/) persists synthetic drops, packs and card ownership. Live tracking is still planned.
 
-Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fixtures/collection.json). The [participant site](participant/) uses the local collection API. Keep [poker, trading and competitive events](docs/team-events.md) for a later release.
+Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fixtures/collection.json). The [participant site](participant/) uses the local collection API. The [league experiment](docs/league.md) is available separately for rehearsals.
 
 ## Participant website
 
