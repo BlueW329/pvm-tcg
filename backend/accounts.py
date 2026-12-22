@@ -128,7 +128,12 @@ def install_accounts(app, store, fixture_tokens):
 
     @router.get("/me")
     def me(user=Depends(account)):
-        return user
+        with store.connect() as db:
+            moderator = db.execute("""
+                SELECT 1 FROM team_moderators t JOIN players p
+                ON p.id=t.playerId AND p.teamId=t.teamId WHERE p.id=?
+            """, (user["playerId"],)).fetchone()
+        return dict(user, role="moderator" if moderator else "member")
 
     @router.post("/logout", status_code=204)
     def logout(token: str = Depends(bearer)):

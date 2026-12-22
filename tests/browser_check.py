@@ -1,0 +1,178 @@
+"""Run with python -m tests.browser_check from a checkout with Playwright and Chrome."""
+import json
+import secrets
+import socket
+import tempfile
+from pathlib import Path
+from threading import Thread
+
+import uvicorn
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright, expect
+
+from backend.accounts import approve, verified_character
+from backend.catalogue import install, map_item
+from backend.collection import Collection
+from backend.local import FIXTURE, make_app, record_drop, seed
+from backend.moderation import set_role
+from backend.tracker import Tracker
+
+
+def check(page, url, password):
+    page.on("pageerror", lambda error: print("Page error", error))
+    page.goto(url + "/tests/smoke.html")
+    page.wait_for_function("!document.querySelector('#result').textContent.startsWith('Running')", timeout=60000)
+    result = page.locator("#result").inner_text()
+    assert result.startswith("PASS"), result
+    print(result)
+    page.set_viewport_size({"width":390, "height":844})
+    page.goto(url)
+    page.fill("[name=username]", "Reviewer")
+    page.fill("[name=password]", password)
+    page.click("form button.gold")
+    page.click("#profile")
+    page.click("#syncDrops")
+    expect(page.locator("#syncReport")).to_contain_text("First missing record 2")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("1")
+    page.click("#syncDrops")
+    expect(page.locator("#syncReport")).to_contain_text("0 new packs")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("1")
+    print("PASS fixture sync, gap reporting and deduplication")
+    page.click("#reviewTeam")
+    page.fill("#lookupAward input", FIXTURE["drop"]["sourceId"])
+    page.click("#lookupAward button")
+    expect(page.locator("#awards summary")).to_have_count(1)
+    page.click("#awards summary")
+    expect(page.locator("#awards")).to_contain_text("Test Hero")
+    page.fill("#awards [name=reason]", "Incorrect assignment")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.click("#awards button")
+    expect(page.locator("#awards summary")).to_contain_text("Reversed")
+    page.click("#awards summary")
+    expect(page.locator("#awards")).to_contain_text("Incorrect assignment")
+    print("PASS mobile review and audit")
+    page.click("#close")
+    page.click('[data-nav="packs"]')
+    page.click("#spawnPacks")
+    expect(page.locator(".testTier")).to_have_count(10)
+    expect(page.locator("[data-open]")).to_have_count(11)
+    page.locator('article:has([data-tier="Prismatic"]) button').click()
+    page.click("#reveal .skip")
+    expect(page.locator("#origin")).to_contain_text("loot goblin")
+    page.click("#find")
+    expect(page.locator('[data-nav="packs"] b')).to_have_text("10")
+    print("PASS persistent test packs, Prismatic reveal and source")
+
+
+def check_spread(page, url, password, store, tmp):
+    """Populate actual studio assets and time the participant path under CPU throttling."""
+    page.goto(url + "/studio/index.html")
+    cid = verified_character(store, "Team Lead")
+    path = Path(tmp) / "benchmark.design.json"
+    for number in range(1, 19):
+        asset = page.evaluate("""async n=>{
+            const api=window.PvMCard;
+            api.setFrame('Bronze');
+            document.getElementById('lookupNumber').value=n;
+            const d=await api.lookupDesign();
+            api.set({title:d.title,rank:d.rank,suit:d.suit,number:n+'/260'});
+            return api.exportDesign(d);
+        }""", number)
+        path.write_text(json.dumps(asset), encoding="utf-8")
+        install(store, path)
+        item = str(50000 + number)
+        map_item(store, item, number, "Bronze")
+        drop = dict(FIXTURE["drop"], characterId=cid, sourceId="spread-"+item, itemId=item)
+        pack = record_drop(store, drop)
+        store.open_pack(pack["playerId"], pack["id"])
+
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/data/designs/" in r.url else None)
+    session = page.context.new_cdp_session(page)
+    session.send("Emulation.setCPUThrottlingRate", {"rate":4})
+    page.set_viewport_size({"width":1366,"height":920})
+    page.goto(url)
+    page.fill("[name=username]", "Reviewer")
+    page.fill("[name=password]", password)
+    page.evaluate("performance.mark('login-start')")
+    page.click("form button.gold")
+    expect(page.locator("#book .custom img")).to_have_count(18)
+    expect(page.locator("#book .pvm-stamp")).to_have_count(18)
+    elapsed = page.evaluate("""async ()=>{
+        const images=[...document.querySelectorAll('#book .custom img')];
+        await Promise.all(images.map(i=>i.decode()));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return Math.round(performance.measure('spread','login-start').duration);
+    }""")
+    assert len(set(requests)) == 18 and all(r.endswith("/thumb") for r in requests)
+    assert page.evaluate("document.querySelector('#book').getAnimations({subtree:true}).length") == 0
+    print(f"PASS desktop 18 distinct Studio thumbnails, login to decoded spread {elapsed} ms at 4x CPU slowdown")
+    page.click("#lite")
+    page.set_viewport_size({"width":390,"height":844})
+    expect(page.locator("#book .custom img")).to_have_count(9)
+    samples = page.evaluate("""async ()=>{
+        const times=[];
+        for(let i=0;i<8;i++){
+            const start=performance.now();
+            document.querySelector('[data-turn="'+(i%2?-1:1)+'"]').click();
+            const images=[...document.querySelectorAll('#book .custom img')];
+            if(images.length!==9||!images[0].src.endsWith((i%2?'base-001':'base-010')+'/thumb'))
+              throw Error('Wrong page');
+            if(document.querySelector('#book').getAnimations({subtree:true}).length)
+              throw Error('Animated in low power');
+            await Promise.all(images.map(img=>img.decode()));
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            times.push(Math.round(performance.now()-start));
+        }
+        return times;
+    }""")
+    assert all(r.endswith("/thumb") for r in requests)
+    page.locator("#book .slot").first.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#flip .custom img")).to_have_count(2)
+    page.click("#flip")
+    expect(page.locator("#flip")).to_have_attribute("aria-pressed","true")
+    print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
+        store = Collection(Path(tmp) / "browser.sqlite")
+        seed(store)
+        feed = Path(tmp) / "feed.json"
+        app = make_app(store, {}, tracker=Tracker(store, feed), test_packs=True)
+        # Expose only the browser test resources in this throwaway app.
+        app.mount("/tests", StaticFiles(directory="tests"))
+        app.mount("/data", StaticFiles(directory="data"))
+        password = secrets.token_hex(16)
+        with TestClient(app, base_url="http://localhost/api/v1/") as client:
+            for username, name in [("Reviewer", "Team Lead"), ("Collector", "Test Hero")]:
+                token = client.post("register", json=dict(username=username,password=password)).json()["token"]
+                link = client.post("character", json=dict(name=name), headers={"Authorization":"Bearer "+token})
+                approve(store, username, name, link.json()["code"], "test-team")
+        set_role(store, "Team Lead", "moderator")
+        cid = verified_character(store, "Team Lead")
+        record = dict(FIXTURE["drop"], characterId=cid, sourceId="browser-sync", seq=1)
+        feed.write_text(json.dumps({cid: dict(through=2, records=[record])}))
+        drop = dict(FIXTURE["drop"], characterId=verified_character(store, "Test Hero"))
+        pack = record_drop(store, drop)
+        store.open_pack(pack["playerId"], pack["id"])
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        thread = Thread(target=server.run, kwargs={"sockets":[sock]}, daemon=True)
+        thread.start()
+        try:
+            browser = pw.chromium.launch(channel="chrome")
+            check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
+            check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
+            browser.close()
+            assert not store.binder(pack["playerId"])["copies"]
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

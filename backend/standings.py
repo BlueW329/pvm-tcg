@@ -23,7 +23,7 @@ def standings(store, player, event):
             FROM players m
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
-            LEFT JOIN packs p ON p.playerId=m.id AND p.earnedAt>=? AND p.earnedAt<?
+            LEFT JOIN active_packs p ON p.playerId=m.id AND p.earnedAt>=? AND p.earnedAt<?
             LEFT JOIN card_copies c ON c.packId=p.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
             WHERE v.name IS NOT NULL OR m.id=?

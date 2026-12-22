@@ -114,3 +114,98 @@ python -m backend.local drop test-002 --item 1234 --character character-b
 The operator chooses the material tier and either the deck slot (1–52, or 1–20 for Prismatic) or global number. Common and Uncommon each cover two tiers, so use the precise material. Changing a mapping affects only future awards. Item-linked test packs retain a fixed design. Ordinary drops without --item use the existing seeded standard rule. Back up mappings and issued awards together for historical recovery.
 
 Shared artwork is stored once per design. Installing an asset replaces that template for all copies and grants no ownership. The participant site requests only thumbnails for visible owned designs, with the full face and back available on inspection. An event supplied on the synthetic drop is recorded on the pack. Missing events render as a dash. The copy timestamp is the opening time, distinct from earnedAt for spotlights. Shared encounter rewards show the item ID when the precise source is unavailable.
+
+## Team award review
+
+Migration 006 gives existing players the member role by default. With a verified synthetic character, the local operator can grant or remove team review access.
+
+```sh
+python -m backend.local set-role "Test Hero" moderator
+python -m backend.local set-role "Test Hero" member
+```
+
+Run only the intended command. Refresh the participant site, open the account menu and choose **Review team awards**. Search by verified character name or exact source, pack or copy ID. An empty query shows the latest 50 awards. Expand a result to inspect the drop, receipt time, rule, event and copies. Enter a reason and confirm to reverse the entire award. This is permanent in the MVP.
+
+The API checks the signed-in moderator's current team on every lookup and reversal. GET `/api/v1/moderation/awards?q=...` returns up to 50 team records. POST `/api/v1/moderation/awards/{pack_id}/reverse` accepts only `{"reason":"Duplicate record"}`. It records the actor, team, timestamp, reason and pack in the same transaction. Repeating the operation returns 409. The original source identity, pack and copies remain available for audit. Replaying a reversed drop returns its original pack with state `reversed`. No new pack is issued. Refresh other open clients to see updated totals.
+
+## Fixture drop tracker
+
+Use an isolated test database and an already verified test character. Keep the fixture outside the checkout. The sample generator refuses to overwrite a file.
+
+```sh
+python -m backend.local fixture-example --rsn "Test Hero" "$HOME/pvm-fixture.json"
+python -m backend.local serve --fixture-feed "$HOME/pvm-fixture.json"
+```
+
+Sign in as the linked account. Open the account menu and choose **Sync drops**. The server checks at startup, so the two test packs may already be visible. A second check adds zero packs. Open one and repeat the check. The original card stays in both binders. Without the flag, the tracker routes and controls are absent.
+
+### Feed contract
+
+The file is a JSON object keyed by internal character ID. Each value has a `through` integer and a `records` array. Each row is a synthetic drop from [the example](../tests/fixtures/collection.json) plus a positive integer `seq`. Sequences start at 1 per character. The same source ID must always identify the same drop globally. This sequence guarantee belongs to the test feed only. A future adapter must demonstrate how it detects missing history.
+
+- `through` is the highest sequence the source claims exists. The app remembers the highest value seen. Overlapping and out-of-order windows are allowed. An older window cannot erase a gap. Publish a complete replacement file atomically.
+- For a gap test, change `through` from 2 to 3 while leaving the two generated records intact. Sync, then append a third row with `seq` 3 and a fresh source ID. The next sync clears the gap and adds one pack. Never renumber an old row.
+- A check runs every four hours for each configured character. The scheduler checks due times once a minute and retries gaps or errors after five minutes. Manual sync runs immediately. SQLite retains due times and receipts across restarts. Stop the service before changing databases.
+- Conflicts, invalid identities and unknown items need operator review. Correct the fixture or item mapping and retry. A missing count includes unaccepted sequence numbers. Issues can also refer to an already accepted sequence. The status shows up to ten issue messages. Replaying a reversed award never replaces it.
+- Limits are 2 MB per file and 1,000 records per character per snapshot. This is a local simulation. There is no network adapter, player file submission or proof of RuneScape drop coverage.
+
+GET `/api/v1/tracker` reads the last check. POST `/api/v1/tracker/sync` accepts an empty body only. Both resolve the character from the authenticated player. Times in reports are Unix seconds. Earned times remain the original UTC drop times. Only drops inside the configured event window receive its label.
+
+## Test pack dispenser
+
+Run `python -m backend.local serve --test-packs` to enable the dispenser for all linked accounts on this server. Sign in, open **Packs** and select **Spawn 10 test packs**. This feature requires the account-backed site at the server root. The static sample binder remains independent.
+
+Each click creates ten persistent sealed packs for the authenticated player. Expect two Bronze, two Steel, two Mithril, two Rune, one Dragon and one Prismatic. A batch draws ten distinct designs from the catalogue. Different batches can repeat cards. These forced tiers test coverage and do not change normal drop odds.
+
+Opening uses the usual pack route. Cards enter the personal and team binders, count in applicable standings, and retain separate UTC earn and opening times. Test records have evidence `test-pack`, rule `test-pack-v1` and a humorous source visible in the card details and moderator review. The item label is the tier. Normal moderator reversals apply.
+
+Restart without the flag to disable issuance. Existing packs remain openable and their copies remain in the database. Only enable this option where test awards are intended to count. Repeating an empty POST to `/api/v1/test-packs/{batch_uuid}` for the same player and batch returns the same pack IDs.
+
+## Backup and recovery
+
+Use a private directory outside the checkout. The operator runs these commands on the server. No web account has a backup or restore endpoint. The examples use the default live database and new destination names. For a custom live database, pass `--db PATH` before `backup` or `verify-db`.
+
+```sh
+python -m backend.local verify-db
+python -m backend.local backup "$HOME/.pvm-tcg/backups/before-pilot.sqlite"
+python -m backend.local --db "$HOME/.pvm-tcg/backups/before-pilot.sqlite" verify-db
+python -m backend.local restore "$HOME/.pvm-tcg/backups/before-pilot.sqlite" "$HOME/.pvm-tcg/recovered.sqlite"
+python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" verify-db
+```
+
+- Back up after enrolment, before an event or migration, and regularly during a pilot. SQLite takes a consistent snapshot while the server is running. Keep a separate protected copy off the server. Snapshots are unencrypted and contain account records, draw seeds and player history. Never upload them to GitHub or share them with participants.
+- Each destination must be unused, including SQLite journal files. Use a private local filesystem with hard-link support. The tools check the current schema version, SQLite integrity, foreign keys, pack ownership, draw seeds and copy links before publishing. The aggregate report excludes reversed packs and cards from active counts.
+- Compare the restored counts to the snapshot report. Verify a known collection and its team binder. Pending packs keep their draw inputs. Sessions and pending verification codes are cleared on the copy, so players must sign in again and request fresh codes if needed. The live server stays signed in.
+- For cutover, stop the old server and run `python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" serve`. Supply the original event options and feed path separately. Keep the previous database until the recovery is confirmed. Changes made after the snapshot need separate reconciliation. Only restore trusted snapshots made with the matching schema.
+
+Run `python -m unittest backend.test_recovery` to rehearse with four synthetic accounts on two teams, including a reversed award, overlapping tracker data and the next draw from each pending pack.
+
+## Pilot monitoring
+
+Run the read-only health command on the operator's machine. Point it at the same database and optional test feed used by the server.
+
+```sh
+python -m backend.local health
+python -m backend.local --db "$HOME/.pvm-tcg/local.sqlite" health --fixture-feed "$HOME/pvm-fixture.json"
+```
+
+The command prints one JSON report with aggregate counts. It does not create or migrate a database, trigger a sync, open packs or send notifications. A scheduler can run it every few minutes and alert on nonzero exit codes.
+
+| Exit | Meaning | Operator action |
+| --- | --- | --- |
+| 0 | `ok` or `idle` | Idle means no checks recorded. Pass the feed path if tracking should already be running. |
+| 1 | `attention` | Inspect the feed, last sync reports and scheduler. |
+| 2 | `error` | Check the database path and permissions, then use `verify-db` to investigate. |
+
+- `tracked` counts stored character reports. `pendingPacks` excludes reversals. Neither count is a warning.
+- `missing` counts gaps in accepted sequences. `issues` counts reported problems. They can overlap. Investigate with the affected player's sync report before correcting a fixture or item mapping.
+- `overdue` counts checks more than one polling interval (60 seconds) late. Confirm the service is running with the correct feed and database.
+- With a feed path, `unchecked` counts configured linked characters without a first report, `absent` counts previously tracked characters missing from the file and `feedUnavailable` flags a missing, unreadable, malformed or empty top-level feed. `unlinked` flags unknown or no-longer-eligible characters. Individual row validation happens during sync.
+
+This checks stored sync progress. It does not probe HTTP availability or guarantee that a source contains every RuneScape drop.
+
+## Binder performance rehearsal
+
+The Chrome check in `tests/browser_check.py` installs 18 different neutral Studio exports in a temporary database and opens their packs. It records login-to-decoded-spread time on a desktop viewport and eight nine-card page turns at phone width with low power enabled. Chrome runs at 4× CPU slowdown. The check rejects full-face downloads before inspection, missing provenance stamps, and animated low-power turns. Timings include image decoding and two animation frames. Treat them as diagnostics because hosted runners vary.
+
+Before inviting players, repeat the check on a slower physical laptop and a phone using representative clan artwork. Try cold load, repeated page turns, inspection and flipping. Confirm text is readable, card counts stay consistent and the binder settles when untouched.
