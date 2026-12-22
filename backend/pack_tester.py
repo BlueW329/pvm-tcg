@@ -17,13 +17,18 @@ TIERS = ("Bronze", "Steel", "Mithril", "Rune", "Dragon", "Prismatic",
 def issue(store, player, batch, event, *, pilot=False):
     with store.connect(write=True) as db:
         now=clock()
+        active=db.execute("SELECT id,name,start,end FROM events WHERE start<=? AND end>?",
+                          (now,now)).fetchone()
         if pilot:
-            if not event or not event.get("id") or not event["start"]<=now<event["end"]:
+            if not active or not event or event.get("id")!=active["id"]:
                 raise HTTPException(409,"Choose a competition currently in progress")
+        if active:
+            event=dict(active)
             if not db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
                               (event["id"],player)).fetchone():
                 raise HTTPException(403,"Registration required")
-            batch=UUID(hex=event["id"])
+            if pilot:
+                batch=UUID(hex=event["id"])
         if banned(db,player,event):
             raise HTTPException(403,"Disqualified from this competition")
         character = db.execute("""

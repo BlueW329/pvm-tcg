@@ -1,0 +1,29 @@
+[Unit]
+Description=PvM TCG private pilot
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=pvm-tcg
+Group=pvm-tcg
+WorkingDirectory=/opt/pvm-tcg
+EnvironmentFile=/etc/pvm-tcg/pilot.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/pvm-tcg/.venv/bin/python -m backend.pilot serve
+Restart=on-failure
+RestartSec=5
+StateDirectory=pvm-tcg
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

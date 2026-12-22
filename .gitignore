@@ -22,3 +22,8 @@ PvM-project*.json
 .DS_Store
 Thumbs.db
 *.design.json
+
+# Private pilot settings and exports
+pilot.env
+submissions-*.json
+registrations-*.json

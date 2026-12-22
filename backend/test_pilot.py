@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs,urlsplit
 
+from uuid import uuid4
+from fastapi import HTTPException
+from backend.pack_tester import issue
 from fastapi.testclient import TestClient
 
 from backend.accounts import approve,verified_character
@@ -81,6 +84,10 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(claim(player).status_code,409)
         with patch("backend.pack_tester.clock",return_value=event["start"]):
             self.assertEqual(claim(outsider).status_code,403)
+            oid=self.client.get("me",headers=outsider).json()["playerId"]
+            with self.assertRaises(HTTPException) as blocked:
+                issue(self.store,oid,uuid4(),None)
+            self.assertEqual(blocked.exception.status_code,403)
             with ThreadPoolExecutor(2) as pool:
                 a,b=list(pool.map(claim,[player,player]))
             self.assertEqual(a.json(),b.json())
