@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,24 @@ class CompetitionTests(unittest.TestCase):
 
     def ban(self):
         return self.client.post(self.action,headers=self.auth,json={"reason":"Invalid entry"})
+
+    def test_credit_failure_rolls_back_ban_and_trade_history(self):
+        a,b = self.card("a","first"), self.card("b","second")
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        with self.store.connect(write=True) as db:
+            db.execute("""CREATE TRIGGER fail_credit BEFORE INSERT ON trade_credits
+                          BEGIN SELECT RAISE(ABORT,'credit failure'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "credit failure"):
+            self.ban()
+        self.assertEqual(self.held("a"),{b})
+        self.assertEqual(self.held("b"),{a})
+        with self.store.connect(write=True) as db:
+            for table in ("competition_bans","trade_undo","trade_credits","award_reversals"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0],0)
+            db.execute("DROP TRIGGER fail_credit")
+        self.assertEqual(self.ban().json()["bonuses"],1)
+        self.assertEqual(self.held("b"),{b})
+
 
     def test_chain_independent_trade_late_sync_and_retry(self):
         a,b,c,d,e = [self.card(k,str(i)) for i,k in enumerate("abcbd")]

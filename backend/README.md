@@ -83,7 +83,7 @@ The isolated preview uses a browser-local practice seed. Reset preview clears op
 
 SQLite defaults to `~/.pvm-tcg/local.sqlite` outside the checkout. For a fresh sandbox pass the same `--db PATH` before each subcommand. Startup applies pending migrations and seeds the team. Migration 002 backfills pending and opened packs from their linked drops. A pack without source evidence aborts the upgrade and leaves the original database intact. Startup preserves existing data. The database enforces source and award uniqueness. Pack opening commits its timestamp and contents in one transaction. The pack_drops table can link multiple drops to a future award.
 
-Only the local command supplies drops. Previously issued fixture-zuk-v1 packs still grant Dragon Zuk (base-209). Real eligibility, pack composition, automated verification, event rosters and admin reversals remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
+The operator can provide synthetic drops through the CLI or fixture tracker. Previously issued fixture-zuk-v1 packs still grant Dragon Zuk (base-209). Real eligibility, pack composition, automated verification and locked event rosters remain open. Keep this server on loopback and out of public deployments. No live player data belongs in it.
 
 ## Planned drop ingestion
 
@@ -209,3 +209,26 @@ This checks stored sync progress. It does not probe HTTP availability or guarant
 The Chrome check in `tests/browser_check.py` installs 18 different neutral Studio exports in a temporary database and opens their packs. It records login-to-decoded-spread time on a desktop viewport and eight nine-card page turns at phone width with low power enabled. Chrome runs at 4× CPU slowdown. The check rejects full-face downloads before inspection, missing provenance stamps, and animated low-power turns. Timings include image decoding and two animation frames. Treat them as diagnostics because hosted runners vary.
 
 Before inviting players, repeat the check on a slower physical laptop and a phone using representative clan artwork. Try cold load, repeated page turns, inspection and flipping. Confirm text is readable, card counts stay consistent and the binder settles when untouched.
+
+## Discord sign-in
+
+Before upgrading, take a private backup with the previous version. Migrations 008 and 009 run on normal startup. Install the updated runtime requirements. This integration is optional. With no Discord settings, the existing password login continues unchanged.
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create or select an application. Under OAuth2, register the exact redirect URI `http://127.0.0.1:8001/api/v1/discord/callback` for local tests. Use the same host when opening the site. No bot or server permissions are required.
+2. Set `PVM_DISCORD_CLIENT_ID`, `PVM_DISCORD_CLIENT_SECRET` and `PVM_DISCORD_REDIRECT_URI` in the server process environment. Keep the secret out of the repo, chat, logs and frontend. There is no automatic .env loader. Restart the local server. Discord endpoints are absent unless all settings are configured. The server rejects incomplete configuration.
+3. New participants choose **Continue with Discord**. Existing users should sign in with their password and use **Profile → Link Discord** first. A Discord ID can belong to one local account only. Display names never trigger a merge. If someone accidentally created a second account, do not move their character or remove database records manually. Resolve the ownership conflict before enrollment.
+4. Verify the RuneScape character using the normal in-game code. The generated website username is shown with the instructions. New sessions reuse the same account, player, collection and draw seed. Any Discord user can initiate sign-in. Discord membership and clan eligibility are not verified by login.
+
+The server uses the [Discord authorization code flow](https://docs.discord.com/developers/topics/oauth2) with the identify scope, S256 PKCE and browser-bound state. It stores the Discord ID, account association and timestamps. OAuth access and refresh tokens are not stored. A short-lived, single-use cookie hands the browser a local session. Normal session tokens remain in memory. Reloading requires sign-in again. Recovery snapshots omit pending flows, handoffs, sessions and verification claims. Disable request query logging on any future proxy to keep callback codes out of logs. This setup is still for loopback testing.
+
+## Competition disqualification
+
+Configure the event with the existing `--event`, `--start` and `--end` options. The UTC interval identifies a competition. Keep its start and end fixed and do not overlap events. This version supports one configured competition at a time. Changing the event name alone does not reset a ban.
+
+Grant the verified organiser access with `python -m backend.local set-role "Test Hero" admin`. This grants cross-team competition access and the organiser's own team moderation rights. Switch to `moderator` or `member` to revoke admin rights. Ordinary team moderators cannot ban participants.
+
+In **Profile → Competition admin**, select a participant, inspect the impact, supply a reason and confirm. Existing bans show the actor ID, timestamp and reason. This is a permanent competition action. There is no automatic reinstatement.
+
+- The ban is tied to the verified player. The account, original collector, source and audit history remain. Opened and unopened packs earned from the start inclusive to the end exclusive are reversed. Late imports in the same interval are reversed automatically. Other dates remain intact. The banned player no longer ranks in the competition or has competition moderation access.
+- The internal swap ledger records two physical copies per exchange. It walks forward to find dependent swaps and unwinds them newest first. Unrelated trades remain. Each eligible participant affected by an undone trade receives one bonus token for that trade. Reversing a single award uses the same mechanism. The profile shows credits for the current event. There is no player exchange or spending UI yet.
+- Before enabling trading, settle token spending and refunds, abuse limits, locked hands, prize reconciliation and appeals. Already delivered in-game prizes require human review. Restoring a pre-ban backup also restores the older audit history. Reconcile all subsequent corrections before reopening the event.
