@@ -80,6 +80,7 @@ function packs(){
     ${packOriginLabel(p)}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  packControlsBusy(busy);
   if($('claimPilot'))$('claimPilot').onclick=()=>run(async()=>{
     await api('pilot/packs',null);
     await refresh();

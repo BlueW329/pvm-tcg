@@ -352,7 +352,9 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#eventBar")).to_contain_text("North")
                 player.click('[data-nav="packs"]')
                 fits(player)
-                player.click("#claimPilot")
+                with player.expect_response(lambda r:r.url.endswith("/pilot/packs") and r.request.method=="POST") as claim_response:
+                    player.click("#claimPilot")
+                assert claim_response.value.ok,claim_response.value.status
                 expect(player.locator("[data-open]")).to_have_count(10)
                 expect(player.locator("#claimPilot")).to_have_count(0)
                 player.locator("[data-open]").first.click()

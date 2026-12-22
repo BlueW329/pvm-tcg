@@ -73,11 +73,19 @@ async function api(path,body,blob=false){
   }
   return result;
 }
+// A refresh can publish the new event before it finishes loading inventory.
+// Controls rendered in that gap must not offer clicks that run() would ignore.
+function packControlsBusy(loading){
+  for(const button of main.querySelectorAll('#claimPilot,#spawnPacks,[data-open]')){
+    button.disabled=loading;
+  }
+}
 async function run(action){
   if(busy)return;
   busy=true;
   actionSeq++;
   eventControlsBusy(true);
+  packControlsBusy(true);
   const controls=['profile','reviewTeam','exit','refresh'].map($).filter(Boolean);
   for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
@@ -87,6 +95,7 @@ async function run(action){
   }finally{
     busy=false;
     eventControlsBusy(false);
+    packControlsBusy(false);
     for(const id of ['profile','reviewTeam','exit','refresh']){
       const el=$(id);
       if(el)el.disabled=false;
