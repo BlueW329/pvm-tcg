@@ -2,7 +2,7 @@
 
 **Start with one verified drop and two independent packs.** Prove that a captain can change team inventory without touching the player's collection. Every competitive feature depends on knowing exactly which cards the team owns.
 
-This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **No stage below is marked complete.**
+This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stage 1 complete. Next up is stage 2, paired issuance and recovery.**
 
 ## Dependency map
 
@@ -26,17 +26,17 @@ flowchart TD
 
 ## Decisions that unblock work
 
-The agreed direction is two databases, one personal pack and one team pack per qualifying drop, binder-first scoring, overlapping hand ranges, a maximum of one Joker and group-only spotlights. The following defaults are recommendations for the first rehearsal. Record the chosen answers here before their dependent stage.
+The agreed direction is two databases, one personal pack and one team pack per qualifying drop, binder-first scoring, overlapping hand ranges, a maximum of one Joker and group-only spotlights. Approved decisions are recorded below. Remaining proposals need a decision before their dependent stage.
 
-| Decide before | Question | Recommended first choice | Why it matters |
+| Decide before | Question | Decision or proposal | Why it matters |
 | --- | --- | --- | --- |
-| 2 | Do both packs contain the same designs? | Roll once at award time and store the result. Give each pack and copy its own ID. | A retry must reproduce both receipts. This also decides whether a team bonus changes a personal pull. |
-| 2 | Who opens the team pack? | Credit the team automatically. Let the player reveal their personal pack whenever they like. | An offline member cannot hold up a submission. This defines when cards count at deadlines. |
-| 2 | Which roster receives a delayed award? | Use the drop's UTC earn time. Hold an unassigned player's team entitlement until first assignment. After a transfer, earlier drops stay personal only, even when approved later. | A late approval must never credit the new team for an old drop. |
-| 2 | How do existing events migrate? | Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
+| 2 | Do both packs contain the same designs? | **Approved.** Roll once at award time and store the result. Give each pack and copy its own ID. | A retry must reproduce both receipts. This also decides whether a team bonus changes a personal pull. |
+| 2 | Who opens the team pack? | **Approved.** Credit the team automatically. Let the player reveal their personal pack whenever they like. | An offline member cannot hold up a submission. This defines when cards count at deadlines. |
+| 2 | Which roster receives a delayed award? | **Approved.** Use the drop's UTC earn time. Hold an unassigned player's team entitlement until first assignment. After a transfer, earlier drops stay personal only, even when approved later. | A late approval must never credit the new team for an old drop. |
+| 2 | How do existing events migrate? | **Approved.** Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
 | 3 | Can a bonus draw bypass a boss's ranks? | Keep ordinary and bonus draws in the encounter pool. Define Croesus separately. Resolve Ace, AoD and Amascut overlap before freezing a table. | An unrestricted bonus can remove the need to target bosses. |
 | 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Decide how to unwind counterpart payments and compensate affected teams before enabling trades. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
-| 5 | Who can spend copies? | Captains use a shared team budget and team copies. Keep personal actions isolated. Decide whether to protect the last original of a design. | Trading, forging and hand submission must agree on available copies. |
+| 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Last-copy protection remains open. | Trading, forging and hand submission must agree on available copies. |
 | 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
 | 6 | How does a hand affect standings and the next legal hand? | Trial overlapping material bands for round ranking, with a small placement bonus added to binder points. Compare direct points in simulation. Define the floor, repeats, partial hands and ties explicitly. | A bonus for five of a kind does not by itself change which hands are legal next round. |
 | 7 | When is a result final? | Publish UTC submission, review and appeal cutoffs. Settle from a recorded snapshot after review. Require an audited correction to change a final result. | Decide how a late approval can affect a submitted hand before the first live round. |
@@ -45,9 +45,9 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 ### 1 · Define the award and roster rules
 
-**Start now.** Extend the [single-drop fixture](../tests/fixtures/collection.json) with a separate league example. Use two teams and a player who moves between them. Record drop ID, earn time, approval time, event, roster history, rule version, both pack IDs and copy origins. Include first assignment, delayed approval and reversal. Keep the original fixture for compatibility.
+**Complete for the rules and fixture.** See the [organiser guide](league-awards.md), [two-team timeline](../tests/fixtures/league-awards.json) and [executable checks](../backend/test_league_awards.py). The original [single-drop fixture](../tests/fixtures/collection.json) remains intact. My binder also offers an event-only filter for existing collections.
 
-**Pass when** each example has exact expected personal and team holdings before and after the action. An organiser can tell which team gets a drop without reading implementation code.
+**Exit check passed.** The example records exact holdings after each action, including first assignment, delayed approval, automatic credit, personal opening, return moves and reversals. Repeat the timeline against persistent storage in stage 2.
 
 ### 2 · Issue and recover two packs
 

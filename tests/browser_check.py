@@ -360,6 +360,9 @@ def check_pilot(browser,tmp):
                 player.locator("[data-open]").first.click()
                 player.click("#find")
                 expect(player.locator("#book .card")).to_have_count(1)
+                player.click('[data-period="event"]')
+                expect(player.locator('[data-period="event"]')).to_have_attribute("aria-pressed","true")
+                expect(player.locator("#book .card")).to_have_count(1)
                 for width in (320,390,768,1280):
                     player.set_viewport_size({"width":width,"height":812})
                     fits(player)

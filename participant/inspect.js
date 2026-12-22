@@ -82,7 +82,9 @@ function inspect(c,copies,reveal=false,uid=null){
   }
   if(reveal&&flip)stageReveal(flip,c);
   if(reveal){
-    $('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
+    $('find').onclick=()=>{
+      if(eventOnly&&!personalCopies().get(c.id)?.some(copy=>copy.id===uid))eventOnly=false;
+      modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
     if($('openNext'))$('openNext').onclick=()=>run(async()=>{
       const nextPack=data.packs[0];
       if(nextPack)await openPackAndInspect(nextPack);

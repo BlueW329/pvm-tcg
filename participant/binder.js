@@ -30,9 +30,24 @@ function buildBinderEntries(owned){
   }
   return entries;
 }
+let eventOnly=false;
+function personalCopies(active=activeEvent()){
+  if(!eventOnly||!active)return data.personal;
+  // Event names can repeat. Match the same UTC earn window as team standings.
+  const start=Date.parse(active.start),end=Date.parse(active.end);
+  const result=new Map();
+  for(const [design,copies] of data.personal){
+    const matches=copies.filter(copy=>{
+      const earned=Date.parse(copy.earnedAt);
+      return start<=earned&&earned<end;
+    });
+    if(matches.length)result.set(design,matches);
+  }
+  return result;
+}
 function binder(){
-  const owned=data[section];
   const active=activeEvent();
+  const owned=section==='personal'?personalCopies(active):data.team;
   if(section==='team'&&active&&(active.banned||!active.team)){
     const message=active.banned?'Competition access revoked':!active.submitted?
       (active.open?'Register to join a team':'You did not register for this event'):'Waiting for team assignment';
@@ -57,9 +72,13 @@ function binder(){
     ?`<span><b>${bossesCovered}</b> / 52 bosses · <b>${standard}</b> / 260 cards</span><meter min="0" max="52" value="${bossesCovered}"></meter>`
     :`<span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter>`;
   const deckOptions=['All',...decks];
+  const scope=section==='personal'&&active?`<div class="filterPills" role="group" aria-label="Collection period">
+    <button data-period="all" aria-pressed="${!eventOnly}">All events</button>
+    <button data-period="event" aria-pressed="${eventOnly}">This event</button></div>`:'';
+  const personalLabel=eventOnly&&active?esc(active.name)+' · Earned during this event':'All events · Cards you currently hold';
   main.innerHTML=heading(`<div class="progress">${progressLabel}</div>`)+
-    `<p class="scopeHint">${section==='personal'?'All events · Cards you currently hold':active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
-    <div class="toolbar">
+    `<p class="scopeHint">${section==='personal'?personalLabel:active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
+    ${scope}<div class="toolbar">
       <label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${deckOptions.map(d=>`<option value="${d}" ${d===deck?'selected':''}>${d==='All'?'All Tiers (Bingo)':d}</option>`).join('')}</select>${icon('down')}</label>
       <div class="filterPills" role="group" aria-label="Filter slots">
         <button type="button" data-filter="all" aria-pressed="${binderFilter==='all'}">All (${rawEntries.length})</button>
@@ -71,6 +90,14 @@ function binder(){
       <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div>
     </div>
     <div id="book" aria-label="${deck==='All'?'All Tiers':deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
+  for(const button of main.querySelectorAll('[data-period]')){
+    button.onclick=()=>{
+      eventOnly=button.dataset.period==='event';
+      if(binderFilter!=='all'||binderQuery)page=0;
+      binder();
+      main.querySelector('[data-period="'+button.dataset.period+'"]').focus();
+    };
+  }
   $('deck').onchange=e=>{deck=e.target.value;page=0;binder();$('deck').focus()};
   for(const pill of main.querySelectorAll('[data-filter]')){
     pill.onclick=()=>{binderFilter=pill.dataset.filter;page=0;binder()};

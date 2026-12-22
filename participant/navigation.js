@@ -111,7 +111,7 @@ function discordStart(){
 function login(){
   releaseDropImages($('dropsWorkspace'));
   clearInterval(hiscoreTimer);hiscoreTimer=0;
-  selectedEvent='';eventList=[];$('eventBar').hidden=true;
+  eventOnly=false;selectedEvent='';eventList=[];$('eventBar').hidden=true;
   $('nav').replaceChildren();$('profile').hidden=true;
   main.innerHTML=`<form><small>${pilot?'PRIVATE PILOT':'CLAN COLLECTION'}</small><h1>Sign in</h1>
     ${pilot?'<p>For invited players. Try test packs, binders and team standings. Live drops are off.</p>':''}
@@ -254,14 +254,15 @@ function go(key,pushHistory=true){
       }else page=0;
     }
   }else if(key==='personal'&&data.personal?.size){
+    const owned=personalCopies();
     if(deck==='All'){
-      const firstStd=cards.find(c=>c.number<=260&&data.personal.has(c.id));
-      if(firstStd&&!cards.some(c=>c.number<=260&&Math.floor((c.slot-1)/pages())===page&&data.personal.has(c.id))){
+      const firstStd=cards.find(c=>c.number<=260&&owned.has(c.id));
+      if(firstStd&&!cards.some(c=>c.number<=260&&Math.floor((c.slot-1)/pages())===page&&owned.has(c.id))){
         page=Math.floor((firstStd.slot-1)/pages());
       }
     }else{
-      const first=cards.find(c=>data.personal.has(c.id)&&c.deck===deck)||cards.find(c=>data.personal.has(c.id));
-      if(first&&!cards.some(c=>c.deck===deck&&Math.floor((c.slot-1)/pages())===page&&data.personal.has(c.id))){
+      const first=cards.find(c=>owned.has(c.id)&&c.deck===deck)||cards.find(c=>owned.has(c.id));
+      if(first&&!cards.some(c=>c.deck===deck&&Math.floor((c.slot-1)/pages())===page&&owned.has(c.id))){
         deck=first.deck;page=Math.floor((first.slot-1)/pages());
       }
     }

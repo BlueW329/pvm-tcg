@@ -1,0 +1,29 @@
+{
+  "purpose": "Synthetic two-pack event. Read steps in commit order. Expected columns are pending personal packs, opened personal copies, Red copies, Blue copies.",
+  "event": {"id":"spring", "start":"2090-01-01T00:00:00Z", "end":"2090-01-15T00:00:00Z", "rule":"dual-v1"},
+  "player":"player-a",
+  "teams":["Red","Blue"],
+  "source":"fixture",
+  "drops":{
+    "d1":{"earned":"2090-01-01T10:00:00Z","personal":"p1","team":"t1","designs":["base-209","base-209"]},
+    "d2":{"earned":"2090-01-02T09:00:00Z","personal":"p2","team":"t2","designs":["base-005"]},
+    "d3":{"earned":"2090-01-02T11:00:00Z","personal":"p3","team":"t3","designs":["base-057"]},
+    "d4":{"earned":"2090-01-03T11:00:00Z","personal":"p4","team":"t4","designs":["base-001"]}
+  },
+  "steps":[
+    {"at":"2090-01-01T10:01:00Z","approve":"d1","expect":[["p1"],[],[],[]]},
+    {"at":"2090-01-01T10:02:00Z","assign":"Red","expect":[["p1"],[],["t1/0","t1/1"],[]]},
+    {"at":"2090-01-01T10:03:00Z","open":"p1","expect":[[],["p1/0","p1/1"],["t1/0","t1/1"],[]]},
+    {"at":"2090-01-02T10:00:00Z","assign":"Blue","expect":[[],["p1/0","p1/1"],[],[]]},
+    {"at":"2090-01-02T10:01:00Z","approve":"d2","expect":[["p2"],["p1/0","p1/1"],[],[]]},
+    {"at":"2090-01-02T11:01:00Z","approve":"d3","expect":[["p2","p3"],["p1/0","p1/1"],[],["t3/0"]]},
+    {"at":"2090-01-02T11:02:00Z","approve":"d3","expect":[["p2","p3"],["p1/0","p1/1"],[],["t3/0"]]},
+    {"at":"2090-01-02T11:03:00Z","open":"p3","expect":[["p2"],["p1/0","p1/1","p3/0"],[],["t3/0"]]},
+    {"at":"2090-01-02T11:04:00Z","reverse":"d3","expect":[["p2"],["p1/0","p1/1"],[],[]]},
+    {"at":"2090-01-02T11:05:00Z","reverse":"d3","expect":[["p2"],["p1/0","p1/1"],[],[]]},
+    {"at":"2090-01-03T11:00:00Z","approve":"d4","expect":[["p2","p4"],["p1/0","p1/1"],[],["t4/0"]]},
+    {"at":"2090-01-03T11:00:00Z","assign":"Red","expect":[["p2","p4"],["p1/0","p1/1"],[],[]]},
+    {"at":"2090-01-03T11:01:00Z","open":"p2","expect":[["p4"],["p1/0","p1/1","p2/0"],[],[]]},
+    {"at":"2090-01-03T11:02:00Z","reverse":"d4","expect":[[],["p1/0","p1/1","p2/0"],[],[]]}
+  ]
+}

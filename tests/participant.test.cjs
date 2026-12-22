@@ -231,3 +231,24 @@ test('reforge preview, cancellation and server receipt for a non-captain',async(
   assert.equal(calls,1);
   assert.match(nodes.get('detail').innerHTML,/REFORGED/);
 });
+
+test('personal event filter scopes copies by earn time and preserves all-time inventory',()=>{
+  const {env}=dropsHarness();
+  const active={name:'Repeated name',start:'2090-01-01T00:00:00Z',end:'2090-01-15T00:00:00Z'};
+  const copies=[
+    {designId:'a',id:'late-open',earnedAt:'2089-12-31T23:59:59Z',openedAt:active.start,event:active.name},
+    {designId:'a',id:'start',earnedAt:active.start},
+    {designId:'b',id:'end',earnedAt:active.end,event:active.name},
+    {designId:'c',id:'last',earnedAt:'2090-01-14T23:59:59.999Z'}
+  ];
+  env.personal=env.indexCopies(copies);
+  vm.runInNewContext('data={personal};',env);
+  assert.equal(env.personalCopies(active),env.personal);
+  vm.runInNewContext('eventOnly=true;',env);
+  const filtered=env.personalCopies(active);
+  assert.deepEqual([...filtered.keys()],['a','c']);
+  assert.equal(filtered.get('a').length,1);
+  assert.equal(filtered.get('a')[0].id,'start');
+  assert.equal(env.personalCopies(null),env.personal);
+  assert.equal(env.personal.get('a').length,2);
+});
