@@ -8,7 +8,13 @@ Plan for 15 teams, roughly seven players each, 14 days and about 100 qualifying 
 
 Most points should come from filling five 52-slot material binders, from Bronze through Dragon. Keep teams close enough for a good hand to change a close finish. Captains coordinate boss targets and trades and submit one blind hand roughly every three days, with deadlines on days 3, 6, 9, 12 and 14. The final round is shorter. Captains share their team's result. Ordinary players do not need a separate daily task.
 
-The scoring formula is open. Decide how much each distinct slot, completed binder and owned Prismatic should be worth, whether to count current holdings or discoveries, and when to freeze results. Watch for a single missing slot deciding a large completion bonus. Counting every discovery could let teams pass the same rare card around for permanent credit.
+## Team composition from signups
+
+Balance teams using the [existing competition signup workflow](../backend/README.md#website-events). The [event and registration tables](../backend/migrations/011_events.sql) store custom questions, answers and team assignments. The [event service](../backend/events.py) provides an organiser-only export and supports manual assignment. Automatic balancing is still open.
+
+Ask which bosses people can lead, join or want to learn, when they can play together and how much time they expect to spend on active and AFK encounters. Review **Events → Download registrations (.json)** before using **Manage teams**. Check availability overlap and backup coverage for critical boss pools. Seven individually capable players can still lack a viable group if their schedules never overlap. Keep private responses out of Git.
+
+Build the personal and team pack loop first. See the [balance checklist](league-balance.md) for experiments to run once it works.
 
 ## Encounter rewards and spotlights
 
@@ -25,15 +31,15 @@ Give each encounter a recognisable rank or narrow rank pool. Draw the suit from 
 
 One alternative makes Amascut the exclusive source of Kings and Queens. Compare that with the shared high-rank pool above. Specify how AoD's two pools interact, where Aces come from and whether rank 1 means Ace. An Ace earned at an AFK boss could also complete a royal. Check every intended rank and material combination for reachability before publishing the table. Preserve permanent catalogue IDs.
 
-Rotate spotlight days among group bosses to improve rarity and encourage teams to play together. Define the boosted materials, UTC windows and whether the bonus applies to Jokers. Use drop time so review delays and stockpiling unopened packs cannot change the reward. Compare rewards per player-hour, including group size and individual loot eligibility.
+Limit spotlight days to group encounters. Start with Amascut and Angel of Death, with Raids as another candidate. Rotate rarity boosts to encourage teams to play together. Define the boosted materials, UTC windows and whether the bonus applies to Jokers. Use drop time so review delays and stockpiling unopened packs cannot change the reward. Compare rewards per player-hour, including group size and individual loot eligibility.
 
 ## Poker and Jokers
 
-The lowest ordinary material played sets the hand's rarity. Higher rarity should beat lower rarity. Specify whether this applies across all poker categories or only within a category. Test a Dragon single against a Bronze royal and a Rune pair against a Steel straight flush. The current game accepts partial hands, so this decision matters.
+The lowest ordinary card sets the material for the whole hand. Four Dragon cards and one Steel card score within the Steel range. Poker strength determines where the hand falls within its range. Adjacent ranges overlap so a strong lower-tier hand can beat a weak higher-tier hand. Illustrative bands are Bronze 2–25, Steel 15–45 and Mithril 30–55. Rune and Dragon remain open. Decide whether the result feeds placement or adds points directly.
 
-Keep the permanent floor, repeat restrictions and one-round copy cooldown under review together. Decide whether the floor compares the same values as round placement. A high finish should leave a deliberate path for the next round.
+Allow at most one Prismatic Joker per hand. Four cards of one rank plus the Joker can make five of a kind. If the weakest ordinary card is Bronze, this is a Bronze five of a kind. A possible bonus is double the standard points for that tier. Define the base and test its effect before adopting it. The Joker does not promote the hand to Prismatic. Target about half of teams naturally finding at least one Joker over the event.
 
-Allow at most one Prismatic Joker per hand. Four natural cards of one rank plus the Joker should enable five of a kind. Decide its position relative to a royal, whether the Joker contributes to the material floor or repeat test, and whether it earns binder ownership points too. Target about half of teams naturally finding at least one Joker over the event. A Joker should be a memorable option without deciding the entire competition.
+The existing permanent floor compares poker strength, and its repeat check compares every sorted material, including the Joker. Changing points alone would leave the old restrictions in place. Test a legal follow-up after an early Bronze five of a kind. Decide separately how playing a card affects future use and binder credit.
 
 ## Ownership, trades and reforging
 
@@ -41,15 +47,19 @@ Prefer captains trading for the team with a shared token budget. An alternative 
 
 Aim for about 10% natural Dragon completion toward the end, with 10–25% as the range to explore before trading. Dragon duplicates are mainly trade goods. Track natural pulls, reforges and trades separately. Record both raw completion and completion after reforging without trades.
 
-Personal and team binders currently show the same physical copies in different views. A team transfer keeps earlier cards personal only. While on the same team, trades can still change an individual's holdings and reforging consumes shared copies. Independent competitive inventory remains an open option.
+**Design decision for the next implementation.** Each qualifying drop awards two packs, one personal and one competitive. Store individual and team ownership in separate databases. Captains trade and reforge team cards while personal souvenirs remain intact. The playable prototype still shares physical copies between views.
 
-Consider allowing a reforge only if at least one original natural copy of each spent design remains. Decide who must retain it, the player or the team, and whether reserved copies qualify. Three identical inputs would then need four copies in the protected inventory. For a mixed recipe, protect every affected design. Keep the existing single-generation restriction. This safeguard alone does not protect a player's last card from a captain's trade.
+Give both packs the same source drop reference and distinct identities. Each database should recognise a retry, so a failed second award can be repaired without duplicating the first. Trace both awards during corrections, backup and restore. At 1,400 qualifying drops per team, the team economy receives 1,400 packs and members collectively receive another 1,400 personal packs.
+
+Decide whether the two packs mirror their draws or roll independently and who opens the team pack. Preserve the transfer rule. Earlier cards remain personal only, even after a return move. The new team receives only later qualifying acquisitions. Resolve what happens when a contributed team copy has already been spent or traded before a move.
+
+Retain single-generation reforging. Matching inputs are expected to be scarce. Test that assumption separately for identical designs and mixed designs of one material in the pooled team inventory. Keeping one natural copy of each spent design is an optional binder safeguard.
 
 ## Drop verification roadmap
 
 Aim for automatic plugin tracking, with manual submission as a permanent fallback for mobile and missed drops. Let submitters fill in the details. Explore OCR later to reduce typing. Investigate matching Adventurer's Log entries against the character, item and approximate screenshot time for provisional approval. Verify coverage, time precision, delays, duplicate handling and mobile support with real examples first. Send uncertain matches to reviewers and prevent a plugin report and a screenshot from awarding the same drop twice. Define a review grace period and how late approvals affect hand deadlines and final standings.
 
-## Balance review and tests to run
+## Reference calculations
 
 These are estimates and suggested experiments. No new odds or scoring rules have been adopted.
 
