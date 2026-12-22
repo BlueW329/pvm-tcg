@@ -25,6 +25,7 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Broken database references")
         required = {
+            "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",

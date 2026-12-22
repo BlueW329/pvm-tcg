@@ -36,10 +36,12 @@ $('close').onclick=()=>modal.close();
 $('lite').onclick=()=>{
   lite=!lite; document.body.classList.toggle('lite',lite); $('lite').setAttribute('aria-pressed',String(lite));
 };
-async function api(path,body){
+async function api(path,body,blob=false){
+  const multipart=body instanceof FormData;
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
-    headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
-    body:body?JSON.stringify(body):undefined});
+    headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body&&!multipart?{'Content-Type':'application/json'}:{})},
+    body:multipart?body:body?JSON.stringify(body):undefined});
+  if(blob&&res.ok)return res.blob();
   if(res.status===204)return;
   const result=await res.json().catch(()=>({detail:'Service unavailable. Try again.'}));
   if(!res.ok){
@@ -197,11 +199,13 @@ async function competitionPanel(){
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
     <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
+    ${event.id?'<button id="claimAdmin">Drop verifiers &amp; evidence</button>':''}
     <button id="reviewEvent" class="gold">Review event awards</button>
     <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`);
   const target=$('target'),impact=$('impact');
+  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin());
   $('reviewEvent').hidden=!event.id;
   $('reviewEvent').onclick=()=>reviewAwards(event);
   $('teamsOpen').onclick=()=>run(manageTeams);
@@ -660,7 +664,7 @@ function inspect(c,copies,reveal=false,uid=null){
         if(inspector.open)inspectUID(output,copy.id,c);
       }
       if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
-      $('origin').textContent=[copy.event,copy.source].filter(Boolean).join(' · ');
+      $('origin').textContent=[copy.event,copy.source,copy.dropItem,copy.verifiedBy&&('Verified by '+copy.verifiedBy+' · '+utc(copy.verifiedAt)),copy.submissionId&&('Submission '+copy.submissionId)].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
     const index=uid?found.findIndex(x=>x.id===uid):-1;

@@ -68,6 +68,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
 
     identify = install_accounts(app, store, tokens, discord, event, pilot_ids)
     install_events(app,store,identify,event,registration_dir)
+    from backend.claims import install_claims
+    install_claims(app,store,identify)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
     install_audit(app,store,identify,event)

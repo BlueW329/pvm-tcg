@@ -372,6 +372,41 @@ def check_pilot(browser,tmp):
                 expect(lead.locator("#awards")).to_contain_text("Rehearsal correction")
                 player.click("#refresh")
                 expect(player.locator("#book .card")).to_have_count(0)
+                player.set_viewport_size({"width":360,"height":812})
+                player.click("#dropsOpen")
+                player.click("#submitDrop")
+                player.select_option('#dropForm [name=encounter]',"tzkal-zuk")
+                player.fill('#dropForm [name=item]',"Sword fragment")
+                player.evaluate("""async () => {
+                  const c=document.createElement("canvas");
+                  const image=await new Promise(r=>c.toBlob(r));
+                  for(const type of ["paste","drop"]){
+                    const data=new DataTransfer();
+                    data.items.add(new File([image],"test.png",{type:"image/png"}));
+                    if(type==="paste")document.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data}));
+                    else document.querySelector("#dropZone").dispatchEvent(new DragEvent("drop",{dataTransfer:data}));
+                  }
+                }""")
+                expect(player.locator("[data-remove]")).to_have_count(2)
+                player.locator("[data-remove]").last.click()
+                fits(player)
+                player.click('#dropForm [type=submit]')
+                expect(player.locator("#reviewStatus")).to_contain_text("Sent for review")
+                player.click("#close")
+                lead.click("#close")
+                lead.click("#dropsOpen")
+                lead.click('[data-claims="queue"]')
+                lead.click("[data-claim]")
+                lead.wait_for_function("document.querySelector('#proofs img')?.naturalWidth>0")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click('#judge [value=approve]')
+                expect(lead.locator(".drops")).to_contain_text("No submissions")
+                player.click("#refresh")
+                expect(player.locator('[data-nav="packs"] b')).to_have_text("10")
+                lead.click("#verifiers")
+                expect(lead.locator(".drops")).to_contain_text("approved")
+                expect(lead.locator("#cleanup")).to_have_count(0)
+                print("PASS mobile paste, drag and drop, private review, approval, award and retention guard")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:

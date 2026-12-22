@@ -1,5 +1,10 @@
 pilot.example.org {
-    request_body {
+    @screenshots path /api/v1/claims/upload
+    @ordinary not path /api/v1/claims/upload
+    request_body @screenshots {
+        max_size 159MB
+    }
+    request_body @ordinary {
         max_size 128KB
     }
     reverse_proxy 127.0.0.1:8001
