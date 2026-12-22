@@ -59,7 +59,7 @@ def approve(store, username, sender, code, team):
         db.execute("DELETE FROM link_requests WHERE name=?", (claim["name"],))
 
 
-def install_accounts(app, store, fixture_tokens, discord=None, event=None):
+def install_accounts(app, store, fixture_tokens, discord=None, event=None, pilot_ids=None):
     router = APIRouter(prefix="/api/v1")
 
     def limit(request: Request):
@@ -108,15 +108,15 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
     def account(token: str = Depends(bearer)):
         with store.connect() as db:
             row = db.execute("""
-                SELECT a.username,a.playerId,v.name AS character
+                SELECT a.username,a.playerId,v.name AS character,i.discord_id
                 FROM sessions s JOIN accounts a ON a.username=s.username JOIN discord_identities i ON i.username=a.username
                 LEFT JOIN characters c ON c.playerId=a.playerId
                 LEFT JOIN verified_names v ON v.characterId=c.id
                 WHERE s.digest=? AND s.expires>?
             """, (digest(token), int(time()))).fetchone()
-        if not row:
+        if not row or (pilot_ids is not None and row["discord_id"] not in pilot_ids):
             raise HTTPException(401, "Sign in required")
-        return dict(row)
+        return {key:row[key] for key in ("username","playerId","character")}
 
     @router.get("/me")
     def me(user=Depends(account),event=Depends(selected_event)):
@@ -172,7 +172,7 @@ def install_accounts(app, store, fixture_tokens, discord=None, event=None):
 
     if discord:
         from backend.discord_login import install_discord
-        install_discord(router, store, discord, limit, issue, cookie_name)
+        install_discord(router, store, discord, limit, issue, cookie_name, pilot_ids)
     install_recovery(router,store,account,identify,limit)
     app.include_router(router)
     return identify

@@ -1,5 +1,7 @@
 # Local collection server
 
+For invited testers use the [private pilot service](../deploy/README.md) with its own database. The following commands are for local development.
+
 Run from the repository root with Python 3.12. This is a local development service for the [synthetic example](../tests/fixtures/collection.json). It does not contact RuneScape. The studio and binder demos still work independently.
 
 ```sh
@@ -253,7 +255,7 @@ In **Profile → Competition admin**, select a participant, inspect the impact, 
 
 Open **Profile → Competition admin → View competition audit**. Only competition admins can read this cross-team view. It lists team moves, bans, reversed packs and swaps in the configured competition, ordered by the most recent change in UTC. An undone swap shows the original trade time and who received each bonus token. A pack reversal identifies the recorded actor, which may be the admin whose ban automatically rejected a late award.
 
-Search by character, card title, reason or exact record ID. Expand a swap and choose **Trace this copy** to see just that physical card's swaps and any pack reversal. A valid payment can appear in both reversed and kept trades. The award label describes its current validity. Names and titles are current display values. Expand **Record IDs and exact time** for stable references. This is a read-only view over the existing ledgers. The legacy **Review team awards** tool is available only outside web competitions.
+Search by character, card title, reason or exact record ID. Expand a swap and choose **Trace this copy** to see just that physical card's swaps and any pack reversal. A valid payment can appear in both reversed and kept trades. The award label describes its current validity. Names and titles are current display values. Expand **Record IDs and exact time** for stable references. This is a read-only view over the existing ledgers. For web competitions, admins can use **Events → Manage → Review event awards** to correct one award in the selected event. The legacy **Review team awards** tool is available only outside web competitions.
 
 ### Managing teams and ownership
 

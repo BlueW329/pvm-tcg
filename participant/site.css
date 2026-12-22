@@ -257,3 +257,44 @@ form .remember{display:flex;align-items:center;font-size:14px;cursor:pointer}
 .copyRecord dt{color:#abc0d4;font-size:12px;margin-top:8px}
 .copyRecord dd{margin:2px 0 0}
 .copyRecord code{display:block;color:#f2dfb6;font-size:12px;user-select:all}
+
+/* Pilot navigation and collection scope */
+.scopeHint{color:var(--muted);font-size:14px;line-height:1.55;margin:-8px 0 16px}
+#eventBar:not([hidden]){border-bottom:1px solid var(--line);font-size:14px}
+#eventBar button,.events button,#detail>button,.history button,#awardBack{min-height:40px}
+#eventBar button,.events button,#claimPilot{flex-shrink:0}
+#eventBar span{max-width:60ch}
+#reviewStatus:not(:empty){border-left:3px solid var(--gold);padding:10px 12px;color:#ffe5bd;background:#182537}
+#awardBack{color:var(--gold)}
+#reviewEvent{display:block;margin:10px 0}
+#detail>button{display:block;margin:10px auto}
+#exit{margin-top:20px}
+#close{background:#101d2c;border-radius:50%;height:36px;width:36px;line-height:1}
+#detail h2,.panel h2{overflow-wrap:anywhere}
+#detail h2{padding:0 12px}
+#detail form,#detail form label,#detail form input{min-width:0}
+button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid #ffdc92;outline-offset:3px}
+#status{max-width:min(90vw,540px)}
+@media(max-width:980px) and (min-width:721px){
+  .bar{flex-wrap:wrap;padding:8px 4% 0;gap:0}
+  nav{order:3;justify-content:space-between;width:100%}
+  nav button{height:48px}
+}
+@media(max-width:520px){
+  #modal{padding:24px 16px 18px}
+  #detail h2{font-size:24px}
+  #detail select,#detail input,#detail textarea,main input{font-size:16px}
+  #eventBar:not([hidden]){font-size:13px;gap:8px;padding:8px}
+  #eventBar button{padding:6px 9px}
+  #eventBar span{flex:1}
+  .scopeHint{font-size:13px}
+  .toolbar{flex-wrap:wrap}
+  .pages{gap:6px}
+  .pages button,#refresh{height:40px;width:40px}
+  .heading{flex-wrap:wrap}
+  .packTester{flex-wrap:wrap}
+  .progress{max-width:124px}
+  .packTester div{min-width:0}
+  .packTester button{white-space:normal}
+  .panel small{letter-spacing:.7px}
+}

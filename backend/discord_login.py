@@ -65,7 +65,7 @@ def resolve(db, uid, now):
     return username
 
 
-def install_discord(router, store, config, limit, issue, cookie_name):
+def install_discord(router, store, config, limit, issue, cookie_name, pilot_ids=None):
     import base64
     import hashlib
     import sqlite3
@@ -106,6 +106,8 @@ def install_discord(router, store, config, limit, issue, cookie_name):
             return failed
         try:
             uid = config.identity(code,verifier)
+            if pilot_ids is not None and uid not in pilot_ids:
+                return RedirectResponse("/?discord=invite",303,headers=HEADERS)
             ticket = secrets.token_urlsafe(32)
             now = int(time())
             with store.connect(write=True) as db:

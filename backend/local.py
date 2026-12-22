@@ -53,21 +53,27 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, discord=None, registration_dir=None):
+def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, discord=None, registration_dir=None,
+             pilot_ids=None,public_host=None):
+    if pilot_ids is not None and (not pilot_ids or not discord or not public_host or tokens or test_packs or tracker or event):
+        raise ValueError("Pilot requires invited accounts, Discord and a public host, without local fixtures")
     app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[public_host] if pilot_ids is not None else ["127.0.0.1", "localhost"])
 
     @app.exception_handler(RequestValidationError)
     async def invalid_body(request, exc):
         # FastAPI defaults can echo raw credentials in validation errors.
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
 
-    identify = install_accounts(app, store, tokens, discord, event)
+    identify = install_accounts(app, store, tokens, discord, event, pilot_ids)
     install_events(app,store,identify,event,registration_dir)
     install_moderation(app, store, identify, event)
     install_competition(app,store,identify,event)
     install_audit(app,store,identify,event)
+    if pilot_ids is not None:
+        from backend.pack_tester import install_pilot_packs
+        install_pilot_packs(app,store,identify)
     if test_packs:
         from backend.pack_tester import install_pack_tester
         install_pack_tester(app, store, identify, event)
@@ -105,6 +111,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         mode = 'data-mode="server"' + (' data-tracker="fixture"' if tracker else '')
         if discord:
             mode += ' data-discord="enabled"'
+        if pilot_ids is not None:
+            mode += ' data-pilot="enabled"'
         if test_packs:
             mode += ' data-test-packs="enabled"'
         return HTMLResponse(html.replace('data-mode="demo"', mode))
@@ -129,7 +137,11 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         header, encoded = row[0].split(",", 1)
         return Response(base64.b64decode(encoded), media_type=header[5:].split(";")[0])
 
-    for directory in ("studio", "renderer", "assets/frames", "website"):
+    if pilot_ids is not None:
+        @app.get("/participant/index.html")
+        def no_preview():
+            raise HTTPException(404,"Preview disabled")
+    for directory in (("renderer",) if pilot_ids is not None else ("studio", "renderer", "assets/frames", "website")):
         app.mount("/" + directory, StaticFiles(directory=ROOT / directory, html=True))
 
     app.mount("/participant", StaticFiles(directory=ROOT / "participant"))

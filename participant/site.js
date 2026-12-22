@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const main=$('main'), modal=$('modal'), detail=$('detail');
+const pilot=document.documentElement.dataset.pilot==='enabled';
 const demo=document.documentElement.dataset.mode==='demo';
 const narrow=matchMedia('(max-width: 720px)'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let token='', user, cards, preview, data, page=0, deck='Bronze', section='personal', group='players';
@@ -25,7 +26,12 @@ function status(msg){
   clearTimeout(notice); $('status').textContent=msg; $('status').hidden=false;
   notice=setTimeout(()=>$('status').hidden=true,4200);
 }
-function show(html){detail.innerHTML=html;if(!modal.open)modal.showModal()}
+function show(html){
+  detail.innerHTML=html;
+  modal.setAttribute('aria-label',detail.querySelector('h2')?.textContent||'Details');
+  if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
+}
 $('close').onclick=()=>modal.close();
 $('lite').onclick=()=>{
   lite=!lite; document.body.classList.toggle('lite',lite); $('lite').setAttribute('aria-pressed',String(lite));
@@ -35,7 +41,7 @@ async function api(path,body){
     headers:{...(selectedEvent?{'X-PvM-Event':selectedEvent}:{}),...(discordEnabled?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined});
   if(res.status===204)return;
-  const result=await res.json();
+  const result=await res.json().catch(()=>({detail:'Service unavailable. Try again.'}));
   if(!res.ok){
     if(res.status===401&&(token||user)){token='';user=null;data=null;modal.close();login()}
     throw Error(result.detail||'Request failed');
@@ -45,12 +51,17 @@ async function api(path,body){
 async function run(action){
   if(busy)return;
   busy=true;
+  eventControlsBusy(true);
   const controls=['profile','reviewTeam','exit'].map($).filter(Boolean);
   for(const control of controls)control.disabled=true;
   try{await action()}catch(error){
-    if(modal.open&&$('reviewStatus'))$('reviewStatus').textContent=error.message;
+    if(modal.open&&$('reviewStatus')){$('reviewStatus').textContent=error.message;$('reviewStatus').scrollIntoView({block:'nearest'})}
     else status(error.message)
-  }finally{busy=false;for(const control of controls)control.disabled=false}
+  }finally{
+    busy=false;
+    eventControlsBusy(false);
+    for(const control of controls)control.disabled=false;
+  }
 }
 const discordEnabled=document.documentElement.dataset.discord==='enabled';
 function discordStart(){
@@ -186,10 +197,13 @@ async function competitionPanel(){
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
     <p id="reviewStatus" role="status"></p>
     <button class="gold" id="teamsOpen">Manage teams</button> <button id="auditOpen">View competition audit</button>
+    <button id="reviewEvent" class="gold">Review event awards</button>
     <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`);
   const target=$('target'),impact=$('impact');
+  $('reviewEvent').hidden=!event.id;
+  $('reviewEvent').onclick=()=>reviewAwards(event);
   $('teamsOpen').onclick=()=>run(manageTeams);
   $('auditOpen').onclick=()=>run(()=>auditPanel(event));
   target.onchange=()=>{
@@ -234,7 +248,8 @@ async function competitionPanel(){
 function login(){
   selectedEvent='';eventList=[];$('eventBar').hidden=true;
   $('nav').replaceChildren();$('profile').hidden=true;
-  main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>Sign in</h1>
+  main.innerHTML=`<form><small>${pilot?'PRIVATE PILOT':'CLAN COLLECTION'}</small><h1>Sign in</h1>
+    ${pilot?'<p>For invited players. Try test packs, binders and team standings. Live drops are off.</p>':''}
     ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><label class="remember"><input type="checkbox" id="rememberDiscord"> Keep me signed in for 14 days on this device</label><p>First visit? Your account will be created automatically.</p>':'<p>Discord sign-in is unavailable. The organiser needs to configure Discord.</p>'}</form>`;
   if($('discordStart'))$('discordStart').onclick=discordStart;
 }
@@ -283,25 +298,29 @@ async function refresh(existingUser=null){
       if(first){deck=first.deck;page=Math.floor((first.slot-1)/pages())}
       else if(packs.length)section='packs';
     }
-    data={packs,personal:personal.copies,team:team.copies,scores};
+    const claimed=pilot&&selectedEvent?(await api('pilot/packs')).claimed:false;
+    data={packs,personal:personal.copies,team:team.copies,scores,claimed};
   }
   data.personal=indexCopies(data.personal);
   data.team=indexCopies(data.team);
   draw();
 }
-function reviewAwards(){
-  show(`<section class="review"><h2>Team awards</h2>
+function reviewAwards(event=null){
+  const scoped=!!event?.id;
+  show(`<section class="review"><h2>${scoped?'Event awards':'Team awards'}</h2>
+    ${scoped?'<p>'+esc(event.name)+' · All registered players</p><button id="awardBack">Back to competition admin</button>':''}
     <form id="lookupAward"><label>Character, drop, pack or copy ID
       <input name="query" maxlength="100" placeholder="Leave blank for recent awards">
     </label><button class="gold">Search</button></form>
     <p id="reviewStatus" role="status"></p><div id="awards"></div></section>`);
+  if(scoped)$('awardBack').onclick=()=>run(competitionPanel);
   const form=$('lookupAward'),list=$('awards'),message=$('reviewStatus');
   async function search(){
     const query=form.elements.query.value.trim();
     message.textContent='Checking team awards…';
     list.replaceChildren();
     const rows=await api('moderation/awards?q='+encodeURIComponent(query));
-    message.textContent=rows.length?'Showing '+rows.length+' of up to 50 recent matches.':'No matching awards in this team.';
+    message.textContent=rows.length?'Showing '+rows.length+' of up to 50 recent matches.':'No matching awards.';
     for(const row of rows){
       const entry=document.createElement('details');
       const state=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
@@ -356,6 +375,7 @@ function trackerPanel(){
     const lines=[r.added+' new packs · '+r.missing+' missing',
       'Checked '+stamp(r.checkedAt),'Next check '+stamp(r.nextCheck)];
     if(r.firstMissing)lines.push('First missing record '+r.firstMissing);
+    if(r.outsideRoster?.length)lines.push(r.outsideRoster.length+' outside the event roster');
     if(r.issueCount)lines.push(r.issueCount+' to review',...r.issues);
     output.textContent=lines.join('\\n');
   }
@@ -392,7 +412,16 @@ $('profile').onclick=()=>{
     if(demo){preview.reset();await refresh()}else{await api('logout',null); token='';user=null;data=null;login()}
   });
 };
-function go(key){section=key;draw()}
+function go(key){
+  section=key;
+  if((key==='team'||key==='personal')&&data[key]?.size){
+    const first=cards.find(c=>data[key].has(c.id)&&c.deck===deck)||cards.find(c=>data[key].has(c.id));
+    if(first&&!cards.some(c=>c.deck===deck&&Math.floor((c.slot-1)/pages())===page&&data[key].has(c.id))){
+      deck=first.deck;page=Math.floor((first.slot-1)/pages());
+    }
+  }
+  draw();
+}
 function draw(){
   $('nav').innerHTML=Object.entries(views).map(([k,[title]])=>
     `<button data-nav="${k}" aria-current="${section===k?'page':'false'}">${icon(k)}${title}${k==='packs'&&data.packs.length?'<b>'+data.packs.length+'</b>':''}</button>`).join('');
@@ -414,13 +443,23 @@ function art(c,count=1,face='thumb'){
 }
 function binder(){
   const owned=data[section];
-  const list=cards.filter(c=>c.deck===deck);
+  const active=eventList.find(e=>e.id===selectedEvent);
+  if(section==='team'&&active&&(active.banned||!active.team)){
+    const message=active.banned?'Competition access revoked':!active.submitted?
+      (active.open?'Register to join a team':'You did not register for this event'):'Waiting for team assignment';
+    main.innerHTML=heading()+`<section class="panel"><small>${esc(active.name)}</small><h2>${message}</h2>
+      <p>Your personal collection stays in My binder.</p><button class="gold" id="browseEvents">Browse events</button></section>`;
+    $('browseEvents').onclick=()=>run(eventsPanel);
+    return;
+  }
+  const list=cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot);
   const size=pages(), total=Math.ceil(list.length/size);
   page=Math.min(page,total-1);
   const collected=list.filter(c=>owned.has(c.id)).length;
   const standard=cards.filter(c=>c.number<=260&&owned.has(c.id)).length;
   main.innerHTML=heading(`<div class="progress"><span><b>${standard}</b> / 260 collected</span><meter min="0" max="260" value="${standard}"></meter></div>`)+
-    `<div class="toolbar"><label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${decks.map(d=>`<option ${d===deck?'selected':''}>${d}</option>`).join('')}</select>${icon('down')}</label>
+    `<p class="scopeHint">${section==='personal'?'All events · Cards you currently hold':active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers</p>
+    <div class="toolbar"><label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${decks.map(d=>`<option ${d===deck?'selected':''}>${d}</option>`).join('')}</select>${icon('down')}</label>
      <span>${collected} / ${list.length}</span><div class="pages"><button aria-label="Previous page" data-turn="-1" ${page===0?'disabled':''}>${icon('left')}</button>
      <span>Page ${page+1} of ${total}</span><button aria-label="Next page" data-turn="1" ${page===total-1?'disabled':''}>${icon('right')}</button></div></div>
      <div id="book" aria-label="${deck} binder"><div class="rings">${'<i></i>'.repeat(6)}</div></div>`;
@@ -583,7 +622,7 @@ function inspectorPanel(){
     if(uid)inspectUID($('copyResult'),uid);
   };
 }
-function inspect(c,copies,reveal=false){
+function inspect(c,copies,reveal=false,uid=null){
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
   show(`<div id="reward" class="${c.deck}">
@@ -624,16 +663,27 @@ function inspect(c,copies,reveal=false){
       $('origin').textContent=[copy.event,copy.source].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
-    select(reveal?found.length-1:0);
+    const index=uid?found.findIndex(x=>x.id===uid):-1;
+    select(index>=0?index:reveal?found.length-1:0);
     rows.forEach((b,i)=>b.onclick=()=>select(i));
   }
   if(reveal&&flip)stageReveal(flip,c);
   if(reveal)$('find').onclick=()=>{modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
 }
 let pendingBatch;
+function pilotPacks(){
+  const e=eventList.find(e=>e.id===selectedEvent);
+  const hint=!e?'No competition scheduled.':e.banned?'Competition access revoked.':
+    !e.submitted?'Registration is required for this event.':data.claimed?'Your ten packs for this event have been issued.':
+    e.ended?'This event has ended.':!e.live?'Claim opens '+utc(e.start)+'.':'';
+  return `<section class="packTester"><div><small>PRIVATE PILOT</small>
+    <p>${hint||'One batch per player for this event.'} These are test cards. Live RuneScape drops are off.</p></div>
+    ${hint?'':'<button id="claimPilot" class="gold">Claim 10 packs</button>'}</section>`;
+}
 function packs(){
   const testing=!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+    (pilot?pilotPacks():'')+
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
@@ -641,6 +691,11 @@ function packs(){
     ${p.testTier?`<strong class="testTier" data-tier="${esc(p.testTier)}">${esc(p.testTier)} · Test pack</strong>`:''}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  if($('claimPilot'))$('claimPilot').onclick=()=>run(async()=>{
+    await api('pilot/packs',null);
+    await refresh();
+    status('Pilot packs issued. Pick a pack to open.');
+  });
   if(testing)$('spawnPacks').onclick=()=>run(async()=>{
     const button=$('spawnPacks');
     button.disabled=true;
@@ -659,7 +714,7 @@ function packs(){
       const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
       await refresh();
       const c=cards.find(c=>c.id===result.copies[0].designId);
-      if(c){inspect(c,data.personal,true);modal.scrollTop=0}
+      if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
     }finally{btn.disabled=false;btn.textContent='Open pack'}
   }));
 }
@@ -670,7 +725,7 @@ function scores(){
     <h2>${event?esc(event.name):'Collection standings'}</h2><p>Unique standard cards determine rank. Jokers are shown separately.</p>
     <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
     <table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Cards</th><th>Jokers</th></tr></thead>
-    <tbody>${data.scores[group].map(row=>`<tr class="${row.mine?'mine':''}"><td>${row.position}</td><td>${esc(row.name)}${row.mine?' ✦':''}</td><td>${row.standard}</td><td>${row.joker}</td></tr>`).join('')}</tbody></table></section>`;
+    <tbody>${!data.scores[group].length?`<tr><td colspan="4">${group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${data.scores[group].map(row=>`<tr class="${row.mine?'mine':''}"><td>${row.position}</td><td>${esc(row.name)}${row.mine?' ✦':''}</td><td>${row.standard}</td><td>${row.joker}</td></tr>`).join('')}</tbody></table></section>`;
 }
 main.addEventListener('click',e=>{
   const b=e.target.closest('button');
@@ -685,7 +740,7 @@ document.addEventListener('keydown',e=>{
   if(dir)main.querySelector('[data-turn="'+dir+'"]').click();
 });
 narrow.onchange=()=>{if($('book')){page=narrow.matches?page*2:Math.floor(page/2);binder()}};
-$('mode').textContent=demo?'Preview · Sample data':'PvM TCG · Local server';
+$('mode').textContent=demo?'Preview · Sample data':pilot?'Private pilot · Test cards only':'PvM TCG · Local server';
 run(async()=>{
   const r=await fetch('/data/base-set.json');
   if(!r.ok)throw Error('Catalogue unavailable');
@@ -700,7 +755,7 @@ run(async()=>{
         await refresh();return;
       }catch{token=''}
     }
-    status('Discord sign-in failed or expired. Check your account link and try again.');
+    status(outcome==='invite'?'Private pilot. Ask the organiser to invite your Discord account.':'Discord sign-in failed or expired. Try again.');
   }else if(discordEnabled){
     const res=await fetch('/api/v1/me',{headers:{'X-PvM-Login':'discord'},cache:'no-store'});
     if(res.ok){await refresh(await res.json());return}

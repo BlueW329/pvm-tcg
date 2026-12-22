@@ -1,5 +1,7 @@
 # MVP delivery plan
 
+See the [current pilot checklist](pilot-readiness.md) for verified features and deployment gaps.
+
 **Release test:** A linked player earns a qualifying RuneScape drop, receives a pack, opens it once and sees the resulting copies in their personal and team binders. After a reload, a server restart and a repeated sync, the same copies remain. An admin can explain and correct a mistake.
 
 ## Reuse the existing work

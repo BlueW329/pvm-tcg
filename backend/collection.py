@@ -16,6 +16,10 @@ MIGRATIONS = (
 )
 
 
+class OutsideRoster(ValueError):
+    """The source record belongs to a nonparticipant during a web competition."""
+
+
 class Collection:
     def __init__(self, path):
         self.path = path
@@ -80,9 +84,12 @@ class Collection:
                            (links[0][0] if len(links) == 1 else None,
                             "Item " + row["itemId"], row["id"]))
             pack_id = uuid4().hex
-            match=db.execute("""SELECT e.name FROM events e JOIN registrations r ON r.eventId=e.id
-                WHERE r.playerId=? AND e.start<=? AND e.end>?""",(row["playerId"],row["occurredAt"],row["occurredAt"])).fetchone()
+            match=db.execute("""SELECT e.name,r.playerId FROM events e
+                LEFT JOIN registrations r ON r.eventId=e.id AND r.playerId=?
+                WHERE e.start<=? AND e.end>?""",(row["playerId"],row["occurredAt"],row["occurredAt"])).fetchone()
             if match:
+                if not match[1]:
+                    raise OutsideRoster("Not registered at the time of this drop")
                 event=match[0]
             # A delayed sync must not shift a reward into a different spotlight.
             db.execute("""

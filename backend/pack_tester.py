@@ -1,12 +1,12 @@
 """Opt-in pack dispenser for testing real collections on the local server."""
 import hmac
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from backend.competition import banned
+from backend.events import selected_event, now as clock
 
 SOURCE = ("You naughty little loot goblin. Confess to an admin before I check the logs. "
           "Oh look. You’re in the logs.")
@@ -14,8 +14,21 @@ TIERS = ("Bronze", "Steel", "Mithril", "Rune", "Dragon", "Prismatic",
          "Bronze", "Steel", "Mithril", "Rune")
 
 
-def issue(store, player, batch, event):
+def issue(store, player, batch, event, *, pilot=False):
     with store.connect(write=True) as db:
+        now=clock()
+        active=db.execute("SELECT id,name,start,end FROM events WHERE start<=? AND end>?",
+                          (now,now)).fetchone()
+        if pilot:
+            if not active or not event or event.get("id")!=active["id"]:
+                raise HTTPException(409,"Choose a competition currently in progress")
+        if active:
+            event=dict(active)
+            if not db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
+                              (event["id"],player)).fetchone():
+                raise HTTPException(403,"Registration required")
+            if pilot:
+                batch=UUID(hex=event["id"])
         if banned(db,player,event):
             raise HTTPException(403,"Disqualified from this competition")
         character = db.execute("""
@@ -39,7 +52,6 @@ def issue(store, player, batch, event):
             pools.setdefault(tier, []).append((key,design))
         for pool in pools.values():
             pool.sort()
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         label = event["name"] if event and event["start"] <= now < event["end"] else None
         ids = []
         for slot, tier in enumerate(TIERS):
@@ -68,3 +80,19 @@ def install_pack_tester(app, store, identify, event):
         if await request.body():
             raise HTTPException(422, "Test packs take no reward fields")
         return await run_in_threadpool(issue, store, player, batch, event)
+
+
+def install_pilot_packs(app,store,identify):
+    @app.get("/api/v1/pilot/packs")
+    def availability(player: str=Depends(identify),event=Depends(selected_event)):
+        if not event:
+            return {"claimed":False}
+        with store.connect() as db:
+            key=f"test-pack-v1/{player}/{event['id']}/0"
+            return {"claimed":bool(db.execute("SELECT 1 FROM packs WHERE awardKey=?",(key,)).fetchone())}
+
+    @app.post("/api/v1/pilot/packs")
+    async def claim(request: Request,player: str=Depends(identify),event=Depends(selected_event)):
+        if await request.body():
+            raise HTTPException(422,"The pilot batch is assigned by the server")
+        return await run_in_threadpool(issue,store,player,None,event,pilot=True)
