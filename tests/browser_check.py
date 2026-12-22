@@ -6,6 +6,9 @@ import tempfile
 from pathlib import Path
 from threading import Thread
 
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
@@ -14,6 +17,8 @@ from playwright.sync_api import sync_playwright, expect
 from backend.accounts import approve, verified_character
 from backend.catalogue import install, map_item
 from backend.collection import Collection
+from backend.discord_login import Discord
+from backend.standings import event_window
 from backend.local import FIXTURE, make_app, record_drop, seed
 from backend.moderation import set_role
 from backend.tracker import Tracker
@@ -136,12 +141,52 @@ def check_spread(page, url, password, store, tmp):
     print(f"PASS mobile 9 cards, keyboard, flip, 4x CPU low-power turn times in ms {samples}")
 
 
+def check_discord_and_ban(page, url, password):
+    def consent(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        assert query["scope"] == ["identify"]
+        assert query["redirect_uri"] == [url + "/api/v1/discord/callback"]
+        callback = query["redirect_uri"][0] + "?code=stub&state=" + query["state"][0]
+        route.fulfill(status=302, headers={"Location":callback}, body="")
+
+    page.route("https://discord.com/oauth2/authorize**", consent)
+    page.goto(url)
+    page.fill("[name=username]", "Reviewer")
+    page.fill("[name=password]", password)
+    page.click("form button.gold")
+    page.click("#profile")
+    with patch.object(Discord, "identity", return_value="9876543210"):
+        with page.expect_navigation():
+            page.click("#linkDiscord")
+        page.wait_for_selector("#book")
+        page.click("#profile")
+        expect(page.locator("#detail")).to_contain_text("Discord linked")
+        page.click("#exit")
+        page.click("#discordStart")
+        page.wait_for_selector("#book")
+        expect(page.locator("#profile")).to_contain_text("Team Lead")
+    page.click("#profile")
+    page.click("#competitionAdmin")
+    page.select_option("#target", index=1)
+    page.fill("#impact [name=reason]", "Synthetic competition breach")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#impact button")
+    expect(page.locator("#status")).to_contain_text("Test Hero disqualified")
+    page.click('[data-nav="scores"]')
+    expect(page.locator("tbody")).not_to_contain_text("Test Hero")
+    print("PASS simulated Discord linking, sign-in, admin preview and competition ban")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         store = Collection(Path(tmp) / "browser.sqlite")
         seed(store)
         feed = Path(tmp) / "feed.json"
-        app = make_app(store, {}, tracker=Tracker(store, feed), test_packs=True)
+        sock.bind(("127.0.0.1", 0))
+        url = "http://127.0.0.1:" + str(sock.getsockname()[1])
+        discord = Discord("123",secrets.token_hex(16),url + "/api/v1/discord/callback")
+        event = event_window("Browser league","2026-12-01T00:00:00Z","2027-01-01T00:00:00Z")
+        app = make_app(store, {}, event, tracker=Tracker(store, feed), test_packs=True, discord=discord)
         # Expose only the browser test resources in this throwaway app.
         app.mount("/tests", StaticFiles(directory="tests"))
         app.mount("/data", StaticFiles(directory="data"))
@@ -151,14 +196,13 @@ def main():
                 token = client.post("register", json=dict(username=username,password=password)).json()["token"]
                 link = client.post("character", json=dict(name=name), headers={"Authorization":"Bearer "+token})
                 approve(store, username, name, link.json()["code"], "test-team")
-        set_role(store, "Team Lead", "moderator")
+        set_role(store, "Team Lead", "admin")
         cid = verified_character(store, "Team Lead")
         record = dict(FIXTURE["drop"], characterId=cid, sourceId="browser-sync", seq=1)
         feed.write_text(json.dumps({cid: dict(through=2, records=[record])}))
         drop = dict(FIXTURE["drop"], characterId=verified_character(store, "Test Hero"))
         pack = record_drop(store, drop)
         store.open_pack(pack["playerId"], pack["id"])
-        sock.bind(("127.0.0.1", 0))
         sock.listen()
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
         thread = Thread(target=server.run, kwargs={"sockets":[sock]}, daemon=True)
@@ -167,6 +211,7 @@ def main():
             browser = pw.chromium.launch(channel="chrome")
             check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password)
             check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), password, store, tmp)
+            check_discord_and_ban(browser.new_page(), url, password)
             browser.close()
             assert not store.binder(pack["playerId"])["copies"]
         finally:

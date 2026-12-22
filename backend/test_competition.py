@@ -1,0 +1,103 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from backend.collection import Collection
+from backend.competition import trade
+from backend.local import FIXTURE, make_app, record_drop, seed
+from backend.moderation import set_role
+from backend.standings import event_window
+
+
+class CompetitionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Collection(Path(tmp.name)/"league.sqlite")
+        seed(self.store)
+        with self.store.connect(write=True) as db:
+            for k in "abcd":
+                if k in "cd":
+                    db.execute("INSERT INTO players VALUES(?, 'test-team')",(k,))
+                    db.execute("INSERT INTO characters VALUES(?,?)",(self.char(k),k))
+                db.execute("INSERT INTO verified_names VALUES(?,?,0)",("Hero "+k, self.char(k)))
+        self.event = event_window("League","2026-12-20T00:00:00Z","2026-12-25T00:00:00Z")
+        set_role(self.store, "Hero d", "admin")
+        self.client = TestClient(make_app(self.store, {k:self.player(k) for k in "abcd"},self.event),
+                                 base_url="http://localhost/api/v1/")
+        self.auth = {"Authorization":"Bearer d"}
+        self.action = "competition/bans/player-a"
+
+    def char(self,k):
+        return "character-"+k if k in "ab" else k*32
+
+    def player(self,k):
+        return "player-"+k if k in "ab" else k
+
+    def award(self,k,key,**changes):
+        return record_drop(self.store,dict(FIXTURE["drop"],characterId=self.char(k),sourceId=key,**changes))
+
+    def card(self,k,key):
+        return self.store.open_pack(self.player(k),self.award(k,key)["id"])["copies"][0]["id"]
+
+    def held(self,k):
+        return {c["id"] for c in self.store.binder(self.player(k))["copies"]}
+
+    def ban(self):
+        return self.client.post(self.action,headers=self.auth,json={"reason":"Invalid entry"})
+
+    def test_chain_independent_trade_late_sync_and_retry(self):
+        a,b,c,d,e = [self.card(k,str(i)) for i,k in enumerate("abcbd")]
+        pending = self.award("a","pending")
+        earlier = self.award("a","past",occurredAt="2026-12-19T23:59:59Z")
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        trade(self.store,self.event,"player-b",a,"c",c)
+        trade(self.store,self.event,"player-b",d,"d",e)
+        self.assertEqual(self.held("c"),{a})
+        preview = self.client.get(self.action,headers=self.auth).json()
+        self.assertEqual((preview["packs"],preview["trades"],preview["bonuses"]),(2,2,3))
+        self.assertEqual(self.held("c"),{a})
+        self.assertEqual(self.ban().status_code,200)
+        self.assertEqual(self.held("a"),set())
+        self.assertEqual(self.held("b"),{b,e})
+        self.assertEqual(self.held("c"),{c})
+        self.assertEqual(self.held("d"),{d})
+        self.assertEqual(self.store.pending("player-a"),[earlier])
+        with self.assertRaises(LookupError):
+            self.store.open_pack("player-a",pending["id"])
+        self.assertEqual(self.award("a","late")["state"],"reversed")
+        self.assertEqual(self.ban().status_code,409)
+        scores = self.client.get("hiscores",headers=self.auth).json()
+        self.assertNotIn("Hero a",[x["name"] for x in scores["players"]])
+        with self.store.connect() as db:
+            credits = dict(db.execute("SELECT playerId,COUNT(*) FROM trade_credits GROUP BY playerId"))
+            self.assertEqual(credits,{"c":1,"player-b":2})
+            self.assertEqual(db.execute("SELECT count(*) FROM competition_bans").fetchone()[0],1)
+
+    def test_permissions_and_event_boundaries(self):
+        self.assertEqual(self.client.post(self.action,headers={"Authorization":"Bearer b"},
+                                         json={"reason":"no"}).status_code,403)
+        self.assertEqual(self.client.post(self.action,headers=self.auth,json={"reason":" "}).status_code,422)
+        self.assertEqual(self.ban().status_code,200)
+        when = self.event["end"]
+        self.assertEqual(self.award("a","after",occurredAt=when,receivedAt=when)["state"],"pending")
+        self.assertEqual(self.client.get("competition/roster",headers=self.auth).status_code,200)
+
+    def test_preview_changed_and_manual_reversal(self):
+        a,b = self.card("a","swap-a"),self.card("b","swap-b")
+        preview = self.client.get(self.action,headers=self.auth).json()
+        trade(self.store,self.event,"player-a",a,"player-b",b)
+        stale = self.client.post(self.action,headers=self.auth,json={"reason":"Review","preview":preview})
+        self.assertEqual(stale.status_code,409)
+        self.assertEqual(self.held("a"),{b})
+        pack = self.store.binder("player-b")["copies"][0]["packId"]
+        path = "moderation/awards/" + pack + "/reverse"
+        self.assertEqual(self.client.post(path,headers=self.auth,json={"reason":"Invalid"}).status_code,200)
+        self.assertEqual(self.held("b"),{b})
+        self.assertFalse(self.held("a"))
+        self.assertEqual(self.ban().status_code,200)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM trade_undo").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM trade_credits WHERE playerId='player-b'").fetchone()[0],1)

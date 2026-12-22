@@ -23,11 +23,15 @@ def standings(store, player, event):
             FROM players m
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
-            LEFT JOIN active_packs p ON p.playerId=m.id AND p.earnedAt>=? AND p.earnedAt<?
-            LEFT JOIN card_copies c ON c.packId=p.id
+            LEFT JOIN (SELECT h.holder,h.design_id FROM held_cards h
+                       JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=? AND p.earnedAt<?) c
+                   ON c.holder=m.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
-            WHERE v.name IS NOT NULL OR m.id=?
-        """, (event["start"] if event else "", event["end"] if event else "Z", player)).fetchall()
+            WHERE (v.name IS NOT NULL OR m.id=?) AND NOT EXISTS (
+                SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+            )
+        """, (event["start"] if event else "", event["end"] if event else "Z", player,
+              event["start"] if event else None,event["end"] if event else None)).fetchall()
 
     def rank(group, label, current):
         entries = {}

@@ -19,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.competition import install_competition
+from backend.discord_login import Discord
 from backend.health import health
 from backend.recovery import snapshot, verify as verify_database
 from backend.moderation import install_moderation, set_role
@@ -49,7 +51,7 @@ def seed(store):
                        (player.replace("player-", "character-"), player))
 
 
-def make_app(store, tokens, event=None, *, tracker=None, test_packs=False):
+def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, discord=None):
     app = FastAPI(lifespan=tracker.lifespan if tracker else None, title="PvM TCG local collection", version="1", docs_url=None,
                   redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -59,8 +61,9 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False):
         # FastAPI defaults can echo raw credentials in validation errors.
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields"})
 
-    identify = install_accounts(app, store, tokens)
-    install_moderation(app, store, identify)
+    identify = install_accounts(app, store, tokens, discord, event)
+    install_moderation(app, store, identify, event)
+    install_competition(app,store,identify,event)
     if test_packs:
         from backend.pack_tester import install_pack_tester
         install_pack_tester(app, store, identify, event)
@@ -96,6 +99,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False):
     def website():
         html = (ROOT / "participant/index.html").read_text(encoding="utf-8")
         mode = 'data-mode="server"' + (' data-tracker="fixture"' if tracker else '')
+        if discord:
+            mode += ' data-discord="enabled"'
         if test_packs:
             mode += ' data-test-packs="enabled"'
         return HTMLResponse(html.replace('data-mode="demo"', mode))
@@ -168,7 +173,7 @@ def main():
     create_team.add_argument("name")
     role = commands.add_parser("set-role")
     role.add_argument("name")
-    role.add_argument("role", choices=["member", "moderator"])
+    role.add_argument("role", choices=["member", "moderator", "admin"])
     verify = commands.add_parser("verify")
     verify.add_argument("username")
     verify.add_argument("sender")
@@ -244,12 +249,13 @@ def main():
         for token, player in tokens.items():
             print(f"{player} local token: {token}", flush=True)
         try:
+            discord = Discord.configured()
             event = event_window(args.event, args.start, args.end)
         except ValueError as exc:
             parser.error(str(exc))
         tracker = Tracker(store, args.fixture_feed, event) if args.fixture_feed else None
-        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs), host="127.0.0.1", port=args.port,
-                    proxy_headers=False)
+        uvicorn.run(make_app(store, tokens, event, tracker=tracker, test_packs=args.test_packs, discord=discord), host="127.0.0.1", port=args.port,
+                    proxy_headers=False, access_log=not bool(discord))
 
 
 if __name__ == "__main__":

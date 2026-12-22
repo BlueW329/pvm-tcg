@@ -25,15 +25,20 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Broken database references")
         required = {
+            "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
+            "held_cards", "live_swaps",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",
             "auth_attempts", "verified_names", "draw_seeds", "drops", "packs", "pack_drops",
             "encounters", "card_designs", "design_encounters", "card_copies", "item_designs",
             "design_assets", "team_moderators", "award_reversals", "active_packs",
-            "fixture_sync", "fixture_receipts",
+            "fixture_sync", "fixture_receipts", "discord_identities", "discord_flows", "discord_handoffs",
         }
         if required.difference(row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")):
             raise ValueError("Missing PvM TCG tables or views")
         checks = {
+            "Banned award still active": """
+                SELECT 1 FROM active_packs p JOIN competition_bans b ON p.playerId=b.playerId
+                WHERE p.earnedAt>=b.starts AND p.earnedAt<b.ends""",
             "Missing player seed": """
                 SELECT 1 FROM players m LEFT JOIN draw_seeds s ON s.playerId=m.id
                 WHERE s.seed IS NULL OR length(s.seed)<>32""",
@@ -88,6 +93,8 @@ def snapshot(source, destination):
                 with db:
                     db.execute("DELETE FROM sessions")
                     db.execute("DELETE FROM link_requests")
+                    db.execute("DELETE FROM discord_flows")
+                    db.execute("DELETE FROM discord_handoffs")
             report = verify(staged)
             _require_unused(destination)
             # Same-filesystem, atomic create. Unlike replace(), a racing file cannot be overwritten.

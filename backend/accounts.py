@@ -5,6 +5,8 @@ import secrets
 from time import time
 from uuid import uuid4
 
+from backend.competition import banned
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -62,7 +64,7 @@ def approve(store, username, sender, code, team):
         db.execute("DELETE FROM link_requests WHERE name=?", (claim["name"],))
 
 
-def install_accounts(app, store, fixture_tokens):
+def install_accounts(app, store, fixture_tokens, discord=None, event=None):
     router = APIRouter(prefix="/api/v1")
 
     def limit(request: Request):
@@ -101,7 +103,7 @@ def install_accounts(app, store, fixture_tokens):
     @router.post("/login", dependencies=[Depends(limit)])
     def login(body: Credentials, response: Response):
         with store.connect() as db:
-            row = db.execute("SELECT * FROM accounts WHERE username=?", (body.username,)).fetchone()
+            row = db.execute("SELECT * FROM accounts WHERE username=? AND NOT EXISTS (SELECT 1 FROM discord_identities i WHERE i.username=accounts.username AND i.discord_only=1)", (body.username,)).fetchone()
         hashed = password_hash(body.password.get_secret_value(), row["salt"] if row else bytes(16))
         if not row or not secrets.compare_digest(hashed, row["scryptV1"]):
             raise HTTPException(401, "Invalid username or password")
@@ -133,7 +135,18 @@ def install_accounts(app, store, fixture_tokens):
                 SELECT 1 FROM team_moderators t JOIN players p
                 ON p.id=t.playerId AND p.teamId=t.teamId WHERE p.id=?
             """, (user["playerId"],)).fetchone()
-        return dict(user, role="moderator" if moderator else "member")
+            linked = db.execute("SELECT 1 FROM discord_identities WHERE username=?", (user["username"],)).fetchone()
+            restricted = banned(db,user["playerId"],event)
+            admin = db.execute("SELECT 1 FROM competition_admins WHERE playerId=?", (user["playerId"],)).fetchone()
+            credits = 0
+            if event and not restricted:
+                credits = db.execute("""
+                    SELECT count(*) FROM trade_credits t JOIN trade_swaps s ON t.tradeId=s.id
+                    WHERE t.playerId=? AND s.starts=? AND s.ends=?
+                """,(user["playerId"],event["start"],event["end"])).fetchone()[0]
+        return dict(user, discordLinked=bool(linked), competitionBanned=restricted, tradeCredits=credits,
+                    competitionAdmin=bool(admin and event and not restricted),
+                    role="moderator" if moderator and not restricted else "member")
 
     @router.post("/logout", status_code=204)
     def logout(token: str = Depends(bearer)):
@@ -165,5 +178,8 @@ def install_accounts(app, store, fixture_tokens):
             raise HTTPException(403, "Verify your character first")
         return player
 
+    if discord:
+        from backend.discord_login import install_discord
+        install_discord(router, store, discord, limit, bearer, issue)
     app.include_router(router)
     return identify

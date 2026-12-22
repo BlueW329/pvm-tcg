@@ -214,3 +214,10 @@ td,th{padding:12px 5px}
 .testTier[data-tier=Rune]{color:#8debd9}
 .testTier[data-tier=Dragon]{color:#ff997e}
 .testTier[data-tier=Prismatic]{background:linear-gradient(90deg,#ffabd3,#ffe499,#9beeff,#dbabff);background-clip:text;color:transparent}
+
+.discord{background:#4752c4;color:white;font-weight:600;padding:12px 16px;border-radius:8px}
+.discord:hover:enabled{color:white;background:#5865f2}
+#linkDiscord,#competitionAdmin{display:block;margin:12px auto}
+#target{width:100%;margin:8px 0;padding:10px;background:var(--ink);border:1px solid #536072;border-radius:8px}
+#impact{white-space:normal;overflow-wrap:anywhere}
+#impact button{color:#ffd2ce;border:1px solid #c27570}

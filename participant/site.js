@@ -32,7 +32,7 @@ $('lite').onclick=()=>{
 };
 async function api(path,body){
   const res=await fetch('/api/v1/'+path,{method:body===undefined?'GET':'POST',cache:'no-store',
-    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    headers:{...(path==='discord/finish'?{'X-PvM-Login':'discord'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined});
   if(res.status===204)return;
   const result=await res.json();
@@ -52,14 +52,71 @@ async function run(action){
     else status(error.message)
   }finally{busy=false;for(const control of controls)control.disabled=false}
 }
+const discordEnabled=document.documentElement.dataset.discord==='enabled';
+function discordStart(linking){
+  run(async()=>{
+    const result=await api(linking?'discord/link':'discord/start',null);
+    location.assign(result.url);
+  });
+}
+async function competitionPanel(){
+  const {event,players}=await api('competition/roster');
+  show(`<section class="review"><h2>Competition admin</h2>
+    <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
+    <p id="reviewStatus" role="status"></p>
+    <label>Participant<select id="target"><option value="">Select a character</option>
+    ${players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId)}${p.created?' · Banned':''}</option>`).join('')}</select></label>
+    <div id="impact"></div></section>`);
+  const target=$('target'),impact=$('impact');
+  target.onchange=()=>{
+    impact.replaceChildren();
+    $('reviewStatus').textContent='';
+    const p=players.find(row=>row.id===target.value);
+    if(!p)return;
+    if(p.created){
+      impact.textContent='Banned '+utc(p.created)+' by '+p.actor+' · '+p.reason;
+      return;
+    }
+    const path='competition/bans/'+encodeURIComponent(p.id);
+    run(async()=>{
+      target.disabled=true;
+      try{
+        const plan=await api(path);
+        if(!impact.isConnected)return;
+        impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId)}</b>
+          <p>${plan.packs} packs including ${plan.copies} opened cards · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
+          <p>Removes this player's results for the whole event, including late drops. Other dates and account access are preserved. No automatic undo.</p>
+          <label>Reason for ban<input name="reason" required maxlength="500"></label>
+          <button>Ban from this competition</button></form>`;
+        const form=impact.querySelector('form');
+        form.onsubmit=e=>{
+          e.preventDefault();
+          const reason=form.elements.reason.value.trim();
+          if(!reason||!confirm('Disqualify '+p.name+' from '+event.name+' and reverse these awards?'))return;
+          run(async()=>{
+            target.disabled=true;
+            try{
+              const result=await api(path,{reason,preview:plan});
+              modal.close();
+              await refresh();
+              status(result.name+' disqualified · '+result.packs+' packs reversed · '+result.bonuses+' bonus tokens');
+            }finally{target.disabled=false}
+          });
+        };
+      }finally{target.disabled=false}
+    });
+  };
+}
 function login(register=false){
   $('nav').replaceChildren();$('profile').hidden=true;
   main.innerHTML=`<form><small>CLAN COLLECTION</small><h1>${register?'Create account':'Sign in'}</h1>
+    ${discordEnabled?'<button type="button" class="discord" id="discordStart">Continue with Discord</button><p>Already have a password account? Sign in below first, then link Discord from your profile.</p>':''}
     <label>Username<input name="username" required pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username"></label>
     <label>PvM TCG password<input name="password" type="password" required minlength="${register?15:1}" maxlength="256" autocomplete="${register?'new':'current'}-password"></label>
     <p>Use a separate password for PvM TCG. ${register?'Choose at least 15 characters.':''}</p>
     <button class="gold">${register?'Register':'Sign in'}</button>
     <button type="button" id="switch">${register?'Already registered? Sign in':'Create account'}</button></form>`;
+  if($('discordStart'))$('discordStart').onclick=()=>discordStart(false);
   $('switch').onclick=()=>login(!register);
   main.querySelector('form').onsubmit=e=>{
     e.preventDefault(); const body=Object.fromEntries(new FormData(e.target));
@@ -186,10 +243,16 @@ function trackerPanel(){
 }
 $('profile').onclick=()=>{
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
+  ${discordEnabled?(user.discordLinked?'<p>Discord linked</p>':'<button id="linkDiscord" class="discord">Link Discord</button>'):''}
+  ${user.competitionAdmin?'<button class="gold" id="competitionAdmin">Competition admin</button>':''}
+  ${user.competitionBanned?'<p>Disqualified from this competition. Other events are unaffected.</p>':''}
+  ${user.tradeCredits?'<p>Bonus trade tokens · '+user.tradeCredits+'</p>':''}
   ${user.character&&document.documentElement.dataset.tracker==='fixture'?
     '<section class="syncBox"><b>Drop tracker · Synthetic data</b><p id="syncReport" role="status">Checking…</p><button class="gold" id="syncDrops">Sync drops</button></section>':''}
   ${user.role==='moderator'?'<button id="reviewTeam">Review team awards</button>':''}
   <button class="gold" id="exit">${demo?'Reset preview':'Sign out'}</button>`);
+  if($('linkDiscord'))$('linkDiscord').onclick=()=>discordStart(true);
+  if($('competitionAdmin'))$('competitionAdmin').onclick=()=>run(competitionPanel);
   if($('syncDrops'))trackerPanel();
   if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
   $('exit').onclick=()=>run(async()=>{
@@ -444,5 +507,17 @@ run(async()=>{
   const r=await fetch('/data/base-set.json');
   if(!r.ok)throw Error('Catalogue unavailable');
   cards=catalogue(await r.json());
-  if(demo){preview=await sample(cards);await refresh()}else login();
+  if(demo){preview=await sample(cards);await refresh();return}
+  const outcome=new URLSearchParams(location.search).get('discord');
+  if(discordEnabled&&outcome){
+    history.replaceState(null,'',location.pathname);
+    if(outcome==='finish'){
+      try{
+        token=(await api('discord/finish',null)).token;
+        await refresh();return;
+      }catch{token=''}
+    }
+    status('Discord sign-in failed or expired. Check your account link and try again.');
+  }
+  login();
 });
