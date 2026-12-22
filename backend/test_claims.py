@@ -164,3 +164,26 @@ class Claims(unittest.TestCase):
         self.assertEqual(self.upload(occurredAt="2090-01-02T02:00:00Z").status_code,422)
         self.assertEqual(self.upload(encounter="fake").status_code,422)
         self.assertFalse(self.store.pending(self.pid))
+
+    def test_multi_card_revoke_after_reforging(self):
+        from backend.economy import DEFAULTS
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO event_teams VALUES(?, 'Green')", (self.eventId,))
+            db.execute("UPDATE registrations SET team='Green' WHERE eventId=?", (self.eventId,))
+        self.client.post("league",headers=self.admin,json=dict(action="enable",rules=DEFAULTS)).raise_for_status()
+        with patch("backend.league.reward",return_value=["base-001"]*3):
+            pack=self.decide(self.upload().json()["id"]).raise_for_status().json()["packId"]
+        copies=self.store.open_pack(self.pid,pack)["copies"]
+        result=self.client.post("league",headers=self.hero,json=dict(action="reforge",recipe="targeted",
+            ids=[c["id"] for c in copies],round=1)).raise_for_status().json()
+        uid=result["receipt"]["id"]
+        self.assertEqual(self.store.binder(self.pid)["copies"][0]["id"],uid)
+        self.assertEqual(self.store.open_pack(self.pid,pack)["copies"],copies)
+        self.assertEqual(verify(self.root/"pilot.sqlite")["copies"],1)
+        body=dict(action="revoke",target=self.mid)
+        preview=self.batch(**body).raise_for_status().json()
+        self.assertEqual(preview["summary"]["packs"],1)
+        self.assertEqual(preview["summary"]["cards"],3)
+        self.confirm(preview,**body).raise_for_status()
+        self.assertEqual(self.store.binder(self.pid)["copies"],[])
+        self.assertEqual(verify(self.root/"pilot.sqlite")["copies"],0)

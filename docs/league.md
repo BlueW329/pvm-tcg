@@ -1,6 +1,6 @@
 # Experimental team league
 
-This branch is for a rehearsal using a separate database. Starting the branch migrates the database to schema 13. Keep a backup before trying it. Older servers reject newer schemas. League play is off until enabled separately for a web event.
+This branch is for a rehearsal using a separate database. Starting the branch migrates the database to schema 14. Keep a backup before trying it. Older servers reject newer schemas. League play is off until enabled separately for a web event.
 
 ## Try the economy first
 
@@ -27,6 +27,23 @@ The simulator shares the server draw, evaluation and placement code. Once per ro
 5. Search team inventory, select up to five cards and check the server preview. Submit, edit or withdraw before the deadline. The other teams cannot view pending selections. Organisers without a team can inspect pending hands. Refresh after a deadline for results.
 6. Offer one unreserved card for a specific design. The other captain chooses the matching physical copy. The proposal reserves the seller's token and card. Cancellation, rejection and expiry release both. Acceptance charges one token per team and uses the existing swap ledger. Tokens accrue at event start and each subsequent 24-hour boundary. No login is required.
 7. Settlement runs on league access. For unattended rounds, schedule `python -m backend.settle_league /path/to/rehearsal.sqlite` every minute. It uses the server clock and requires an existing competition admin. Repeated runs do not award extra points.
+
+## Reforging
+
+During a live round, open **League → Reforge my cards**. Every assigned player can use their own copies, including natural copies acquired in a trade. Captain permissions do not extend to consuming teammates’ cards.
+
+| Recipe | Ingredients | Result |
+| --- | --- | --- |
+| Targeted | Three natural copies of one design | The same rank and suit one material higher |
+| Random | Five natural cards of one material | One uniformly random design from the next material |
+
+The progression is Bronze → Steel → Mithril → Rune → Dragon. Dragon and Prismatic cannot be ingredients. Pending poker hands, open trade reservations and cooldowns block the relevant copies. Only this event’s league cards are eligible.
+
+Check the copy IDs before confirming. Even your last copy can be spent. Reforging permanently removes those copies from active binders and standings. Each output gets a new ID, a visible reforged label and a permanent restriction against both recipes. It counts toward collections and works in poker and trading. A requested design may be delivered as a reforged copy.
+
+The organiser's card inspector links the output to the original ingredients. Reopening an old pack retrieves its original receipt without restoring spent cards. Reversing an ingredient award invalidates its output, unwinds trades involving that output and releases surviving ingredients. Settled poker points still require manual review.
+
+Run `python -m backend.simulate_league --reforge --seed 1 --spread 0` to try the optional simulation policy. It randomly assigns packs within each team, trades first, then keeps one eligible natural copy per player per design and spends remaining copies on targeted recipes before random recipes. The material and card totals describe pack draws. The targeted and random counts describe completed upgrades per event. This is a high-use scenario, not a forecast of player behaviour.
 
 ## Rules under evaluation
 

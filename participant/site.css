@@ -423,3 +423,8 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
 .league article,.league details { border-top:1px solid #54493c; margin-top:12px; padding:12px 0 }
 .league summary { cursor:pointer; color:#e7ca91 }
 .league pre { white-space:pre-wrap }
+.forge #ingredients { max-height: min(27vh, 240px); overflow: auto; margin: .75rem 0 }
+.forge #ingredients button, .forge #forgeSelected button { display:block; width:100%; text-align:left; white-space:normal; margin:.25rem 0 }
+.forge #forgeSelected button { color:#ecd093; border-color:#896e38 }
+.forge #forgePreview { font-weight:600; color:#f2d594 }
+.forge #reviewStatus:empty { display:none }

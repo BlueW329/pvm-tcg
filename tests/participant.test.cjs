@@ -10,7 +10,7 @@ vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 const MODULES=[
   'model.js','navigation.js','binder.js','inspect.js','packs.js',
-  'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','site.js'
+  'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','site.js'
 ];
 test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
   const html=file('index.html');
@@ -32,7 +32,7 @@ function dropsHarness(){
   const nodes=new Map();
   function makeEl(id){
     return {
-      id,innerHTML:'',textContent:'',hidden:false,open:false,scrollTop:0,isConnected:true,
+      id,value:'',innerHTML:'',textContent:'',hidden:false,open:false,scrollTop:0,isConnected:true,
       dataset:{mode:'server'},style:{setProperty(){},removeProperty(){}},
       classList:{toggle(){},add(){},remove(){},contains(){return false}},
       setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML=''},
@@ -78,7 +78,7 @@ function dropsHarness(){
       return {ok:true,status:200,json:async()=>body};
     }
   };
-  for(const script of ['model.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js']){
+  for(const script of ['model.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
     vm.runInNewContext(file(script),env,{filename:script});
   }
   vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
@@ -190,4 +190,44 @@ test('catalogue order, names and ranks do not define card identity',()=>{
   assert.equal(byId.get('base-009').name,'Renamed');
   assert.equal(byId.get('base-262').name,'Araxxor');
   assert.equal(byId.get('base-275').name,'Liberation of Mazcab');
+});
+
+test('forge filters unavailable copies and distinguishes matching sets from random recipes',()=>{
+  const {env}=dropsHarness();
+  const designs=new Map(cards.map(c=>[c.id,c]));
+  const rows=['001','001','001','002','003','053'].map((n,i)=>({design:'base-'+n,forgeable:true,id:String(i)}));
+  const league={cards:[...rows,{design:'base-001',forgeable:false}],recipes:{targeted:3,random:5}};
+  assert.equal(env.forgeChoices(league,designs,'targeted','Bronze',[]).length,3);
+  assert.equal(env.forgeChoices(league,designs,'random','Bronze',[]).length,5);
+  assert.equal(env.forgeChoices(league,designs,'targeted','Steel',[]).length,0);
+});
+
+test('reforge preview, cancellation and server receipt for a non-captain',async()=>{
+  const {env,nodes}=dropsHarness();
+  env.allCards=cards;
+  vm.runInNewContext("cards=allCards; selectedEvent='e';",env);
+  const items=['a','b','c'].map(id=>({design:'base-001',id,forgeable:true}));
+  const league={round:1,team:'West',cards:items,recipes:{targeted:3,random:5}};
+  let calls=0;
+  env.api=async(path,body)=>{
+    calls++;
+    assert.equal(path,'league');
+    assert.equal(body.recipe,'targeted');
+    assert.deepEqual(Array.from(body.ids),['a','b','c']);
+    return {receipt:{id:'out',design:'base-053'}};
+  };
+  env.refresh=async()=>{};
+  env.forgePanel(league,'e',new Map(cards.map(c=>[c.id,c])),id=>id);
+  const submit=nodes.get('commitForge');
+  assert.equal(submit.disabled,true);
+  for(let i=0;i<3;i++)nodes.get('ingredients').onclick({target:{dataset:{add:'0'}}});
+  assert.match(nodes.get('forgePreview').textContent,/base-053/);
+  assert.equal(submit.disabled,false);
+  env.confirm=()=>false;
+  await submit.onclick();
+  assert.equal(calls,0);
+  env.confirm=()=>true;
+  await submit.onclick();
+  assert.equal(calls,1);
+  assert.match(nodes.get('detail').innerHTML,/REFORGED/);
 });

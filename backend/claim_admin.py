@@ -75,7 +75,7 @@ def execute(store,event,actor,body):
         if revoke:
             rows=approvals(db,event,body.target)
             changes=plan(db,[r["copy_id"] for r in rows if r["copy_id"]])
-            summary=dict(verifier=name(db,body.target),packs=len(rows),cards=sum(bool(r["copy_id"]) for r in rows),
+            summary=dict(verifier=name(db,body.target),packs=len({r["id"] for r in rows}),cards=sum(bool(r["copy_id"]) for r in rows),
                          players=len({r["playerId"] for r in rows}),trades=len(changes),
                          compensation=sum(len(c[1]) for c in changes))
         else:
@@ -86,21 +86,26 @@ def execute(store,event,actor,body):
         # The digest detects a stale preview. Authorization is checked on every call.
         snapshot=[event["id"],actor,body.action,body.target,body.limit,summary,[tuple(r) for r in rows]]
         token=hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
-        phrase=body.action.upper()+" "+str(len(rows))
+        count = summary["packs"] if revoke else len(rows)
+        phrase=body.action.upper()+" "+str(count)
         if not body.token:
-            return dict(summary=summary,token=token,phrase=phrase,count=len(rows))
+            return dict(summary=summary,token=token,phrase=phrase,count=count)
         if not rows or token!=body.token or phrase!=body.confirmation or not body.reason:
             raise HTTPException(409,"Review a fresh preview, enter the confirmation and give a reason")
         stamp=events.now()
         if revoke:
             db.execute("DELETE FROM drop_verifiers WHERE eventId=? AND playerId=?",(event["id"],body.target))
+            by_pack = {}
             for row in rows:
+                by_pack.setdefault(row["id"], []).append(row)
+            for group in by_pack.values():
+                row = group[0]
                 db.execute("INSERT INTO award_reversals VALUES(?,?,?,?,?)",
                            (row["id"],actor,row["teamId"],stamp,body.reason))
                 if row["copy_id"]:
                     # Two affected cards can share a swap. Recompute from live swaps
                     # so earlier reversals in this batch cannot issue credit twice.
-                    unwind(db,plan(db,[row["copy_id"]]),pack=row["id"])
+                    unwind(db,plan(db,[r["copy_id"] for r in group]),pack=row["id"])
                 log(db,event,actor,"approval revoked",body.reason,row["claimId"],body.target,pack=row["id"])
             log(db,event,actor,"verifier approvals revoked",body.reason,target=body.target,**summary)
         else:

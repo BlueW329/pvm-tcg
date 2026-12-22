@@ -132,7 +132,13 @@ def install_audit(app, store, identify, event):
             del result["restricted"]
             if event and not event.get("id") and event["start"]<=row["earnedAt"]<event["end"]:
                 result["eventName"]=result["eventName"] or event["name"]
-            if row["reversedAt"]:
+            inputs = list(db.execute("SELECT ingredient FROM forge_inputs WHERE output=?", (copy_id,)))
+            if inputs:
+                result["ingredients"] = [r[0] for r in inputs]
+            consumed = db.execute("SELECT output FROM consumed_cards WHERE ingredient=?", (copy_id,)).fetchone()
+            if consumed:
+                result["consumedBy"] = consumed[0]
+            if row["reversedAt"] or consumed:
                 result.update(owner=None,ownerId=None)
             response.headers["Cache-Control"]="no-store"
             return result

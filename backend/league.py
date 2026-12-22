@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, Response, Request
 from pydantic import Field
 
 from backend import events
+from backend.reforge import RECIPES, reforge
 from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
 
 
@@ -24,7 +25,8 @@ def issue(db, pack, row, encounter):
 
 
 class Command(events.Input):
-    action: Literal["enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject"]
+    action: Literal["reforge", "enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject"]
+    recipe: Literal["targeted", "random"] | None = None
     rules: dict | None = None
     ids: list[str] = Field(default_factory=list, max_length=5)
     player: str = ""
@@ -132,8 +134,20 @@ def play(db, event, actor, cmd=None):
         if admin or mine in (src, dst):
             offers.append(offer)
 
+    forged = dict(db.execute("""SELECT f.output,f.recipe FROM reforges f
+        JOIN card_copies c ON c.copy_id=f.output JOIN league_rewards l ON l.pack=c.packId
+        WHERE l.event=?""", (key,)))
+    for offer in offers:
+        offer["reforged"] = forged.get(offer["offered"])
+    eligible = {uid: design for uid, (design, owner) in inventory.items()
+                if live and owner == actor and uid not in forged and uid not in reserved
+                and cooldown.get(uid, 0) < current and FACES[design][2] < 4}
     if action not in ("view", "enable", "role"):
         require(live and current == cmd.round, "Round changed or closed. Refresh.")
+        if action == "reforge":
+            require(mine, "Join an event team first", 403)
+            receipt = reforge(db, event, actor, now, cmd.recipe, cmd.ids, eligible)
+            return dict(play(db, event, actor), receipt=receipt)
         require(mine and actor in roles, "Captain or deputy required", 403)
         if action in ("preview", "submit", "withdraw"):
             if action == "withdraw":
@@ -180,7 +194,8 @@ def play(db, event, actor, cmd=None):
         team = roster[player]
         collection[team].add(design)
         if team == mine:
-            cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0)))
+            cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0),
+                              forgeable=uid in eligible, reforged=forged.get(uid), mine=player == actor))
     standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
                       total=points[t] + rules["collectionPoints"] * len(collection[t])) for t in teams]
     names = {}
@@ -190,7 +205,7 @@ def play(db, event, actor, cmd=None):
             WHERE r.eventId=?""", (key,)))
     return dict(enabled=True, names=names, admin=admin, captain=actor in roles, team=mine, teams=teams,
                 round=current if live else None, deadline=deadline, tokens=accrued-used[mine],
-                cards=cards, hand=pending.get(mine), previous=previous.get(mine), history=history,
+                cards=cards, recipes=RECIPES, hand=pending.get(mine), previous=previous.get(mine), history=history,
                 offers=offers, rules=rules, standings=sorted(standings, key=lambda s: -s["total"]),
                 roster=roster if admin else {}, roles=roles if admin else {},
                 submissions=pending if admin and mine is None else {})

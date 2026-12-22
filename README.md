@@ -1,6 +1,6 @@
 # PvM TCG
 
-[Experimental team league, setup and simulator](docs/league.md) · Opt-in rehearsal only
+[Experimental team league, reforging and simulator](docs/league.md) · Opt-in rehearsal only
 
 [Screenshot submissions and review](docs/drop-review.md) · [Invite-only deployment](deploy/README.md) · [Readiness and remaining work](docs/pilot-readiness.md)
 

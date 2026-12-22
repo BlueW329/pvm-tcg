@@ -15,10 +15,12 @@ async function inspectUID(output,uid,expected){
       ['Card UID',recordId(r.copyId)],['Design ID',recordId(r.designId)],
       ['Binder',esc(r.material)+' · Slot '+r.slot],
       ['Original collector',who(r.collector,r.collectorId)],
-      ['Current owner',r.reversedAt?'None · award reversed':who(r.owner,r.ownerId)],
+      ['Current owner',r.reversedAt?'None · award reversed':r.consumedBy?'Consumed':who(r.owner,r.ownerId)],
       ['Event',esc(r.eventName||r.recordedEvent||'No recorded event')+(r.eventId?recordId(r.eventId):'')],
       ['Source pack ID',recordId(r.packId)],['Pack earned',auditTime(r.earnedAt)],['Card obtained',auditTime(r.obtainedAt)]
     ];
+    if(r.ingredients)fields.push(['Reforged from',r.ingredients.map(recordId).join('<br>')]);
+    if(r.consumedBy)fields.push(['Reforged into',recordId(r.consumedBy)]);
     if(r.reversedAt)fields.push(['Reversed',auditTime(r.reversedAt)]);
     output.innerHTML=`<b>#${num(r.number)} · ${esc(r.title)}</b>
       <p class="${matches?'match':'mismatch'}">${matches?'Binder mapping verified':'Check mapping · database and catalogue disagree'}</p>
@@ -50,7 +52,7 @@ function inspect(c,copies,reveal=false,uid=null){
     ${reveal?'<div id="reveal" hidden><button class="gold">Reveal card</button><button class="skip">Skip animation</button></div>':''}
     <div class="info"><p>${c.deck} · ${c.rank==='Joker'?'Joker':c.rank+' of '+c.suit} · #${num(c.number)}</p>
     <p>${found.length?found.length+' owned · Hover or drag to tilt · Tap to flip':'Missing from this binder'}</p>
-    <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
+    <div id="origin"></div><div class="history">${found.map((x,i)=>`<button data-copy="${i}">${x.reforged?'⚒ Reforged · ':''}${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
     ${user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
     ${reveal?`<div class="revealActions">${remaining?`<button class="gold" id="openNext">Open next pack (${remaining})</button>`:''}<button class="${remaining?'secondaryBtn':'gold'}" id="find">View in binder</button></div>`:''}</div></div>`);
   const flip=$('flip');
@@ -71,7 +73,7 @@ function inspect(c,copies,reveal=false,uid=null){
         if(inspector.open)inspectUID(output,copy.id,c);
       }
       if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
-      $('origin').textContent=[copy.event,copy.source,copy.dropItem,copy.verifiedBy&&('Verified by '+copy.verifiedBy+' · '+utc(copy.verifiedAt)),copy.submissionId&&('Submission '+copy.submissionId)].filter(Boolean).join(' · ');
+      $('origin').textContent=[copy.reforged&&("⚒ Reforged · "+copy.reforged+" · Cannot upgrade again"),copy.event,copy.source,copy.dropItem,copy.verifiedBy&&('Verified by '+copy.verifiedBy+' · '+utc(copy.verifiedAt)),copy.submissionId&&('Submission '+copy.submissionId)].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
     const index=uid?found.findIndex(x=>x.id===uid):-1;

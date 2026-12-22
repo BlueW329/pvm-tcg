@@ -51,7 +51,10 @@ def plan(db, copies, player=None):
         return []
     changes = []
     swaps = {}
-    for copy in revoked:
+    # A forged output depends on every ingredient, even after a later trade.
+    products = {r[0] for copy in revoked for r in db.execute(
+        "SELECT output FROM forge_inputs WHERE ingredient=?", (copy,))}
+    for copy in revoked | products:
         for row in db.execute("SELECT * FROM live_swaps WHERE x=? OR y=?", (copy,copy)):
             swaps[row["id"]] = row
     for key in sorted(swaps):
@@ -142,7 +145,7 @@ def review(store, actor, player, event, reason=None, preview=None):
             VALUES(?,?,?,?,?,?,?)
         """, (start,end,event["name"],player,actor,reason,now)).lastrowid
         unwind(db,changes,ban=ban)
-        db.executemany("INSERT INTO award_reversals VALUES(?,?,?,?,?)",
+        db.executemany("INSERT OR IGNORE INTO award_reversals VALUES(?,?,?,?,?)",
                        [(pid,actor,target["teamId"],now,reason) for pid in packs])
         return dict(result,banId=ban)
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from random import Random
 from statistics import correlation, mean, StatisticsError
 
+from backend.reforge import RECIPES, upgrade
 from backend.economy import DEFAULTS, FACES, SET, TIERS, evaluate, placements, reward, validate
 
 
@@ -58,8 +59,25 @@ def choose(rng, stock, previous, rules, aggressive, samples):
     return valid[-1 if aggressive else len(valid)//2]
 
 
+def surplus(stock, owners, cooling, round_no, forged):
+    """Keep one of each design per player. Use matching triples before mixed fives."""
+    groups = defaultdict(list)
+    for uid, design in stock.items():
+        if uid not in forged and cooling[uid] < round_no and FACES[design][2] < 4:
+            groups[owners[uid], design].append(uid)
+    mixed = defaultdict(list)
+    for (owner, design), ids in groups.items():
+        ids.pop()
+        while len(ids) >= RECIPES["targeted"]:
+            yield "targeted", [ids.pop() for _ in range(RECIPES["targeted"])]
+        mixed[owner, FACES[design][2]].extend(ids)
+    for ids in mixed.values():
+        while len(ids) >= RECIPES["random"]:
+            yield "random", [ids.pop() for _ in range(RECIPES["random"])]
+
+
 def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
-             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True):
+             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True, reforge=False):
     validate(rules)
     if min(runs, teams, days, packs, size, samples) < 1 or not 0 <= spread <= 1:
         raise ValueError("Check positive counts and activity spread in [0,1]")
@@ -67,6 +85,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
     if not prefs.keys() <= rules["bosses"].keys() or min(prefs.values()) < 0 or not sum(prefs.values()):
         raise ValueError("Invalid boss weights")
     rng = Random(seed)
+    forge_rng = Random(seed + 1)
     totals, tiers, missing = Counter(), Counter(), Counter()
     scores, rounds = defaultdict(list), defaultdict(list)
     activity, results = [], []
@@ -81,6 +100,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
         modes = [strategy if strategy != "mixed" else ("aggressive" if t%2 else "conservative")
                  for t in range(teams)]
         issued = set()
+        owners, forged = {}, set()
         uid = 0
         for r in range(1, n+1):
             elapsed = min(days*24, r*hours)
@@ -89,8 +109,11 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 tokens[t] += (ceil(elapsed/24)-ceil((r-1)*hours/24))*rules["tokens"]
                 totals["packs"] += amount
                 for boss in rng.choices(list(prefs), list(prefs.values()), k=amount):
+                    owner = forge_rng.randrange(size) if reforge else None
                     for d in reward(rng, rules["bosses"][boss]):
                         uid += 1
+                        if reforge:
+                            owners[uid] = owner
                         stock[t][uid] = d
                         counts[t][d] += 1
                         issued.add(d)
@@ -108,15 +131,31 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                     totals["mutualOpportunities"] += 1
                     if min(tokens[a], tokens[b]) < 1:
                         continue
+                    exchanged = []
                     for i, j, design in [(a, b, x), (b, a, y)]:
                         card = next(k for k, d in stock[i].items() if d == design)
+                        exchanged.append(card)
                         stock[j][card] = stock[i].pop(card)
                         counts[i][design] -= 1
                         counts[j][design] += 1
                         tokens[i] -= 1
+                    if reforge:
+                        left, right = exchanged
+                        owners[left], owners[right] = owners[right], owners[left]
                     totals["swaps"] += 1
             hands = {}
             for t in range(teams):
+                if reforge:
+                    for recipe, ids in surplus(stock[t], owners, cooling, r, forged):
+                        designs = [stock[t].pop(i) for i in ids]
+                        counts[t].subtract(designs)
+                        output = upgrade(designs, recipe, forge_rng.choice)
+                        uid += 1
+                        owners[uid] = owners[ids[0]]
+                        forged.add(uid)
+                        stock[t][uid] = output
+                        counts[t][output] += 1
+                        totals[recipe] += 1
                 pool = {i:d for i,d in stock[t].items() if cooling[i] < r}
                 pick = choose(rng, pool, previous[t], rules, modes[t] == "aggressive", samples)
                 if pick is None:
@@ -142,7 +181,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
     except StatisticsError:
         association = None
     return dict(seed=seed, runs=runs, teams=teams, days=days, rounds=n,
-                perEvent={k:totals[k]/runs for k in ("packs","mutualOpportunities","swaps")} |
+                perEvent={k:totals[k]/runs for k in ("packs","mutualOpportunities","swaps","targeted","random")} |
                          {"cards":sum(tiers.values())/runs},
                 materialsPerEvent={t:c/runs for t,c in tiers.items()}, eventsMissingDesign=dict(missing),
                 meanCompletion=totals["unique"]/(len(FACES)*teams*runs),
@@ -159,6 +198,7 @@ if __name__ == "__main__":
         cli.add_argument("--"+key, type=int, default=default)
     cli.add_argument("--spread", type=float, default=.25)
     cli.add_argument("--strategy", choices=["mixed","aggressive","conservative"], default="mixed")
+    cli.add_argument("--reforge", action="store_true", help="Reforge spare copies by player before each hand")
     cli.add_argument("--no-trading", dest="trading", action="store_false")
     cli.add_argument("--rules", type=lambda p: json.loads(Path(p).read_text()), default=DEFAULTS)
     cli.add_argument("--preferences", type=json.loads)

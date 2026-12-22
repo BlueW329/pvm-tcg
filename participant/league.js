@@ -1,8 +1,9 @@
 'use strict';
 // Reuse the participant session and selected competition. The server owns all decisions.
 async function leaguePanel(state = null) {
-  const league = state || await api('league');
   const event = selectedEvent;
+  const league = state || await api('league');
+  if (event !== selectedEvent || (busy && dismissedSeq === actionSeq)) return;
   const designs = new Map(cards.map(c => [c.id, c]));
   const name = id => {
     const card = designs.get(id);
@@ -43,12 +44,12 @@ async function leaguePanel(state = null) {
   }
   const picked = [...(league.hand?.ids || [])];
   const available = league.cards.filter(c => !c.reserved);
-  const own = c => [c.id, name(c.design) + ' · ' + c.id.slice(-6)];
+  const own = c => [c.id, name(c.design) + (c.reforged ? ' · ⚒ Reforged' : '') + ' · ' + c.id.slice(-6)];
   const exchange = league.offers.slice().reverse().map(o => {
     const incoming = o.dst === league.team;
     const matches = available.filter(c => c.design === o.want);
     return `<article><b>${esc(o.src)} → ${esc(o.dst)}</b> · ${esc(o.status)}
-      <p>${esc(name(o.design))} for ${esc(name(o.want))}</p>
+      <p>${esc(name(o.design))}${o.reforged?' · ⚒ Reforged':''} for ${esc(name(o.want))}</p>
       ${canPlay && o.status === 'open' && (incoming || o.src === league.team) ? `
         ${incoming && matches.length ? `<select aria-label="Return copy" id="return${o.id}">${options(matches.map(own))}</select>
         <button data-answer="accept" data-id="${o.id}">Accept</button>` : ''}
@@ -58,6 +59,7 @@ async function leaguePanel(state = null) {
   show(`<section class="review league">${title}
     <p>${esc(league.team || 'Organiser')} · ${league.round ? 'Round '+league.round+' closes '+utc(league.deadline) : 'Outside play window'}
     <button id="reloadLeague">Refresh</button></p>
+    ${league.round && league.team ? '<button id="openForge" class="gold">⚒ Reforge my cards</button>' : ''}
     <h3>Blind poker</h3>
     <p>Last played · ${hand(league.previous)}</p><p>Submitted · ${hand(league.hand)}</p>
     ${canPlay ? `<div class="slots" id="picks"></div>
@@ -69,7 +71,7 @@ async function leaguePanel(state = null) {
     <div id="pool"></div>
     <h3>Exchange · ${league.tokens} tokens available</h3>
     ${canPlay && available.length && league.teams.length > 1 ? `
-      <p>Offers expire at round close. One token per team. Cooldowns follow each copy.</p>
+      <p>Offers expire at round close. One token per team. Cooldowns follow each copy. Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
       <label>Give<select id="give">${options(available.map(own))}</select></label>
       <label>Request<select id="want">${options(cards.map(c=>[c.id,name(c.id)]))}</select></label>
@@ -85,6 +87,7 @@ async function leaguePanel(state = null) {
       <button data-role="${esc(id)}">${league.roles[id]?'Revoke':'Appoint captain'}</button></p>`).join('')}
       ${Object.entries(league.submissions).map(([team,h])=>`<p>${esc(team)} · ${hand(h)}</p>`).join('')}</details>` : ''}
     </section>`);
+  if ($('openForge')) $('openForge').onclick = () => forgePanel(league, event, designs, name);
   $('reloadLeague').onclick = () => run(() => leaguePanel());
   detail.querySelectorAll('[data-role]').forEach(b => b.onclick = () =>
     runCommand('role', {player:b.dataset.role, grant:!league.roles[b.dataset.role]}));
