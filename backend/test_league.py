@@ -110,6 +110,31 @@ class League(unittest.TestCase):
         self.assertEqual(self.call("b")["tokens"],0)
         self.assertEqual(verify(self.path)["copies"],10)
 
+    def test_racing_acceptance(self):
+        from concurrent.futures import ThreadPoolExecutor
+        want = next(c["design"] for c in self.call("b")["cards"] if c["id"] == self.y)
+        out = self.call("a", "offer", ids=[self.x], target="b", want=want)
+        body = dict(action="accept", offer=out["offers"][0]["id"], ids=[self.y], round=1)
+
+        def accept(_):
+            return self.client.post("/api/v1/league", json=body,
+                headers={"Authorization":"Bearer b", "X-PvM-Event":"e"}).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(accept, range(2))), [200, 409])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM trade_swaps").fetchone()[0], 1)
+
+    def test_final_settlement(self):
+        from backend.settle_league import settle
+        self.clock.return_value = "2026-01-14T03:00:00Z"
+        self.call("a", "submit", ids=[self.x], round=5)
+        self.clock.return_value = "2026-01-15T00:00:00Z"
+        self.assertEqual(settle(self.store), 1)
+        self.assertEqual(settle(self.store), 0)
+        self.assertEqual(len(self.call("b")["history"]), 1)
+        self.call("a", "submit", 409, ids=[self.x], round=5)
+
     def test_expiry_and_stale_submission(self):
         self.call("a", "offer", ids=[self.x], target="b", want="base-001")
         self.clock.return_value = "2026-01-04T00:00:00Z"

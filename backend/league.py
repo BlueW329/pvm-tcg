@@ -203,6 +203,8 @@ def install_league(app, store, identify):
                actor: str = Depends(identify), event=Depends(events.selected_event)):
         require(event and event.get("id"), "Select a competition", 404)
         require(request.method == "POST" or command is None, "Use POST for actions", 405)
+        if command:
+            require(request.headers.get("X-PvM-Event") == event["id"], "Choose an explicit event", 422)
         response.headers["Cache-Control"] = "no-store"
         try:
             with store.connect(write=True) as db:
