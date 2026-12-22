@@ -179,3 +179,33 @@ python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" verify-db
 - For cutover, stop the old server and run `python -m backend.local --db "$HOME/.pvm-tcg/recovered.sqlite" serve`. Supply the original event options and feed path separately. Keep the previous database until the recovery is confirmed. Changes made after the snapshot need separate reconciliation. Only restore trusted snapshots made with the matching schema.
 
 Run `python -m unittest backend.test_recovery` to rehearse with four synthetic accounts on two teams, including a reversed award, overlapping tracker data and the next draw from each pending pack.
+
+## Pilot monitoring
+
+Run the read-only health command on the operator's machine. Point it at the same database and optional test feed used by the server.
+
+```sh
+python -m backend.local health
+python -m backend.local --db "$HOME/.pvm-tcg/local.sqlite" health --fixture-feed "$HOME/pvm-fixture.json"
+```
+
+The command prints one JSON report with aggregate counts. It does not create or migrate a database, trigger a sync, open packs or send notifications. A scheduler can run it every few minutes and alert on nonzero exit codes.
+
+| Exit | Meaning | Operator action |
+| --- | --- | --- |
+| 0 | `ok` or `idle` | Idle means no checks recorded. Pass the feed path if tracking should already be running. |
+| 1 | `attention` | Inspect the feed, last sync reports and scheduler. |
+| 2 | `error` | Check the database path and permissions, then use `verify-db` to investigate. |
+
+- `tracked` counts stored character reports. `pendingPacks` excludes reversals. Neither count is a warning.
+- `missing` counts gaps in accepted sequences. `issues` counts reported problems. They can overlap. Investigate with the affected player's sync report before correcting a fixture or item mapping.
+- `overdue` counts checks more than one polling interval (60 seconds) late. Confirm the service is running with the correct feed and database.
+- With a feed path, `unchecked` counts configured linked characters without a first report, `absent` counts previously tracked characters missing from the file and `feedUnavailable` flags a missing, unreadable, malformed or empty top-level feed. `unlinked` flags unknown or no-longer-eligible characters. Individual row validation happens during sync.
+
+This checks stored sync progress. It does not probe HTTP availability or guarantee that a source contains every RuneScape drop.
+
+## Binder performance rehearsal
+
+The Chrome check in `tests/browser_check.py` installs 18 different neutral Studio exports in a temporary database and opens their packs. It records login-to-decoded-spread time on a desktop viewport and eight nine-card page turns at phone width with low power enabled. Chrome runs at 4× CPU slowdown. The check rejects full-face downloads before inspection, missing provenance stamps, and animated low-power turns. Timings include image decoding and two animation frames. Treat them as diagnostics because hosted runners vary.
+
+Before inviting players, repeat the check on a slower physical laptop and a phone using representative clan artwork. Try cold load, repeated page turns, inspection and flipping. Confirm text is readable, card counts stay consistent and the binder settles when untouched.
