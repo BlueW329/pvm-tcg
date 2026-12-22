@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.accounts import normalize
 from backend.events import selected_event
+from backend.league import settle_before_correction
 from backend.competition import plan, unwind, banned, authorize
 
 
@@ -107,6 +108,7 @@ def install_moderation(app, store, identify, event=None):
                 WHERE p.id=:pack AND """ + SCOPE, dict(award_scope(team,event),pack=pack_id)).fetchone()
             if not pack:
                 raise HTTPException(404, "Award not found")
+            settle_before_correction(db, event, player)
             now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
             result = db.execute("""
                 INSERT INTO award_reversals(packId,actor,teamId,reversedAt,reason)

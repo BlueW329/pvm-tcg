@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from backend.events import selected_event, roster as event_roster, assign
+from backend.league import settle_before_correction
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -139,6 +140,7 @@ def review(store, actor, player, event, reason=None, preview=None):
             return result
         if preview is not None and preview != result:
             raise HTTPException(409,"The impact changed. Select the participant again to review.")
+        settle_before_correction(db, event, actor)
         now = utc()
         ban = db.execute("""
             INSERT INTO competition_bans(starts,ends,event,playerId,actor,reason,created)
@@ -179,7 +181,11 @@ def install_competition(app,store,identify,event):
             if (body.start,body.end)!=(event["start"],event["end"]):
                 raise HTTPException(409,"Competition changed. Reload the roster.")
             if event.get("id") and not banned(db,player,event):
-                return assign(db,event,actor,player,body)
+                settle_before_correction(db, event, actor)
+                result = assign(db,event,actor,player,body)
+                # A captain grant belongs to this stint on the old team.
+                db.execute("DELETE FROM league_roles WHERE event=? AND player=?", (event["id"], player))
+                return result
             if actor==player or banned(db,player,event):
                 raise HTTPException(409,"Cannot move yourself or a banned player")
             target = db.execute("""

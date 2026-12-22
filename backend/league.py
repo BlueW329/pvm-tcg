@@ -55,6 +55,16 @@ def persist_settlement(db, invalid, scores, expired):
         db.executemany("UPDATE league_offers SET status='expired' WHERE id=? AND status='open'", expired)
 
 
+def settle_before_correction(db, event, actor):
+    """Freeze closed rounds against the pre-change roster and active cards."""
+    if not event or not event.get("id"):
+        return
+    if db.execute("""SELECT 1 FROM league_hands WHERE event=? AND points IS NULL
+                     UNION ALL SELECT 1 FROM league_offers WHERE event=? AND status='open'
+                     LIMIT 1""", (event["id"], event["id"])).fetchone():
+        play(db, event, actor, settle=True)
+
+
 def play(db, event, actor, cmd=None, *, settle=False):
     key = event["id"]
     now = events.now()
@@ -156,6 +166,8 @@ def play(db, event, actor, cmd=None, *, settle=False):
 
     if settle:
         persist_settlement(db, invalid, scores, expired)
+        if cmd is None:
+            return
 
     forged = dict(db.execute("""SELECT f.output,f.recipe FROM reforges f
         JOIN card_copies c ON c.copy_id=f.output JOIN league_rewards l ON l.pack=c.packId
@@ -235,6 +247,8 @@ def play(db, event, actor, cmd=None, *, settle=False):
 
 
 def install_league(app, store, identify):
+    from backend.competition import banned
+
     @app.get("/api/v1/league")
     @app.post("/api/v1/league")
     def league(request: Request, response: Response, command: Command | None = None,
@@ -249,6 +263,7 @@ def install_league(app, store, identify):
             with store.connect(write=write) as db:
                 if not write:
                     db.execute("PRAGMA query_only=ON")
+                require(not banned(db, actor, event), "Competition access revoked", 403)
                 return play(db, event, actor, command, settle=write)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

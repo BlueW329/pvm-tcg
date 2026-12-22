@@ -57,7 +57,7 @@ First place earns the number of active teams, descending by one per place. Ties 
 
 ## Rehearsal limits
 
-Keep rosters stable around deadlines. Settlement checks current roles, teams and active awards when it runs. Revoking a captain or reversing an award can invalidate a pending hand. Existing moderation can unwind ownership, but settled results and spent tokens are not automatically recalculated after corrections. There is no prize payout, final appeal workflow or frozen collection snapshot. The prototype scans league inventory during decisions. Measure with concurrent players before hosting a full event.
+Team moves, disqualifications, captain changes and award reversals settle closed rounds before changing eligibility. A team move ends the player’s captain appointment, even if they later return. A change during an open round can invalidate a pending hand. Existing moderation can unwind ownership, but settled results and spent tokens are not automatically recalculated after corrections. There is no prize payout, final appeal workflow or frozen collection snapshot. The prototype scans league inventory during decisions. Measure with concurrent players before hosting a full event.
 
 ```sh
 python -m unittest backend.test_league

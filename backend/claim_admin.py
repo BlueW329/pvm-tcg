@@ -7,6 +7,7 @@ from pydantic import Field
 
 from backend import events,evidence
 from backend.claims import scope,log,name,eligible
+from backend.league import settle_before_correction
 from backend.competition import authorize,banned,plan,unwind
 
 
@@ -94,6 +95,7 @@ def execute(store,event,actor,body):
             raise HTTPException(409,"Review a fresh preview, enter the confirmation and give a reason")
         stamp=events.now()
         if revoke:
+            settle_before_correction(db, event, actor)
             db.execute("DELETE FROM drop_verifiers WHERE eventId=? AND playerId=?",(event["id"],body.target))
             by_pack = {}
             for row in rows:

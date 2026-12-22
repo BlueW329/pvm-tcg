@@ -159,6 +159,55 @@ class League(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT points FROM league_hands").fetchone()[0], 2)
 
+    def move_b(self, source, target, version):
+        response = self.client.post("/api/v1/competition/moves/player-b",
+            headers={"Authorization": "Bearer a", "X-PvM-Event": "e"},
+            json=dict(fromTeam=source, toTeam=target, version=version, reason="Rebalance",
+                      start="2026-01-01T00:00:00Z", end="2026-01-15T00:00:00Z"))
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_move_preserves_closed_round_before_scheduler_runs(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Hero B','character-b',0)")
+        self.call("b", "submit", ids=[self.y])
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        history = self.call("a")["history"]
+        self.assertEqual(history[0]["points"], 2)
+        self.move_b("b", "a", 0)
+        self.assertEqual(self.call("a")["history"], history)
+
+    def test_returning_to_team_does_not_restore_old_hand_or_grant(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Hero B','character-b',0)")
+        self.call("b", "submit", ids=[self.y])
+        self.move_b("b", "a", 0)
+        self.move_b("a", "b", 1)
+        state = self.call("b")
+        self.assertIsNone(state["hand"])
+        self.assertFalse(state["captain"])
+
+    def test_reversal_preserves_closed_round_before_scheduler_runs(self):
+        self.call("b", "submit", ids=[self.y])
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        pack = self.store.binder("player-b")["copies"][0]["packId"]
+        response = self.client.post(f"/api/v1/moderation/awards/{pack}/reverse",
+            headers={"Authorization": "Bearer a", "X-PvM-Event": "e"}, json={"reason": "Correction"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([h["points"] for h in self.call("a")["history"]], [2])
+
+    def test_disqualification_preserves_scores_and_revokes_event_admin_access(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Hero B','character-b',0)")
+            db.execute("INSERT INTO competition_admins VALUES('player-b')")
+        self.call("b", "submit", ids=[self.y])
+        self.clock.return_value = "2026-01-04T00:00:00Z"
+        response = self.client.post("/api/v1/competition/bans/player-b",
+            headers={"Authorization": "Bearer a", "X-PvM-Event": "e"}, json={"reason": "Correction"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([h["points"] for h in self.call("a")["history"]], [2])
+        self.call("b", expected=403)
+        self.call("b", "role", 403, player="player-a", grant=False)
+
     def test_final_settlement(self):
         from backend.settle_league import settle
         self.clock.return_value = "2026-01-14T03:00:00Z"
