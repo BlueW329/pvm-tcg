@@ -233,6 +233,7 @@ def check_discord_and_ban(page, url):
     page.fill("#newEvent [name=closes]","2090-01-01T10:00")
     page.fill("#newEvent [name=start]","2090-01-01T11:00")
     page.fill("#newEvent [name=end]","2090-01-04T11:00")
+    expect(page.locator("#newEvent [name=inventory]")).to_have_value("dual")
     page.fill("#newEvent textarea","Which role?")
     page.click("#newEvent button")
     page.click("[data-register]")
@@ -246,6 +247,9 @@ def check_discord_and_ban(page, url):
     page.click("[data-manage]")
     page.click("#teamsOpen")
     expect(page.locator("#movePlayer [name=player]")).to_contain_text("Team Lead · Unassigned")
+    page.select_option("#movePlayer [name=player]",index=1)
+    expect(page.locator("#signupAnswers")).to_contain_text("Tank")
+    expect(page.locator("#leagueOpen")).to_have_count(0)
     page.click("#close")
     print("PASS create event, registration, private JSON download and roster")
     replacement=page.context.browser.new_page()
@@ -313,7 +317,7 @@ def check_pilot(browser,tmp):
                 during_load.append(page.locator("#registerOpen").is_disabled())
                 route.continue_()
             page.route("**/api/v1/pilot/packs",pending_claim_status,times=1)
-            discord_signin(page,url,uid=uid,expected=name)
+            discord_signin(page,url,remember=True,uid=uid,expected=name)
             expect(page.locator("#eventsOpen")).to_be_enabled()
             assert during_load==[True]
             expect(page.locator("#registerOpen")).to_be_enabled()
@@ -489,6 +493,35 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#proofs")).to_contain_text("Image deleted")
                 expect(player.locator(".drops")).to_contain_text("Approved")
                 print("PASS end-of-event warnings, typed batch deletion and preserved award")
+            with TestClient(app,base_url=url+"/api/v1/") as setup:
+                paired = setup.post("events", headers=admin, json=dict(
+                    name="Paired", dual=True, closes=event["end"], start=event["end"],
+                    end="2090-01-04T00:00:00Z")).raise_for_status().json()
+                for index,auth in enumerate((admin,headers)):
+                    scoped = dict(auth, **{"X-PvM-Event":paired["id"]})
+                    pid = setup.get("me",headers=scoped).raise_for_status().json()["playerId"]
+                    setup.post("events/"+paired["id"]+"/register",headers=scoped,
+                               json={"answers":{}}).raise_for_status()
+                    setup.post("competition/moves/"+pid,headers=dict(admin,**{"X-PvM-Event":paired["id"]}),
+                               json=dict(fromTeam=None,toTeam="West",version=0,create=index==0,
+                                         reason="Rehearsal",start=paired["start"],end=paired["end"])).raise_for_status()
+            with patch("backend.events.now",return_value=paired["start"]):
+                drop = dict(FIXTURE["drop"],characterId=verified_character(store,"Tester"),
+                            sourceId="paired",occurredAt=paired["start"],receivedAt=paired["start"])
+                store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                for page in (lead,player):
+                    page.reload()
+                    expect(page.locator("#eventBar")).to_contain_text("Spotlight")
+                    page.click('[data-nav="team"]')
+                    expect(page.locator(".scopeHint")).to_contain_text("West · Paired · Credited on approval")
+                    expect(page.locator(".progress")).to_contain_text("1 / 260")
+                    fits(page)
+                    page.click('[data-nav="personal"]')
+                    page.click('[data-period="event"]')
+                    expect(page.locator(".progress")).to_contain_text("0 / 260")
+                    page.click('[data-nav="packs"]')
+                    expect(page.locator("#claimPilot")).to_have_count(0)
+                print("PASS paired credits before personal opening on two reloaded accounts")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:

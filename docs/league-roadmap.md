@@ -2,7 +2,7 @@
 
 **Start with one verified drop and two independent packs.** Prove that a captain can change team inventory without touching the player's collection. Every competitive feature depends on knowing exactly which cards the team owns.
 
-This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stage 1 complete. Next up is stage 2, paired issuance and recovery.**
+This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stages 1–4 complete for rehearsal. Next up is stage 5, team trading and independent reforging.**
 
 ## Dependency map
 
@@ -47,25 +47,25 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 **Complete for the rules and fixture.** See the [organiser guide](league-awards.md), [two-team timeline](../tests/fixtures/league-awards.json) and [executable checks](../backend/test_league_awards.py). The original [single-drop fixture](../tests/fixtures/collection.json) remains intact. My binder also offers an event-only filter for existing collections.
 
-**Exit check passed.** The example records exact holdings after each action, including first assignment, delayed approval, automatic credit, personal opening, return moves and reversals. Repeat the timeline against persistent storage in stage 2.
+**Exit check passed.** The example records exact holdings after each action, including first assignment, delayed approval, automatic credit, personal opening, return moves and reversals. The [SQLite tests](../backend/test_paired.py) repeat the timeline with both stores and check the API responses.
 
 ### 2 · Issue and recover two packs
 
 **Needs 1.** Start with fixed designs. Reuse [claim approval](../backend/claims.py) and [collection receipts](../backend/collection.py). Persist the award decision with a durable record of outstanding work. Make each database accept a given source and destination once. Surface incomplete deliveries for retry. Keep an incomplete award out of competitive scoring. Extend [recovery checks](../backend/recovery.py) to reconcile paired backups.
 
-**Pass when** concurrent approvals, a crash between writes, repeated opens and a restart all produce exactly one pair of receipts. Restore into empty storage, reconcile an interrupted pair, then reverse it twice without creating or losing unrelated cards.
+**Exit check passed.** Concurrent approvals, a crash between writes, repeated opens and a restart all produce exactly one pair of receipts. The restore tests cover interrupted delivery and repeated reversal while preserving unrelated cards.
 
 ### 3 · Define boss rewards and spotlights
 
 **Needs 1. Can run alongside 2.** Build a versioned encounter table and a shared draw function for the server and simulator in [economy.py](../backend/economy.py). Use provisional weights. Cover rank pools, suits, material, rare Prismatic rolls, Croesus and group-only rotations such as Amascut, AoD and possibly Raids. Select the spotlight by earn time. Leave binder-dependent bonuses disabled until stage 6 defines completion.
 
-**Pass when** tests show every intended slot is reachable, restricted ranks stay restricted and the same drop keeps its original outcome across a spotlight boundary and a retry. Preserve permanent catalogue IDs.
+**Exit check passed.** Tests show every intended slot is reachable, restricted ranks stay restricted and the same drop keeps its original outcome across a spotlight boundary and a retry. Preserve permanent catalogue IDs.
 
 ### 4 · Show independent binders and team transfers
 
 **Needs 2 and 3.** Use [signup answers and assignments](../backend/events.py) to form teams. Connect personal and team pages, basic collection counts, recent pulls, the inspector and moderation to the correct store. Preserve the [transfer cutoff](../backend/team_cards.py) and end a moved captain's grant.
 
-**Pass when** two signed-in players see the correct binders after a reload. Moving A → B → A never restores old team contributions. Delayed approval, unopened packs, first assignment and same-second transfers agree across the binder, standings and audit. Personal collections survive every valid move.
+**Exit check passed.** Two signed-in players see the correct binders after a reload. Moving A → B → A never restores old team contributions. Delayed approval, unopened packs, first assignment and same-second transfers agree across the binder, standings and audit. Personal collections survive every valid move.
 
 ### 5 · Move trading and reforging to team inventory
 
@@ -100,6 +100,6 @@ The agreed direction is two databases, one personal pack and one team pack per q
 ## Work that can proceed independently
 
 - Draft signup questions and check overlapping group availability now. Use the existing private export and manual assignment flow.
-- Test hosting, Discord, evidence storage and monitoring with the current pilot. Repeat recovery after the database split.
+- Test hosting, Discord, evidence storage and monitoring with the current pilot. Rehearse restoring both databases before the event.
 - Investigate plugin and Adventurer's Log coverage separately. Feed future sources through the same verified-drop decision. Keep mobile screenshot review available. OCR can wait.
 - Leave final odds, bonus multipliers, token curves and bulk artwork off the critical path to the first playable milestone.

@@ -77,7 +77,7 @@ function binder(){
     <button data-period="event" aria-pressed="${eventOnly}">This event</button></div>`:'';
   const personalLabel=eventOnly&&active?esc(active.name)+' · Earned during this event':'All events · Cards you currently hold';
   main.innerHTML=heading(`<div class="progress">${progressLabel}</div>`)+
-    `<p class="scopeHint">${section==='personal'?personalLabel:active?esc(active.team)+' · '+esc(active.name)+' · Earned during this event':'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
+    `<p class="scopeHint">${section==='personal'?personalLabel:active?esc(active.team)+' · '+esc(active.name)+(active.dual?' · Credited on approval':' · Earned during this event'):'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
     ${scope}<div class="toolbar">
       <label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${deckOptions.map(d=>`<option value="${d}" ${d===deck?'selected':''}>${d==='All'?'All Tiers (Bingo)':d}</option>`).join('')}</select>${icon('down')}</label>
       <div class="filterPills" role="group" aria-label="Filter slots">

@@ -82,9 +82,10 @@ function packOriginLabel(p){
   return `<strong class="packOrigin">${parts}</strong>${p.verifiedBy?`<small class="packVerifier">Verified by ${esc(p.verifiedBy)}</small>`:''}`;
 }
 function packs(){
-  const testing=!demo&&document.documentElement.dataset.testPacks==='enabled';
+  const dual=activeEvent()?.dual;
+  const testing=!dual&&!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
-    (pilot?pilotPacks():'')+
+    (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Open your personal packs whenever you like.</p>':pilot?pilotPacks():'')+
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+

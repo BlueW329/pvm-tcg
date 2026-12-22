@@ -3,6 +3,7 @@ from datetime import datetime
 from threading import Lock
 from time import time as viewer_clock
 
+from backend import paired
 from backend.team_cards import team_eligible
 
 VIEWER_WINDOW = 600
@@ -45,6 +46,8 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             (player, ban_start, ban_end)
         ).fetchone())
         scope = "?1" if key else None
+        dual = paired.enabled(db, event)
+        eligible = "0" if dual else team_eligible(scope, "h")
         rows = db.execute(f"""
             SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId,
                    COALESCE(v.name, m.id) AS name,
@@ -52,7 +55,7 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
-            LEFT JOIN (SELECT h.holder,h.design_id,{team_eligible(scope, "h")} AS eligible FROM held_cards h
+            LEFT JOIN (SELECT h.holder,h.design_id,{eligible} AS eligible FROM held_cards h
                        JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=? AND p.earnedAt<?) c
                    ON c.holder=m.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
@@ -61,26 +64,46 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             )
         """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
 
-        pulls = db.execute(f"""
-            SELECT COALESCE(v.name, m.id) AS collector,
-                   CASE WHEN NOT {team_eligible(scope, "h", collector=True)} THEN NULL
-                        WHEN ?1 IS NULL THEN m.teamId ELSE r.team END AS team,
-                   d.title, d.material, d.kind, d.number, h.obtained_at AS obtainedAt
-            FROM held_cards h
-            JOIN active_packs p ON p.id=h.packId
-            JOIN card_designs d ON d.design_id=h.design_id
-            JOIN players m ON m.id=h.owner_id
-            LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
-            LEFT JOIN characters ch ON ch.playerId=m.id
-            LEFT JOIN verified_names v ON v.characterId=ch.id
-            WHERE p.earnedAt>=? AND p.earnedAt<?
-              AND (? IS NULL OR r.playerId IS NOT NULL)
-              AND (v.name IS NOT NULL OR m.id=?)
-              AND NOT EXISTS (
-                  SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
-              )
-            ORDER BY h.obtained_at DESC, h.sequence DESC LIMIT 8
-        """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
+        team_rows = rows
+        if dual:
+            paired.inventory(db, store.path)
+            team_rows = db.execute("""
+                SELECT DISTINCT r.team AS teamId,NULL AS designId,NULL AS kind,NULL AS material,
+                                NULL AS slot,0 AS eligible
+                FROM registrations r
+                WHERE r.eventId=:id AND r.team IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM competition_bans b WHERE b.playerId=r.playerId
+                    AND b.starts=:start AND b.ends=:end)
+                UNION ALL
+                SELECT DISTINCT ownerId,designId,kind,material,slot,1
+                FROM team_inventory WHERE eventId=:id AND ownerId IS NOT NULL
+            """, event).fetchall()
+            pulls = db.execute("""
+                SELECT collector,ownerId AS team,title,material,kind,number,obtainedAt
+                FROM team_inventory WHERE eventId=? AND ownerId IS NOT NULL
+                ORDER BY obtainedAt DESC,packId DESC,position DESC LIMIT 8
+            """, (key,)).fetchall()
+        else:
+            pulls = db.execute(f"""
+                SELECT COALESCE(v.name, m.id) AS collector,
+                       CASE WHEN NOT {team_eligible(scope, "h", collector=True)} THEN NULL
+                            WHEN ?1 IS NULL THEN m.teamId ELSE r.team END AS team,
+                       d.title, d.material, d.kind, d.number, h.obtained_at AS obtainedAt
+                FROM held_cards h
+                JOIN active_packs p ON p.id=h.packId
+                JOIN card_designs d ON d.design_id=h.design_id
+                JOIN players m ON m.id=h.owner_id
+                LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
+                LEFT JOIN characters ch ON ch.playerId=m.id
+                LEFT JOIN verified_names v ON v.characterId=ch.id
+                WHERE p.earnedAt>=? AND p.earnedAt<?
+                  AND (? IS NULL OR r.playerId IS NOT NULL)
+                  AND (v.name IS NOT NULL OR m.id=?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+                  )
+                ORDER BY h.obtained_at DESC, h.sequence DESC LIMIT 8
+            """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
 
         viewers = []
         if track_viewer or include_viewers:
@@ -122,7 +145,7 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
 
     def rank(group, label, current):
         entries = {}
-        for row in rows:
+        for row in (team_rows if group == "teamId" else rows):
             group_id = row[group]
             if group_id is None:
                 continue

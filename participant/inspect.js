@@ -15,10 +15,11 @@ async function inspectUID(output,uid,expected){
       ['Card UID',recordId(r.copyId)],['Design ID',recordId(r.designId)],
       ['Binder',esc(r.material)+' · Slot '+r.slot],
       ['Original collector',who(r.collector,r.collectorId)],
-      ['Current owner',r.reversedAt?'None · award reversed':r.consumedBy?'Consumed':who(r.owner,r.ownerId)],
+      ['Current owner',r.reversedAt?'None · award reversed':r.personalPackId?esc(r.owner?'Team · '+r.owner:'No active team'):r.consumedBy?'Consumed':who(r.owner,r.ownerId)],
       ['Event',esc(r.eventName||r.recordedEvent||'No recorded event')+(r.eventId?recordId(r.eventId):'')],
       ['Source pack ID',recordId(r.packId)],['Pack earned',auditTime(r.earnedAt)],['Card obtained',auditTime(r.obtainedAt)]
     ];
+    if(r.personalPackId)fields.push(['Linked personal pack',recordId(r.personalPackId)]);
     if(r.ingredients)fields.push(['Reforged from',r.ingredients.map(recordId).join('<br>')]);
     if(r.consumedBy)fields.push(['Reforged into',recordId(r.consumedBy)]);
     if(r.reversedAt)fields.push(['Reversed',auditTime(r.reversedAt)]);

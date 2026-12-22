@@ -25,7 +25,10 @@ def lookup(db, key):
     row = db.execute("SELECT id,name,start,end,closes FROM events WHERE id=?", (key,)).fetchone()
     if not row:
         raise HTTPException(404,"Unknown competition")
-    return dict(row)
+    result = dict(row)
+    if db.execute("SELECT 1 FROM paired_events WHERE event=?", (key,)).fetchone():
+        result["dual"] = True
+    return result
 
 
 def selected_event(request: Request):
@@ -95,12 +98,27 @@ def install_events(app,store,identify,legacy,directory=None):
         with store.connect() as db:
             rows = db.execute("""
                 SELECT e.id,e.name,e.start,e.end,e.closes,r.submitted,r.team,
-                       b.id IS NOT NULL AS banned
+                       b.id IS NOT NULL AS banned,pe.rules AS pairedRules
                 FROM events e LEFT JOIN registrations r ON r.eventId=e.id AND r.playerId=?
                 LEFT JOIN competition_bans b ON b.starts=e.start AND b.ends=e.end AND b.playerId=?
+                LEFT JOIN paired_events pe ON pe.event=e.id
                 ORDER BY e.start DESC
             """,(player,player))
-            return dict(now=now(),events=list(map(dict,rows)))
+            stamp = now()
+            items = list(map(dict, rows))
+            for item in items:
+                config = item.pop("pairedRules")
+                if not config:
+                    continue
+                item["dual"] = True
+                if item["start"] <= stamp < item["end"]:
+                    from backend.economy import spotlight
+                    rules = json.loads(config)
+                    if rules.get("rotation"):
+                        day = (datetime.fromisoformat(stamp) - datetime.fromisoformat(item["start"])).days
+                        item["spotlight"] = [db.execute("SELECT name FROM encounters WHERE encounter_id=?",
+                            (boss,)).fetchone()[0] for boss in spotlight(rules, day)]
+            return dict(now=stamp,events=items)
 
     @app.post("/api/v1/events",status_code=201)
     def create(body: Competition, actor: str=Depends(identify)):
@@ -182,7 +200,7 @@ def install_events(app,store,identify,legacy,directory=None):
 
 def roster(db,event,actor):
     rows=db.execute("""
-        SELECT r.playerId AS id,r.team AS teamId,r.version,v.name,b.reason,b.created,b.actor,
+        SELECT r.playerId AS id,r.team AS teamId,r.version,r.answers,v.name,b.reason,b.created,b.actor,
                coalesce(av.name,b.actor) AS actorName, a.playerId IS NOT NULL AS admin
         FROM registrations r JOIN characters c ON c.playerId=r.playerId JOIN verified_names v ON v.characterId=c.id
         LEFT JOIN competition_admins a ON a.playerId=r.playerId
@@ -193,7 +211,12 @@ def roster(db,event,actor):
     teams=db.execute("""SELECT t.name AS id,count(r.playerId) AS size FROM event_teams t
         LEFT JOIN registrations r ON t.eventId=r.eventId AND t.name=r.team
         WHERE t.eventId=? GROUP BY t.name ORDER BY t.name""",(event["id"],))
-    return dict(event=event,players=list(map(dict,rows)),teams=list(map(dict,teams)),actor=actor)
+    players = list(map(dict,rows))
+    fields = questions(db,event["id"])
+    for player in players:
+        answers = json.loads(player.pop("answers"))
+        player["responses"] = [dict(question=q["label"],answer=answers[q["id"]]) for q in fields]
+    return dict(event=event,players=players,teams=list(map(dict,teams)),actor=actor)
 
 
 def assign(db,event,actor,player,body):

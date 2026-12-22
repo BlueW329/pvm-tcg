@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend import paired
 from backend.accounts import normalize
 from backend.events import selected_event
 from backend.league import settle_before_correction
@@ -66,6 +67,10 @@ def install_moderation(app, store, identify, event=None):
         with store.connect() as db:
             team = moderator_team(db, player, event)
             scope = award_scope(team,event)
+            dual = paired.enabled(db, event)
+            if dual:
+                paired.inventory(db, store.path)
+                q = paired.personal_reference(db, event, q.strip())
             rows = db.execute("""
                 SELECT p.id,p.playerId,p.earnedAt,p.openedAt,p.event,p.rule,
                        COALESCE(v.name,p.playerId) AS collector,
@@ -96,6 +101,10 @@ def install_moderation(app, store, identify, event=None):
                     WHERE packId=? ORDER BY slot
                 """, (row['id'],))
                 results.append(dict(row, drops=list(map(dict, drops)), copies=list(map(dict, copies))))
+                if dual:
+                    team_cards = db.execute("""SELECT copyId,designId,ownerId,packId FROM team_inventory
+                        WHERE personal=? AND eventId=? ORDER BY position""", (row["id"],event["id"]))
+                    results[-1]["teamCopies"] = list(map(dict, team_cards))
             return results
 
     @app.post('/api/v1/moderation/awards/{pack_id}/reverse')

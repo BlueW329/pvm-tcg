@@ -86,6 +86,31 @@ class Paired(unittest.TestCase):
         self.assertEqual(self.decide(claim, self.admin).status_code, 409)
         self.assertEqual(self.client.get("https://pilot.example/healthz").status_code, 200)
         verify(target)
+        path = paired.team_path(self.path)
+        path.rename(self.root/"missing.teams")
+        self.assertEqual(self.client.get("https://pilot.example/healthz").status_code,503)
+        self.assertEqual(self.team_rows(Collection(self.path)), self.team_rows(restored))
+
+    def test_restored_pair_reversal_is_scoped(self):
+        from backend.test_identity import signin
+        self.move(None, "Red", 0)
+        packs = []
+        for source in ("one","two"):
+            drop = dict(FIXTURE["drop"],sourceId=source,characterId=test_pilot.verified_character(self.store,"Hero"),
+                        occurredAt=self.event["start"],receivedAt=self.clock.return_value)
+            packs.append(self.store.accept(drop,evidence="fixture",rule="standard-v1")["id"])
+        target = self.root/"restore"/"pilot.sqlite"
+        snapshot(self.path,target)
+        client = test_pilot.TestClient(test_pilot.configured_app(target.parent),base_url="https://pilot.example/api/v1/")
+        admin = signin(client,111)
+        admin["X-PvM-Event"] = self.eventId
+        for expected in (200,409):
+            result = client.post("moderation/awards/"+packs[0]+"/reverse",headers=admin,json={"reason":"Invalid"})
+            self.assertEqual(result.status_code,expected)
+        restored = client.app.state.store
+        self.assertEqual([p["id"] for p in restored.pending(self.pid)], packs[1:])
+        self.assertEqual(self.team_rows(restored),[r for r in self.team_rows(self.store) if r["personal"]==packs[1]])
+        verify(target)
 
     def test_persistent_timeline(self):
         with self.store.connect() as db:
@@ -118,8 +143,21 @@ class Paired(unittest.TestCase):
             with self.store.connect() as db:
                 held = [f"{names[p]}/{slot}" for p,slot in db.execute("""SELECT packId,slot
                     FROM held_cards JOIN active_packs ON packId=id ORDER BY held_cards.sequence""")]
+            visible = self.client.get("team/binder", headers=self.hero).raise_for_status().json()
+            scores = self.client.get("hiscores", headers=self.hero).raise_for_status().json()
+            expected = self.team_rows(self.store)
+            self.assertCountEqual([c["id"] for c in visible["copies"]], [c["id"] for c in expected])
+            self.assertEqual(len(scores["recentPulls"]), min(8,len(expected)))
+            if current:
+                team_score, = scores["teams"]
+                self.assertEqual(team_score["name"], current)
+                self.assertEqual(team_score["standard"], visible["standardDesigns"])
+                self.assertEqual(team_score["joker"], visible["jokerDesigns"])
+            for c in visible["copies"]:
+                inspected = self.client.get("admin/cards/"+c["id"], headers=self.admin).raise_for_status().json()
+                self.assertEqual(inspected["ownerId"], current)
             teams = {team: [] for team in example["teams"]}
-            for row in self.team_rows(self.store):
+            for row in expected:
                 teams[row["team"]].append(f"t{names[row['personal']][1:]}/{row['slot']}")
             self.assertEqual([[names[p["id"]] for p in self.store.pending(self.pid)],held,
                               *teams.values()], step["expect"])
@@ -138,3 +176,37 @@ class Paired(unittest.TestCase):
             copies = Collection(self.path).open_pack(self.pid, pack)["copies"]
             self.assertEqual(draw.call_count, 1)
         self.assertEqual([c["designId"] for c in copies], [c["design"] for c in self.team_rows(self.store)])
+
+    def test_two_accounts_reload_and_reverse_unopened(self):
+        self.move(None, "Red", 0)
+        self.move(None, "Red", 0, False, self.player(self.admin))
+        claim = self.upload().raise_for_status().json()["id"]
+        pack = self.decide(claim, self.admin).raise_for_status().json()["packId"]
+        client = self.restart()
+
+        def read(path, headers=self.admin):
+            return client.get(path, headers=headers).raise_for_status().json()
+
+        self.assertTrue(read("events")["events"][0]["spotlight"])
+        team = read("team/binder")
+        self.assertEqual(team, read("team/binder", self.hero))
+        for headers in (self.hero,self.admin):
+            self.assertFalse(read("binder", headers)["copies"])
+        uid = team["copies"][0]["id"]
+        self.assertEqual(client.get("admin/cards/"+uid, headers=self.hero).status_code,403)
+        inspected = read("admin/cards/"+uid)
+        self.assertEqual(inspected["ownerId"], "Red")
+        self.assertEqual(inspected["personalPackId"], pack)
+        for key in (uid, inspected["packId"]):
+            award, = read("moderation/awards?q="+key)
+            self.assertEqual(award["id"], pack)
+            self.assertEqual(award["teamCopies"][0]["copyId"], uid)
+        self.assertEqual(read("competition/bans/"+self.pid)["teamCopies"], len(team["copies"]))
+        client.post("moderation/awards/"+pack+"/reverse", headers=self.admin,
+                    json={"reason":"Invalid"}).raise_for_status()
+        self.assertFalse(read("team/binder")["copies"])
+        self.assertFalse(read("hiscores")["recentPulls"])
+        self.assertIsNone(read("admin/cards/"+uid)["ownerId"])
+        entry, = read("competition/audit?q="+uid)["entries"]
+        self.assertEqual(entry["cards"][0]["copyId"],uid)
+        self.assertFalse(self.store.pending(self.pid))

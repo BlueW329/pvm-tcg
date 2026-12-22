@@ -71,6 +71,7 @@ async function manageTeams(){
         <option value="">Select a character</option>
         ${players.filter(p=>!p.created).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</option>`).join('')}
       </select></label>
+      <div id="signupAnswers"></div>
       <label>Destination<select name="destination" required disabled></select></label>
       <label id="newTeamLabel" hidden>New team name<input maxlength="32" name="newTeam" disabled></label>
       <p id="moveImpact"></p>
@@ -89,6 +90,7 @@ async function manageTeams(){
   };
   player.onchange=()=>{
     const p=selected();
+    $('signupAnswers').innerHTML=(p?.responses||[]).map(r=>`<p><b>${esc(r.question)}</b><br>${esc(r.answer)}</p>`).join('');
     destination.disabled=!p;
     destination.innerHTML='<option value="">Choose a team</option>'+teams.map((t,i)=>
       t.id===p?.teamId?'':`<option value="${i}">${esc(t.id)} · ${t.size} members</option>`).join('')+
@@ -157,7 +159,7 @@ async function competitionPanel(){
         const plan=await api(path);
         if(!impact.isConnected)return;
         impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</b>
-          <p>${plan.packs} packs including ${plan.copies} opened cards · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
+          <p>${plan.packs} packs including ${plan.copies} opened cards${plan.teamCopies!=null?' · '+plan.teamCopies+' team cards':''} · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
           <p>Removes this player's results for the whole event, including late drops. Other dates and account access are preserved. No automatic undo.</p>
           <label>Reason for ban<input name="reason" required maxlength="500"></label>
           <button>Ban from this competition</button></form>`;
@@ -213,6 +215,7 @@ function reviewAwards(event=null){
         <div class="refs"><p>Pack: ${esc(row.id)} · Rule: ${esc(row.rule)}
         ${row.actor?'<br>Reviewer ID: '+esc(row.actor):''}
         ${row.drops.map(d=>'<br>Drop: '+esc(d.sourceId)+' · '+esc(d.occurredAt)).join('')}
+        ${(row.teamCopies||[]).map(c=>'<br>Team pack '+esc(c.packId)+' · '+esc(c.ownerId||'No active team')+'<br>Team copy '+esc(c.copyId)+' · '+esc(c.designId)).join('')}
         ${row.copies.map(c=>'<br>Copy: '+esc(c.copyId)+' · '+esc(c.designId)).join('')}</p></div>
         ${row.reversedAt?'':
           `<form><label>Reason for reversal<input name="reason" required maxlength="500"></label>

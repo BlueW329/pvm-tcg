@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from fastapi.responses import JSONResponse
 import uvicorn
 
+from backend import paired
 from backend.accounts import approve
 from backend.collection import Collection
 from backend.discord_login import Discord
@@ -41,10 +42,13 @@ def configured_app(directory):
     def readiness():
         try:
             with store.connect() as db:
+                if db.execute("SELECT 1 FROM paired_events LIMIT 1").fetchone():
+                    paired.attach(db,store.path)
+                    db.execute("SELECT 1 FROM teamdb.receipts t JOIN teamdb.copies c ON c.pack=t.id LIMIT 1")
                 if (db.execute("SELECT COUNT(*) FROM card_designs").fetchone()[0]==280
                         and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 LIMIT 1").fetchone()):
                     return {"ready":True}
-        except sqlite3.Error:
+        except (sqlite3.Error, ValueError):
             pass
         return JSONResponse({"ready":False},status_code=503)
 

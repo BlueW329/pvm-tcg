@@ -194,7 +194,10 @@ class Collection:
     def binder(self, player, *, team=False,event=None):
         with self.connect() as db:
             condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.holder=?"
-            if team and event and event.get("id"):
+            if team and paired.enabled(db, event):
+                paired.inventory(db, self.path)
+                cards = paired.binder(db, event, player)
+            elif team and event and event.get("id"):
                 condition = """p.earnedAt>=? AND p.earnedAt<? AND c.holder IN (
                     SELECT r.playerId FROM registrations r JOIN registrations me ON r.eventId=me.eventId AND r.team=me.team
                     WHERE r.eventId=? AND me.playerId=? AND NOT EXISTS (

@@ -3,6 +3,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Response
 
+from backend import paired
 from backend.competition import authorize
 from backend.events import organizer, selected_event
 
@@ -93,7 +94,19 @@ def install_audit(app, store, identify, event):
               offset: int=Query(0,ge=0,le=2147483647)):
         with store.connect() as db:
             authorize(db,actor,event)
-            return history(db,event,kind,q,offset)
+            dual = paired.enabled(db, event)
+            if dual:
+                paired.inventory(db, store.path)
+                q = paired.personal_reference(db, event, q.strip())
+            result = history(db,event,kind,q,offset)
+            if dual:
+                for entry in result["entries"]:
+                    if entry["kind"] == "pack":
+                        cards = db.execute("""SELECT copyId,packId,contributor AS collectorId,
+                            collector,title,material,number,1 AS revoked FROM team_inventory
+                            WHERE personal=? AND eventId=? ORDER BY position""", (entry["pack"],event["id"]))
+                        entry["cards"].extend(map(dict,cards))
+            return result
 
     @app.get("/api/v1/admin/cards/{copy_id}")
     def inspect_copy(copy_id: str, response: Response, actor: str=Depends(identify),
@@ -124,6 +137,12 @@ def install_audit(app, store, identify, event):
                 LEFT JOIN events e ON e.id=reg.eventId
                 WHERE c.copy_id=?
             """,(actor,copy_id)).fetchone()
+            if not row and paired.enabled(db, event):
+                paired.inventory(db, store.path)
+                row = db.execute("""SELECT copyId,designId,title,number,material,slot,packId,
+                    earnedAt,obtainedAt,contributor AS collectorId,collector,ownerId,ownerId AS owner,
+                    recordedEvent,eventId,eventName,reversedAt,personal AS personalPackId,0 AS restricted
+                    FROM team_inventory WHERE eventId=? AND copyId=?""", (event["id"],copy_id)).fetchone()
             if not row:
                 raise HTTPException(404,"Card UID not found")
             if row["restricted"]:

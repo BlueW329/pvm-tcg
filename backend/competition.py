@@ -143,6 +143,13 @@ def review(store, actor, player, event, reason=None, preview=None):
         changes = plan(db,copies,player)
         result = dict(name=target["name"],teamId=target["teamId"],event=event,packs=len(packs),copies=len(copies),
                       trades=len(changes),bonuses=sum(len(r) for _,r in changes))
+        if event.get("dual"):
+            result["teamId"] = db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",
+                                         (event["id"], player)).fetchone()[0]
+            result["teamCopies"] = db.execute("""SELECT coalesce(sum(json_array_length(a.designs)),0)
+                FROM paired_awards a JOIN active_packs p ON p.id=a.personal
+                WHERE a.event=? AND a.contributor=? AND a.team IS NOT NULL AND a.dirty=0""",
+                (event["id"], player)).fetchone()[0]
         if reason is None:
             return result
         if preview is not None and preview != result:

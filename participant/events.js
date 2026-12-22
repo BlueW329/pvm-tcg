@@ -8,8 +8,9 @@ function eventBar(){
   bar.hidden=false;
   bar.innerHTML=`<button id="eventsOpen">Events</button>
     ${active&&!active.banned?'<button id="dropsOpen">Drops</button>':''}
-    ${active&&!active.banned?'<button id="leagueOpen">League</button>':''}
+    ${active&&!active.banned&&!active.dual?'<button id="leagueOpen">League</button>':''}
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
+    ${active?.spotlight?'<span>Spotlight · '+esc(active.spotlight.join(' + '))+'</span>':''}
     ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
   eventControlsBusy(busy);
   // Participants and verifiers share the same entry point. The claims API
@@ -37,7 +38,7 @@ async function eventsPanel(){
   show(`<section class="review ledger events"><h2>Events</h2>
     ${user.eventOrganizer?'<button class="gold" id="createEvent">Create competition</button>':''}
     <p id="reviewStatus" role="status"></p>
-    ${eventList.map(e=>`<section class="eventRow"><h3>${esc(e.name)}</h3>
+    ${eventList.map(e=>`<section class="eventRow"><h3>${esc(e.name)}${e.dual?' · Two packs':''}</h3>
       <p>${utc(e.start)} – ${utc(e.end)}</p>
       <p>${e.banned?'Disqualified':e.submitted?'Registered · '+esc(e.team||'Awaiting team assignment'):'Not registered'}
         <br>Registration ${e.open?'closes':'closed'} ${utc(e.closes)}</p>
@@ -70,6 +71,11 @@ function createEvent(){
     <label>Registration closes<input type="datetime-local" required name="closes"></label>
     <label>Starts<input type="datetime-local" required name="start"></label>
     <label>Ends<input type="datetime-local" required name="end"></label>
+    <label>Inventory<select name="inventory">
+      <option value="dual">Two packs · automatic team credit</option>
+      <option value="legacy">Shared copies · league rehearsal</option>
+    </select></label>
+    <p>Two-pack events use experimental boss rewards. Players open their own copies. Trading, reforging and hands are unavailable. This choice is permanent.</p>
     <label>Registration questions (optional)<textarea name="questions" rows="4" placeholder="One question per line"></textarea></label>
     <p>Each line adds a required text answer. Leave blank for one-click confirmation.</p>
     <button class="gold">Publish competition</button></form>
@@ -79,7 +85,7 @@ function createEvent(){
     const f=new FormData(e.target),date=k=>f.get(k)+':00Z';
     run(async()=>{
       const created=await api('events',{name:f.get('title'),closes:date('closes'),start:date('start'),end:date('end'),
-        questions:f.get('questions').split('\n').map(s=>s.trim()).filter(Boolean)});
+        dual:f.get('inventory')==='dual',questions:f.get('questions').split('\n').map(s=>s.trim()).filter(Boolean)});
       selectedEvent=created.id;
       await refresh();await eventsPanel();
     });

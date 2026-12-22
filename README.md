@@ -1,6 +1,6 @@
 # PvM TCG
 
-[Clan league build order and decisions](docs/league-roadmap.md) · [Balance checklist](docs/league-balance.md)
+[Two-pack rehearsal guide](docs/league-awards.md) · [Clan league build order and decisions](docs/league-roadmap.md) · [Balance checklist](docs/league-balance.md)
 
 [Experimental team league, reforging and simulator](docs/league.md) · Opt-in rehearsal only
 

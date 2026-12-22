@@ -6,14 +6,13 @@ The team database has no independent spend operations until stage 5.
 """
 import json
 from datetime import datetime
-from secrets import SystemRandom
-
-from backend.economy import encounter_reward
 from pathlib import Path
+from secrets import SystemRandom
 from uuid import uuid4
 
 from backend import events
 from backend.draws import pack_design
+from backend.economy import encounter_reward
 
 
 def team_path(path):
@@ -27,7 +26,7 @@ def enabled(db, event):
 
 def attach(db, path, *, create=False):
     target = team_path(path)
-    if create:
+    if create and not target.exists():
         target.touch(mode=0o600, exist_ok=True)
     if not target.is_file():
         raise ValueError("Missing team inventory. Run paired recovery.")
@@ -121,3 +120,54 @@ def flush(db, path, *, startup=False):
         check(db)
     db.execute("COMMIT")
     return count
+
+
+def inventory(db, path):
+    """Expose the team ledger on a reader, retaining inactive copies for audit."""
+    attach(db, path)
+    db.execute("""CREATE TEMP VIEW team_inventory AS
+        SELECT c.id AS copyId,c.design AS designId,c.slot AS position,t.id AS packId,
+               t.personal,t.event AS eventId,t.contributor,t.approved AS obtainedAt,
+               p.earnedAt,p.event AS recordedEvent,e.name AS eventName,
+               coalesce(v.name,t.contributor) AS collector,
+               d.title,d.number,d.material,d.slot,d.kind,x.reversedAt,
+               CASE WHEN a.dirty=0 AND x.packId IS NULL AND t.reversedAt IS NULL
+                         AND t.team=a.team AND t.team=r.team AND b.playerId IS NULL
+                    THEN t.team END AS ownerId
+        FROM teamdb.receipts t JOIN teamdb.copies c ON c.pack=t.id
+        JOIN paired_awards a ON a.personal=t.personal AND a.teamPack=t.id AND a.event=t.event
+        JOIN packs p ON p.id=a.personal JOIN events e ON e.id=t.event
+        JOIN registrations r ON r.eventId=t.event AND r.playerId=t.contributor
+        JOIN card_designs d ON d.design_id=c.design
+        LEFT JOIN characters ch ON ch.playerId=t.contributor AND ch.id IN (SELECT characterId FROM verified_names)
+        LEFT JOIN verified_names v ON v.characterId=ch.id
+        LEFT JOIN award_reversals x ON x.packId=t.personal
+        LEFT JOIN competition_bans b ON b.playerId=t.contributor AND b.starts=e.start AND b.ends=e.end""")
+
+
+def personal_reference(db, event, query):
+    """Resolve team IDs before applying normal event-scoped review filters."""
+    if query:
+        row = db.execute("""SELECT personal FROM team_inventory
+            WHERE eventId=? AND (copyId=? OR packId=?) LIMIT 1""", (event["id"], query, query)).fetchone()
+        if row:
+            return row[0]
+    return query
+
+
+def binder(db, event, player):
+    rows = db.execute("""
+        SELECT c.copyId AS id,c.packId,c.designId,c.ownerId,c.obtainedAt,c.earnedAt,
+               c.obtainedAt AS openedAt,c.kind,c.recordedEvent AS event,c.collector,
+               dc.id AS submissionId,dc.reviewerName AS verifiedBy,dc.reviewedAt AS verifiedAt,
+               dc.item AS dropItem,
+               (SELECT coalesce(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
+                LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
+                WHERE pd.packId=c.personal ORDER BY pd.dropId LIMIT 1) AS source
+        FROM team_inventory c JOIN registrations me ON me.eventId=c.eventId AND me.team=c.ownerId
+        LEFT JOIN drop_claims dc ON dc.packId=c.personal
+        WHERE c.eventId=:id AND me.playerId=:player AND NOT EXISTS (
+            SELECT 1 FROM competition_bans WHERE playerId=:player AND starts=:start AND ends=:end)
+        ORDER BY c.obtainedAt,c.packId,c.position
+    """, dict(event, player=player))
+    return [{k:v for k,v in dict(row).items() if v is not None} for row in rows]

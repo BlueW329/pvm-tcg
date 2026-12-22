@@ -1,6 +1,14 @@
-# Stage 1 · One drop, two independent packs
+# One drop, two independent packs
 
 **Approved for new events.** The [rules](../backend/league_awards.py) and [synthetic example](../tests/fixtures/league-awards.json) define the initial award before trading and reforging. New events created with `dual: true` use paired receipts in separate databases. The default API mode remains shared for compatibility. Existing events keep their original receipts and rules.
+
+## Start a rehearsal
+
+1. Choose **Events → Create competition**. The website defaults to **Two packs**. Select **Shared copies** only for an older league rehearsal. The inventory model is fixed at publication.
+2. Add signup questions about availability and boss access. Under **Manage teams**, select a player to see their private answers and assign a team. Only competition admins can see the full roster responses.
+3. During the event, check the spotlight in the event bar. Submit a drop through **Drops** and have another authorised reviewer approve it. Practice pack claims are disabled for this mode.
+4. Check **Team binder** and team standings before opening the personal pack. Recent pulls show eligible team credits. Personal standings count opened cards. The team can see the matching designs before the player reveals them.
+5. In award review, search by either pack or copy ID. Reversal applies to the whole award. An inactive team copy remains available for audit. Trading, reforging and hand submission remain disabled in paired events.
 
 ## What an organiser should expect
 
