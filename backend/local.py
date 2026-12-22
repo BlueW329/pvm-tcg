@@ -1,5 +1,6 @@
 """Loopback-only development server and synthetic drop adapter."""
 import argparse
+import sqlite3
 import json
 from getpass import getpass
 import secrets
@@ -18,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend import catalogue as library
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
+from backend.health import health
+from backend.recovery import snapshot, verify as verify_database
 from backend.moderation import install_moderation, set_role
 from backend.synthetic import award, validate_drop
 from backend.tracker import Tracker, install_tracker
@@ -128,6 +131,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path.home() / ".pvm-tcg/local.sqlite")
     commands = parser.add_subparsers(dest="action", required=True)
+    monitor = commands.add_parser("health", help="Report tracker gaps, overdue checks and pending packs")
+    monitor.add_argument("--fixture-feed", type=Path, help="Compare tracked accounts to this test feed")
+    backup = commands.add_parser("backup", help="Snapshot --db to a new private SQLite file")
+    backup.add_argument("destination", type=Path)
+    restore = commands.add_parser("restore", help="Restore a snapshot into a new database")
+    restore.add_argument("source", type=Path)
+    restore.add_argument("destination", type=Path)
+    commands.add_parser("verify-db", help="Check --db without seeding or migrating it")
     example = commands.add_parser("fixture-example")
     example.add_argument("--rsn", required=True)
     example.add_argument("path", type=Path)
@@ -163,6 +174,25 @@ def main():
     verify.add_argument("sender")
     verify.add_argument("--team", required=True)
     args = parser.parse_args()
+    if args.action == "health":
+        try:
+            report = health(args.db, args.fixture_feed)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            print(json.dumps({"status":"error","detail":"Check the database path, schema and sync reports"}))
+            raise SystemExit(2) from None
+        print(json.dumps(report, sort_keys=True))
+        raise SystemExit(1 if report["status"] == "attention" else 0)
+    if args.action in ("backup", "restore", "verify-db"):
+        try:
+            if args.action == "verify-db":
+                report = verify_database(args.db)
+            else:
+                source = args.source if args.action == "restore" else args.db
+                report = snapshot(source, args.destination)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(report, sort_keys=True))
+        return
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Collection(args.db)
     seed(store)

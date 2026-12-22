@@ -9,21 +9,24 @@ from backend.draws import pack_design
 from backend import catalogue
 
 
+MIGRATIONS = (
+    "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
+    "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
+)
+
+
 class Collection:
     def __init__(self, path):
         self.path = path
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            migrations = ("001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
-                          "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql",
-                          "007_fixture_sync.sql")
-            if not 0 <= version <= len(migrations):
+            if not 0 <= version <= len(MIGRATIONS):
                 raise RuntimeError(f"Unknown database version {version}")
-            for index in range(version, len(migrations)):
-                migration = Path(__file__).parent / "migrations" / migrations[index]
+            for index in range(version, len(MIGRATIONS)):
+                migration = Path(__file__).parent / "migrations" / MIGRATIONS[index]
                 # autocommit=True keeps the explicit BEGIN across executescript.
                 db.executescript(migration.read_text(encoding="utf-8"))
-                if migrations[index] == "005_catalogue.sql":
+                if MIGRATIONS[index] == "005_catalogue.sql":
                     catalogue.migrate(db)
                 db.execute(f"PRAGMA user_version={index + 1}")
             if version >= 5:
