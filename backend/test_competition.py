@@ -237,6 +237,10 @@ class CompetitionTests(unittest.TestCase):
         back=dict(body,fromTeam=success["teamId"],toTeam="test-team",create=False,version=success["version"])
         self.assertEqual(self.client.post(url,headers=self.auth,json=back).status_code,200)
         self.assertEqual(move("South").status_code,409)
+        self.assertEqual({c["id"] for c in self.store.binder("player-a", team=True)["copies"]}, {b})
+        self.assertEqual(self.held("a"), {a})
+        with self.assertRaises(ValueError):
+            trade(self.store,self.event,"player-a",a,"player-b",b)
         self.assertEqual(self.client.get("moderation/awards",headers={"Authorization":"Bearer a"}).status_code,403)
 
     def test_upgrade_preserves_prior_swap(self):

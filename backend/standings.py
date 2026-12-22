@@ -3,6 +3,8 @@ from datetime import datetime
 from threading import Lock
 from time import time as viewer_clock
 
+from backend.team_cards import team_eligible
+
 VIEWER_WINDOW = 600
 TIERS = ("Prismatic", "Dragon", "Rune", "Mithril", "Steel", "Bronze")
 _VIEWER_LOCK = Lock()
@@ -42,14 +44,15 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             "SELECT 1 FROM competition_bans WHERE playerId=? AND starts=? AND ends=?",
             (player, ban_start, ban_end)
         ).fetchone())
-        rows = db.execute("""
+        scope = "?1" if key else None
+        rows = db.execute(f"""
             SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId,
                    COALESCE(v.name, m.id) AS name,
-                   c.design_id AS designId, d.kind, d.material, d.slot
+                   c.design_id AS designId, c.eligible, d.kind, d.material, d.slot
             FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
-            LEFT JOIN (SELECT h.holder,h.design_id FROM held_cards h
+            LEFT JOIN (SELECT h.holder,h.design_id,{team_eligible(scope, "h")} AS eligible FROM held_cards h
                        JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=? AND p.earnedAt<?) c
                    ON c.holder=m.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
@@ -58,9 +61,10 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             )
         """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
 
-        pulls = db.execute("""
+        pulls = db.execute(f"""
             SELECT COALESCE(v.name, m.id) AS collector,
-                   CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS team,
+                   CASE WHEN NOT {team_eligible(scope, "h", collector=True)} THEN NULL
+                        WHEN ?1 IS NULL THEN m.teamId ELSE r.team END AS team,
                    d.title, d.material, d.kind, d.number, h.obtained_at AS obtainedAt
             FROM held_cards h
             JOIN active_packs p ON p.id=h.packId
@@ -130,7 +134,7 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
                 bosses=set(),
                 tiers={tier: set() for tier in TIERS},
             ))
-            if row["kind"]:
+            if row["kind"] and (group == "id" or row["eligible"]):
                 entry[row["kind"]].add(row["designId"])
                 if row["kind"] == "standard":
                     entry["bosses"].add(row["slot"])

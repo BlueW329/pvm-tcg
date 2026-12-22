@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from backend.team_cards import team_eligible
 from backend.draws import pack_design
 from backend import catalogue
 
@@ -13,6 +14,7 @@ MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
     "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql", "013_league.sql", "014_reforge.sql",
+    "015_team_moves.sql",
 )
 
 
@@ -193,8 +195,11 @@ class Collection:
                     SELECT r.playerId FROM registrations r JOIN registrations me ON r.eventId=me.eventId AND r.team=me.team
                     WHERE r.eventId=? AND me.playerId=? AND NOT EXISTS (
                       SELECT 1 FROM competition_bans b WHERE b.starts=? AND b.ends=? AND b.playerId IN (me.playerId,r.playerId)))"""
-                cards=self._copies(db,condition,(event["start"],event["end"],event["id"],player,event["start"],event["end"]))
+                condition += " AND " + team_eligible("?")
+                cards=self._copies(db,condition,(event["start"],event["end"],event["id"],player,event["start"],event["end"],event["id"]))
             else:
+                if team:
+                    condition += " AND " + team_eligible(None)
                 cards = self._copies(db, condition, player)
             def distinct(kind):
                 return len({c["designId"] for c in cards if c["kind"] == kind})

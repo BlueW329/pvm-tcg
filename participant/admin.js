@@ -95,8 +95,10 @@ async function manageTeams(){
       '<option value="new">Create a new team…</option>';
     reason.value=newTeam.value='';
     destination.onchange();
-    $('moveImpact').textContent=p&&event.id?'Only this competition changes. The player keeps their cards.':p?'All currently held cards follow this player. Both team binders and standings will update. '+
-      (p.admin?'Competition admin rights remain.':p.moderator?'Their team moderator access will be removed.':''):'';
+    $('moveImpact').textContent=p&&!p.teamId?'First assignment includes cards already earned in this event.':p?
+      'Earlier cards stay personal. Only packs earned and trades received after this move count for the new team. '+
+      (event.id?'This ends any captain role for this event.':
+      (p.admin?'Competition admin rights remain.':p.moderator?'Their team moderator access will be removed.':'')):'';
   };
   form.onsubmit=e=>{
     e.preventDefault();

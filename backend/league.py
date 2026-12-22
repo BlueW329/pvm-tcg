@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Response, Request
 from pydantic import Field
 
+from backend.team_cards import team_eligible
 from backend import events
 from backend.reforge import RECIPES, reforge
 from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
@@ -105,10 +106,10 @@ def play(db, event, actor, cmd=None, *, settle=False):
     deadline = min(end, start + interval * current).isoformat().replace("+00:00", "Z")
     accrued = max(0, ((min(clock, end - timedelta(seconds=1)) - start).days + 1) * rules["tokens"])
 
-    inventory = {uid: (design, player) for uid, design, player in db.execute("""
+    inventory = {uid: (design, player) for uid, design, player in db.execute(f"""
         SELECT c.copy_id,c.design_id,c.holder FROM held_cards c
         JOIN active_packs p ON p.id=c.packId JOIN league_rewards l ON l.pack=p.id
-        WHERE l.event=?""", (key,)) if player in roster}
+        WHERE l.event=? AND {team_eligible("l.event")}""", (key,)) if player in roster}
 
     def owned(team, uid):
         return uid in inventory and roster[inventory[uid][1]] == team

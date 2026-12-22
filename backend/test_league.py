@@ -166,6 +166,87 @@ class League(unittest.TestCase):
                       start="2026-01-01T00:00:00Z", end="2026-01-15T00:00:00Z"))
         self.assertEqual(response.status_code, 200, response.text)
 
+    def test_transfer_keeps_old_cards_personal_and_uses_earn_time(self):
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO verified_names VALUES('Hero B','character-b',0)")
+            db.execute("INSERT INTO verified_names VALUES('Hero A','character-a',0)")
+
+        def award(source, stamp):
+            drop = dict(FIXTURE["drop"], characterId="character-b", sourceId=source,
+                        occurredAt=stamp, receivedAt=stamp)
+            with patch("backend.league.reward", return_value=["base-001"] * 3):
+                return self.store.accept(drop, evidence="fixture", rule="standard-v1",
+                                         encounter_id="amascut")["id"]
+
+        def get(path):
+            return self.client.get("/api/v1/" + path, headers={
+                "Authorization": "Bearer b", "X-PvM-Event": "e"}).raise_for_status().json()
+
+        def ids(path):
+            return {c["id"] for c in get(path)["copies"]}
+
+        old = ids("binder")
+        stamp = self.clock.return_value
+        pending = award("pending", stamp)
+        self.move_b("b", "a", 0)
+        delayed = award("late", "2026-01-01T00:30:00Z")
+        for pack in (pending, delayed):
+            old.update(c["id"] for c in self.store.open_pack("player-b", pack)["copies"])
+        self.assertEqual(ids("binder"), old)
+        self.assertTrue(old.isdisjoint(ids("team/binder")))
+        self.assertTrue(old.isdisjoint(c["id"] for c in self.call("a")["cards"]))
+        self.call("a", "submit", 409, ids=[self.y])
+        self.call("a", "offer", 409, target="b", ids=[self.y], want="base-001")
+        board = get("hiscores")
+        self.assertEqual(board["teams"][0]["standard"], self.store.binder("player-a")["standardDesigns"])
+        self.assertEqual(next(p for p in board["players"] if p["mine"])["standard"],
+                         self.store.binder("player-b")["standardDesigns"])
+        self.assertTrue(all(p["team"] is None for p in board["recentPulls"] if p["collector"] == "Hero B"))
+
+        # Two operations in the same second still have a definite commit order.
+        fresh = self.store.open_pack("player-b", award("fresh", stamp))["copies"]
+        new_ids = {c["id"] for c in fresh}
+        self.assertEqual(ids("team/binder") & ids("binder"), new_ids)
+        self.call("a", "submit", ids=[fresh[0]["id"]])
+        self.move_b("a", "b", 1)
+        self.assertFalse(ids("team/binder"))
+        self.assertIsNone(self.call("a")["hand"])
+        self.assertEqual(ids("binder"), old | new_ids)
+        self.call("b", "reforge", 422, recipe="targeted", ids=list(new_ids))
+
+        # A newly received trade counts even if the original pack was older.
+        self.call("a", "role", player="player-b", grant=True)
+        payment = self.store.open_pack("player-b", award("payment", stamp))["copies"][0]["id"]
+        offer = self.call("a", "offer", target="b", ids=[self.x], want="base-001")["offers"][0]
+        self.call("b", "accept", ids=[payment], offer=offer["id"])
+        self.assertIn(self.x, ids("team/binder"))
+        self.call("b", "submit", ids=[self.x])
+        verify(self.path)
+
+    def test_upgrade_uses_existing_transfer_history(self):
+        from backend.collection import MIGRATIONS
+        path = self.path.with_name("before-transfer-cutoffs.sqlite")
+        with patch("backend.collection.MIGRATIONS", MIGRATIONS[:14]):
+            old = Collection(path)
+            seed(old)
+            with old.connect(write=True) as db:
+                db.execute("INSERT INTO teams VALUES('other')")
+                db.execute("UPDATE players SET teamId='other' WHERE id='player-b'")
+                db.execute("""INSERT INTO team_moves(starts,ends,playerId,actor,fromTeam,toTeam,reason,created)
+                    VALUES('2026','2027','player-b','player-a','test-team','other','Move','2026-01-02T00:00:00Z')""")
+            packs = []
+            for day in ("01", "03"):
+                stamp = f"2026-01-{day}T00:00:00Z"
+                drop = dict(FIXTURE["drop"], sourceId=day, characterId="character-b",
+                            occurredAt=stamp, receivedAt=stamp)
+                packs.append(old.accept(drop, evidence="fixture", rule="standard-v1")["id"])
+        upgraded = Collection(path)
+        for pack in packs:
+            upgraded.open_pack("player-b", pack)
+        self.assertEqual(len(upgraded.binder("player-b")["copies"]), 2)
+        self.assertEqual([c["packId"] for c in upgraded.binder("player-b", team=True)["copies"]], packs[1:])
+        verify(path)
+
     def test_move_preserves_closed_round_before_scheduler_runs(self):
         with self.store.connect(write=True) as db:
             db.execute("INSERT INTO verified_names VALUES('Hero B','character-b',0)")

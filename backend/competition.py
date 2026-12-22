@@ -1,6 +1,7 @@
 """Operator-granted competition administration and internal one-for-one swap ledger."""
 from datetime import datetime, timezone
 
+from backend.team_cards import team_eligible
 from backend.events import selected_event, roster as event_roster, assign
 from backend.league import settle_before_correction
 from fastapi import Depends, HTTPException
@@ -23,12 +24,16 @@ def trade(store, event, a, x, b, y):
         if not event or a==b or x==y or any(banned(db,p,event) for p in (a,b)):
             raise ValueError("Ineligible swap")
         teams = set()
+        web_event = db.execute("SELECT id FROM events WHERE start=? AND end=?",
+                               (event["start"], event["end"])).fetchone()
+        key = web_event[0] if web_event else None
         for player, card in ((a,x),(b,y)):
-            owner = db.execute("""
+            owner = db.execute(f"""
                 SELECT m.teamId FROM held_cards c JOIN active_packs p ON p.id=c.packId
                 JOIN players m ON m.id=c.holder
                 WHERE c.copy_id=? AND c.holder=? AND p.earnedAt>=? AND p.earnedAt<?
-            """, (card,player,event["start"],event["end"])).fetchone()
+                  AND {team_eligible("?" if key else None)}
+            """, (card,player,event["start"],event["end"]) + ((key,) if key else ())).fetchone()
             if not owner:
                 raise ValueError("Invalid holder or award")
             registration=db.execute("""SELECT r.team FROM events e LEFT JOIN registrations r
