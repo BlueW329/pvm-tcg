@@ -298,3 +298,26 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
   .packTester button{white-space:normal}
   .panel small{letter-spacing:.7px}
 }
+
+/* Private screenshot review */
+#eventBar:not([hidden]),.dropActions{flex-wrap:wrap}
+#modal:has(.drops){width:min(94vw,740px)}
+.drops .dropActions{display:flex;gap:4px;margin:12px 0}
+.drops button{min-height:42px;overflow-wrap:anywhere;max-width:100%}
+.drops button[aria-pressed=true]{border-color:var(--gold);background:#59452466}
+.drops button.danger,.drops .alert{color:#ffb99a;border-color:#c67c60}
+.drops label{display:block;margin:12px 0}
+.drops select,.drops input:not([type=checkbox]){width:100%;margin-top:5px;padding:10px;border:1px solid #576d84;border-radius:8px;background:#0c1724}
+.drops input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+.drops .dropRow{display:grid;text-align:left;width:100%;padding:14px;gap:4px;background:#0b1524}
+.dropRow strong{color:#fff;font-size:16px}
+.dropRow small,.drops small{color:#bbcedf}
+#dropZone{border:2px dashed #7b9fbb;border-radius:12px;padding:20px;text-align:center;background:#122536}
+#attachments img{width:90px;height:70px;object-fit:contain;vertical-align:middle;margin-right:8px}
+#proofs figure{margin:12px 0;max-width:100%;overflow:auto}
+/* Keep enlarged evidence scrollable within the dialog on narrow screens. */
+#proofs [data-zoom]{display:block;padding:0;cursor:zoom-in;overflow:auto;max-height:65vh;touch-action:pan-x pan-y pinch-zoom}
+#proofs img{display:block;width:100%}
+#proofs .zoom img{width:auto;max-width:none}
+#proofs .zoom{cursor:zoom-out}
+#origin{overflow-wrap:anywhere}

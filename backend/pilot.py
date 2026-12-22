@@ -54,8 +54,10 @@ def configured_app(directory):
         response=await call_next(request)
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["X-Content-Type-Options"]="nosniff"
+        # The drop dialog uses blob URLs for local and authenticated previews.
+        # Allow them for images only, keeping scripts restricted to this origin.
         response.headers["Content-Security-Policy"]=(
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
         if request.url.path.startswith("/api/") or request.url.path=="/":
             response.headers["Cache-Control"]="no-store"

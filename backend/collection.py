@@ -12,7 +12,7 @@ from backend import catalogue
 MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
-    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql",
+    "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql",
 )
 
 
@@ -136,22 +136,29 @@ class Collection:
 
     @staticmethod
     def _copies(db, condition, key):
+        # A manual award has at most one claim per pack. The outer join preserves
+        # tracker and test cards that have no human verifier.
         # Provenance follows the original collector, inventory follows the holder.
         rows = db.execute(f"""
             SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.holder AS ownerId,
                    c.obtained_at AS obtainedAt,p.earnedAt,p.openedAt,d.kind,p.event,
+                   dc.id AS submissionId,dc.reviewerName AS verifiedBy,dc.reviewedAt AS verifiedAt,
+                   dc.item AS dropItem,
                    COALESCE(v.name,c.owner_id) AS collector,
                    (SELECT CASE WHEN dr.evidence='test-pack' THEN dr.source ELSE COALESCE(e.name,dr.encounter) END
                     FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
                     LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
                     WHERE pd.packId=p.id ORDER BY pd.dropId LIMIT 1) AS source
             FROM held_cards c JOIN active_packs p ON p.id=c.packId
+            LEFT JOIN drop_claims dc ON dc.packId=p.id
             JOIN players m ON m.id=c.holder JOIN card_designs d ON d.design_id=c.design_id
             LEFT JOIN characters ch ON ch.playerId=c.owner_id AND ch.id IN (SELECT characterId FROM verified_names)
             LEFT JOIN verified_names v ON v.characterId=ch.id
             WHERE {condition} ORDER BY c.sequence
         """, key if isinstance(key,tuple) else (key,))
-        return [dict(row) for row in rows]
+        return [{k:v for k,v in dict(row).items()
+                 if k not in ('submissionId','verifiedBy','verifiedAt','dropItem') or v is not None}
+                for row in rows]
 
     def binder(self, player, *, team=False,event=None):
         with self.connect() as db:

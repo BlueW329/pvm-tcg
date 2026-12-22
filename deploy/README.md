@@ -1,6 +1,6 @@
 # Invite-only collection pilot
 
-Use a fresh database and a small group of volunteers. Awards are synthetic and count in real pilot collections and standings. Keep the pilot separate from prize events. See [readiness and deferred features](../docs/pilot-readiness.md).
+Use a fresh database and a small group of volunteers. Test packs and manually verified screenshot awards count in real pilot collections and standings. Keep the pilot separate from prize events. See [readiness and deferred features](../docs/pilot-readiness.md).
 
 ## One Linux host
 
@@ -53,7 +53,7 @@ Refresh the site. Repeat verification for an invited player. Use member in place
 
 ## Data and recovery
 
-Systemd creates /var/lib/pvm-tcg with mode 0700. Keep pilot.sqlite, registrations/ and backups/ private. The timer runs at 03:15 UTC and keeps 14 verified snapshots. These contain personal data and draw seeds. Copy snapshots and matching registration files to protected encrypted off-host storage, restrict access and test restore before inviting the clan. A disk loss takes local backups with it. Record the application revision with each backup.
+Systemd creates /var/lib/pvm-tcg with mode 0700. Keep pilot.sqlite, pilot.sqlite.evidence/, registrations/ and backups/ private. The SQLite backup excludes files in pilot.sqlite.evidence/. Back up this directory separately and follow the [screenshot retention and recovery guide](../docs/drop-review.md). The timer runs at 03:15 UTC and keeps 14 verified snapshots. These contain personal data and draw seeds. Copy snapshots and matching registration files to protected encrypted off-host storage, restrict access and test restore before inviting the clan. A disk loss takes local backups with it. Record the application revision with each backup.
 
 Rehearse into a fresh path using a real snapshot filename. This command refuses an existing destination.
 

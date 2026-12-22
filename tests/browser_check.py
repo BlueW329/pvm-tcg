@@ -372,6 +372,68 @@ def check_pilot(browser,tmp):
                 expect(lead.locator("#awards")).to_contain_text("Rehearsal correction")
                 player.click("#refresh")
                 expect(player.locator("#book .card")).to_have_count(0)
+                player.set_viewport_size({"width":360,"height":812})
+                player.click("#dropsOpen")
+                player.click("#submitDrop")
+                player.select_option('#dropForm [name=encounter]',"tzkal-zuk")
+                player.fill('#dropForm [name=item]',"Sword fragment")
+                # Use the same image through both input paths. Remove the duplicate
+                # before sending because one claim cannot attach the same file twice.
+                player.evaluate("""async () => {
+                  const c=document.createElement("canvas");
+                  const image=await new Promise(r=>c.toBlob(r));
+                  for(const type of ["paste","drop"]){
+                    const data=new DataTransfer();
+                    data.items.add(new File([image],"test.png",{type:"image/png"}));
+                    if(type==="paste")document.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data}));
+                    else document.querySelector("#dropZone").dispatchEvent(new DragEvent("drop",{dataTransfer:data}));
+                  }
+                }""")
+                expect(player.locator("[data-remove]")).to_have_count(2)
+                player.locator("[data-remove]").last.click()
+                fits(player)
+                player.click('#dropForm [type=submit]')
+                expect(player.locator("#reviewStatus")).to_contain_text("Sent for review")
+                player.click("#close")
+                lead.click("#close")
+                lead.click("#dropsOpen")
+                lead.click('[data-claims="queue"]')
+                lead.click("[data-claim]")
+                lead.wait_for_function("document.querySelector('#proofs img')?.naturalWidth>0")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click('#judge [value=approve]')
+                expect(lead.locator(".drops")).to_contain_text("No submissions")
+                player.click("#refresh")
+                expect(player.locator('[data-nav="packs"] b')).to_have_text("10")
+                lead.click("#verifiers")
+                expect(lead.locator(".drops")).to_contain_text("approved")
+                expect(lead.locator("#cleanup")).to_have_count(0)
+                lead.select_option("#reviewer",label="Tester · Participant · 0 active")
+                lead.once("dialog",lambda d:d.accept("Staffing"))
+                lead.click("#reviewerActions button")
+                expect(lead.locator("#reviewStatus")).to_contain_text("Verifier access updated")
+                player.click("#dropsOpen")
+                expect(player.locator('[data-claims="queue"]')).to_have_count(1)
+                player.click("#close")
+                lead.click("#close")
+                print("PASS mobile paste, drag and drop, private review, approval, award and verifier grant")
+            # Move the server clock across the retention boundary without changing
+            # sessions. The claimant should lose the file but keep the approval.
+            with patch("backend.events.now",return_value=event["end"]):
+                lead.click("#dropsOpen")
+                lead.click("#verifiers")
+                lead.click("#cleanup")
+                expect(lead.locator("#confirmBatch button")).to_be_disabled()
+                lead.fill('#confirmBatch [name=reason]',"Event complete")
+                lead.fill('#confirmBatch [name=confirmation]',"DELETE 1")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click("#confirmBatch button")
+                expect(lead.locator("#reviewStatus")).to_contain_text("Evidence deleted")
+                player.click("#dropsOpen")
+                player.click("[data-claim]")
+                expect(player.locator("#proofs")).to_contain_text("Image deleted")
+                expect(player.locator(".drops")).to_contain_text("Approved")
+                print("PASS end-of-event warnings, typed batch deletion and preserved award")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:

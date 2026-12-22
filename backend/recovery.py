@@ -25,6 +25,7 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Broken database references")
         required = {
+            "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
             "teams", "players", "characters", "accounts", "sessions", "link_requests",
@@ -45,6 +46,16 @@ def verify(path):
                 latest AS (SELECT copy,holder,row_number() OVER (PARTITION BY copy ORDER BY id DESC) AS pos FROM moves)
                 SELECT 1 FROM card_copies c LEFT JOIN latest ON copy=c.copy_id AND pos=1
                 WHERE c.current_owner_id IS NOT coalesce(holder,c.owner_id)""",
+            # Snapshots cover database links. A deleted screenshot retains its evidence
+            # row, so this check also works after intentional post-event cleanup.
+            "Broken manual verification": """
+                SELECT 1 FROM drop_claims dc LEFT JOIN packs p ON p.id=dc.packId
+                JOIN events ev ON ev.id=dc.eventId
+                WHERE NOT EXISTS(SELECT 1 FROM drop_evidence e WHERE e.claimId=dc.id)
+                   OR dc.occurredAt<ev.start OR dc.occurredAt>=ev.end
+                   OR (dc.status='approved' AND (p.playerId<>dc.playerId OR p.earnedAt<>dc.occurredAt
+                   OR NOT EXISTS(SELECT 1 FROM pack_drops pd JOIN drops d ON d.id=pd.dropId
+                       WHERE pd.packId=p.id AND d.source='Manual verification' AND d.sourceId=dc.id)))""",
             "Missing player seed": """
                 SELECT 1 FROM players m LEFT JOIN draw_seeds s ON s.playerId=m.id
                 WHERE s.seed IS NULL OR length(s.seed)<>32""",

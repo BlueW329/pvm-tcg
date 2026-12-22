@@ -27,3 +27,5 @@ Thumbs.db
 pilot.env
 submissions-*.json
 registrations-*.json
+# Private originals and previews are stored beside the local database.
+*.sqlite.evidence/
