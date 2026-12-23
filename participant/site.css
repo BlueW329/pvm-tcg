@@ -587,3 +587,14 @@ dialog:has(.spread){
   72%{transform:scale(.55)}
   100%{transform:scale(1.5)}
 }
+
+/* Keep the sleeve still under repeated taps, even when dialogue wraps. */
+.spread:has(.veiled) .spreadResult{min-height:4.2em;align-content:center}
+.spread:has(.veiled) .keyPitch{color:var(--gold);font:800 16px/1.4 var(--serif);letter-spacing:.15em}
+.veiled{touch-action:manipulation;user-select:none;z-index:1}
+.veiled:hover .blackSleeve,.veiled:focus-visible .blackSleeve{box-shadow:0 0 16px #ab75ff66}
+.veiled:active .blackSleeve{transform:scale(.97)}
+.veiled>.veilLight{--turn:1.66s}
+.dealing .veiled>.veilLight{--turn:inherit}
+.sleevePitch{position:absolute;inset:0 0 auto;aspect-ratio:3/4;display:grid;place-items:center;
+  color:#fff1b1;font:800 clamp(13px,3vw,24px) var(--serif);text-shadow:0 0 12px #f7a622;pointer-events:none}

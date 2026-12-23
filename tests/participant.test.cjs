@@ -280,3 +280,22 @@ test('league groups thousands of copies and keeps trades and hand edits on eligi
   assert.equal(edit.trades.get('Natural').id,'3');
   assert.equal(edit.ready,4998);
 });
+
+test('sealed Joker has frequent dialogue even after the achievement',()=>{
+  const context={};
+  vm.runInNewContext(file('packs.js'),context);
+  const line=context.veilLine;
+  assert.equal(line(50),'BUY KEYS');
+  assert.equal(line(69),'Nice.');
+  assert.match(line(1000),/Pride and Accomplishment/);
+  let previous=0,last;
+  for(let i=1;i<=20000;i++){
+    const text=line(i);
+    if(!text)continue;
+    assert.ok(i-previous<=10);
+    assert.notEqual(text,last);
+    previous=i;
+    last=text;
+  }
+  assert.equal(previous,20000);
+});

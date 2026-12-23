@@ -115,8 +115,164 @@ function packs(){
   }));
 }
 
+// The sleeve is a local joke. It never submits a command or changes a copy.
+const veilLight=`<span class="veilLight" aria-hidden="true">
+  <span class="pillar"></span><span class="orbit"></span><span class="nova"></span>
+</span>`;
+const veilMilestones=new Map([
+  [0,'Something stirs beyond the veil. It does not yet deem you worthy of an audience.'],
+  [1,'Something stirs beyond the veil.'],
+  [2,'It heard you.'],
+  [3,'It does not yet deem you worthy of an audience.'],
+  [4,'Have you tried being worthier?'],
+  [5,'Perhaps a Treasure Hunter key would help.'],
+  [6,'The veil checks your inventory.'],
+  [7,'The veil checks your wallet.'],
+  [8,'BUY KEYS'],
+  [10,'You are two clicks away from a free click.'],
+  [12,'You have exhausted your daily allowance of disappointment.'],
+  [15,'Unlock unlimited disappointment with Premier Membership.'],
+  [18,'Your free trial of hope has ended.'],
+  [20,'Congratulations! You’ve unlocked the ability to purchase more keys.'],
+  [25,'Please rate your experience from one to five bonds.'],
+  [30,'Your feedback is important to us.'],
+  [35,'We have forwarded your concerns to a small goblin.'],
+  [40,'We are listening.'],
+  [42,'The goblin has resigned.'],
+  [45,'Wait. Did you hear that?'],
+  [48,'The seal begins to crack.'],
+  [49,'One more.'],
+  [50,'BUY KEYS'],
+  [60,'You thought that was it, didn’t you?'],
+  [69,'Nice.'],
+  [70,'The Elder Gods have asked us to move on.'],
+  [80,'BUY MTX'],
+  [90,'Only ten clicks until a completely arbitrary milestone.'],
+  [99,'Congratulations! You can now wear the Clicking cape.'],
+  [100,'You could have killed Amascut by now.'],
+  [120,'True skill mastery. Still sealed.'],
+  [150,'Bad luck mitigation begins on your next purchase.'],
+  [200,'An integrity poll has been scheduled regarding your behaviour.'],
+  [210,'The poll has closed.'],
+  [220,'97% voted to remove the seal.'],
+  [230,'We’re delighted to announce a new seal.'],
+  [250,'Quarter of the way there. To what? Excellent question.'],
+  [300,'Your captain has marked you as AFK.'],
+  [333,'One third of a key. Two thirds of a problem.'],
+  [400,'Your mouse has requested a team transfer.'],
+  [404,'Error 404. Reward not found.'],
+  [420,'The veil is currently too high level for you.'],
+  [450,'Your free key is ready. Please purchase a key to collect it.'],
+  [499,'A concerned elder approaches.'],
+  [500,'Please seek professional help.'],
+  [510,'The professional recommends a different mouse.'],
+  [550,'You’ve spent longer here than your team spent at Raids.'],
+  [600,'Ten minutes at one click per second. How’s the wrist?'],
+  [650,'Amascut has put you on her slayer task.'],
+  [666,'Zamorak thinks this is a bit much.'],
+  [690,'Nice, but ten times.'],
+  [700,'An archaeologist has dated your first click to the Third Age.'],
+  [750,'You’ve unlocked a second page of terms and conditions.'],
+  [777,'JACKPOT! Three matching padlocks.'],
+  [800,'The seal has added you to its ignore list.'],
+  [850,'The goblin is back. He’s brought a union rep.'],
+  [900,'The final hundred. Surely we planned something.'],
+  [950,'Somebody wake up the achievement designer.'],
+  [980,'He’s looking for a pen.'],
+  [990,'He’s found a pen.'],
+  [999,'He’s out of ink.'],
+  [1000,'Achievement unlocked — A Sense of Pride and Accomplishment.'],
+  [1010,'Reward claimed. You may now click in prestige mode.'],
+  [1337,'The veil respects your technique.'],
+  [2000,'Double XP weekend has ended. You still have zero XP.'],
+  [10000,'Your clicks have been added to the historical record. Why?']
+]);
+const veilRotation=[
+  'A key drops to the floor. It belongs to another player.',
+  'Your legendary pet has brought you a receipt.',
+  'The seal is free to play. Opening it is members only.',
+  'A dwarf offers to trim your credit card.',
+  'Your daily keys have been converted into oddments.',
+  'Your oddments have been converted into fewer oddments.',
+  'Your bank is full. The disappointment goes straight to your inventory.',
+  'You roll a rare purple. It’s a cabbage in a partyhat.',
+  'Double keys! Zero multiplied by two is still zero.',
+  'The Grand Exchange has rejected your offer of exposure.',
+  'You attempt to pick the lock. The lock picks your pocket.',
+  'The Wise Old Man recommends a sensible savings account.',
+  'You pray for better odds. Your prayer drains faster.',
+  'You receive a cosmetic override for the back of this card.',
+  'You already own this cosmetic override.',
+  'Your luck ring glows faintly. It’s a low battery warning.',
+  'A mimic appears. It’s another shop.',
+  'Your familiar has returned to the spirit plane out of embarrassment.',
+  'The seal dodges your click. Try using an accuracy aura.',
+  'You surge directly into the paywall.',
+  'Your captain asks if you’re coming to AoD.',
+  'A broadcast announces that somebody else got the drop.',
+  'You examine the seal. “Probably opens from the other side.”',
+  'Death offers to reclaim your time. You can’t afford it.',
+  'You dismantle a key and receive three useless components.',
+  'A spider drops a rare hint. It rolls under the sofa.',
+  'The Giant Mole has tunnelled under the paywall.',
+  'Croesus has grown over the unsubscribe button.',
+  'Your account qualifies for a personalised full-price offer.',
+  'Your loyalty points have unlocked a longer queue.',
+  'You have found a free spin. The card rotates once in spirit.',
+  'You have been selected for a very short 83-question survey.',
+  'The seal has reached level 99 Defence.',
+  'Your loot beam was visible from Falador. Awkward.',
+  'Your next click is 50% off. Both halves sold separately.',
+  'An imp has stolen the skip button. He puts it back.',
+  'A tiny voice whispers, “Have you tried buying keys?”',
+  'The real treasure was the clicks we made along the way.',
+  'A bond would look lovely in that empty slot.',
+  'We’ve moved the goalposts closer to the shop.'
+];
+
+function veilLine(count){
+  return veilMilestones.get(count) ||
+    (count%10===0 ? veilRotation[(count/10)%veilRotation.length] : null);
+}
+
+function bindSleeve(scene,button,state){
+  const output=scene.querySelector('.spreadResult');
+  function display(){
+    output.textContent=state.line;
+    output.classList.toggle('keyPitch',state.line==='BUY KEYS'||state.line==='BUY MTX');
+  }
+  display();
+  let charging=false;
+  button.onclick=()=>{
+    const line=veilLine(++state.count);
+    if(line)state.line=line;
+    if(state.count===50&&motion()){
+      charging=true;
+      output.textContent='The veil parts…';
+      button.insertAdjacentHTML('beforeend',veilLight);
+      const light=button.querySelector('.veilLight');
+      // Keep counting during the fake-out. Put the punchline on the sleeve
+      // itself so rapid clicks cannot skip it or erase later milestones.
+      function endCharge(){
+        light.remove();
+        if(!button.isConnected)return;
+        charging=false;
+        display();
+        const pitch=document.createElement('span');
+        pitch.className='sleevePitch';
+        pitch.textContent='BUY KEYS';
+        button.append(pitch);
+        setTimeout(()=>pitch.remove(),1600);
+      }
+      const animation=light.getAnimations()[0];
+      if(animation)animation.finished.then(endCharge,endCharge);
+      else endCharge();
+    }else if(line&&!charging)display();
+  };
+}
+
 // A replay or a return from inspection reuses this receipt without another open.
-function showSpread(result,animate=motion(),focusIndex=0){
+function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:veilLine(0)}){
   const {copies,pack}=result;
   const rewards=copies.map(copy=>cards.find(c=>c.id===copy.designId));
   const spotlight=pack.spotlight===true;
@@ -128,14 +284,12 @@ function showSpread(result,animate=motion(),focusIndex=0){
     const label=black?'Sealed':c.rank+c.symbol+' · '+tier;
     return `<button class="pull ${tier}${special?' promoted':''}${black?' veiled':''}"
         data-reward="${i}" style="--deal:${1000+Math.min(i,5)*85}ms;--turn:${turn}ms;--offset:${(rewards.length-1-2*i)*54}%"
-        ${black?'disabled':''}>
+        ${black?'aria-label="Knock on the sealed card"':''}>
       <span class="pullFrame">
         <span class="pullBack" aria-hidden="true"><span class="crest">✦</span></span>
         ${black?'<span class="blackSleeve"></span>':art(c,1,'front')}
       </span>
-      ${animate&&black?`<span class="veilLight" aria-hidden="true">
-        <span class="pillar"></span><span class="orbit"></span><span class="nova"></span>
-      </span>`:''}
+      ${animate&&black?veilLight:''}
       <span class="pullLabel">${special?'<b>✦ Spotlight</b>':''}${esc(label)}</span>
     </button>`;
   }).join('');
@@ -146,7 +300,7 @@ function showSpread(result,animate=motion(),focusIndex=0){
       <div class="pulls" ${animate?'inert':''}>${deal}</div>
       ${animate?packFoil(spotlight?'SPOTLIGHT':'BASE SET'):''}
     </div>
-    <div class="spreadResult" role="status">${veil?'Something stirs beyond the veil. It does not yet deem you worthy of an audience.':'Choose a card to inspect it.'}</div>
+    <div class="spreadResult" role="status">${veil?'':'Choose a card to inspect it.'}</div>
     <div class="spreadActions">
       ${animate?'<button id="skipDeal">Skip animation</button>':''}
       ${data.packs.length?`<button id="openNext" class="gold">Open next pack (${data.packs.length})</button>`:'<button class="gold" id="finishDeal">Done</button>'}
@@ -157,13 +311,13 @@ function showSpread(result,animate=motion(),focusIndex=0){
   const pulls=[...scene.querySelectorAll('[data-reward]')];
   pulls.forEach((button,i)=>{
     if(animate)button.querySelector('.pullFrame').append(packSparks(i===3&&spotlight?28:12));
-    if(button.disabled)return;
+    if(veil&&i===3)return bindSleeve(scene,button,state);
     button.onclick=()=>{
       inspect(rewards[i],data.personal,true,copies[i].id,true);
       const back=document.createElement('button');
       back.textContent='← Back to pack';
       back.id='backToPack';
-      back.onclick=()=>showSpread(result,false,i);
+      back.onclick=()=>showSpread(result,false,i,state);
       detail.querySelector('.revealActions').prepend(back);
       $('flip')?.focus({preventScroll:true});
     };
@@ -171,7 +325,7 @@ function showSpread(result,animate=motion(),focusIndex=0){
   if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
   if($('finishDeal'))$('finishDeal').onclick=()=>modal.close();
   $('replayDeal').hidden=!motion();
-  $('replayDeal').onclick=()=>showSpread(result);
+  $('replayDeal').onclick=()=>showSpread(result,motion(),0,state);
   const focusCard=()=>pulls[focusIndex].focus({preventScroll:true});
   if(!animate){focusCard();return}
   const skip=$('skipDeal');
