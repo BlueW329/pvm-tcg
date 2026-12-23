@@ -6,7 +6,7 @@
 
 ## What should feel rewarding
 
-Plan for 15 teams, roughly seven players each, 14 days and about 100 qualifying drops per team per day. That gives each team 1,400 drops. Everyone should have reasons to care about late pulls, including players who mainly do AFK encounters.
+Plan for 15 teams, roughly seven players each, 14 days and about 100 qualifying drops per team per day. Use 1,400 drops as a sensitivity case. Last bingo capped credits and cannot establish uncapped volume. Everyone should have reasons to care about late pulls, including players who mainly do AFK encounters.
 
 Most points should come from filling five 52-slot material binders, from Bronze through Dragon. Keep teams close enough for a good hand to change a close finish. Captains coordinate boss targets and trades and submit one blind hand roughly every three days, with deadlines on days 3, 6, 9, 12 and 14. The final round is shorter. Captains share their team's result. Ordinary players do not need a separate daily task.
 
@@ -20,20 +20,24 @@ Build the personal and team pack loop first. See the [balance checklist](league-
 
 ## Encounter rewards and spotlights
 
-Give each encounter a recognisable rank or narrow rank pool. Draw the suit from four possibilities. Keep extra pack cards within the intended pool unless a specific exception is advertised. The number of cards per drop is open. These assignments are provisional.
+**Final design for the next rehearsal.** The [current award implementation](league-awards.md) and [previous calibration](bingo-simulation.md) remain the baseline until the new rules ship. Historical events stay on their original versions.
 
-| Encounter | Candidate reward |
-| --- | --- |
-| Giant Mole | One low rank in any of four suits. Mole would need catalogue support. |
-| AFK encounters, including GWD1 and GWD2 | Low ranks 1–8 across the group |
-| Nex and similar fights | 6–8 |
-| Angel of Death (AoD) | 7–10, possibly also a high-rank roll |
-| Amascut, Zamorak and AoD | J–K and a small Prismatic chance |
-| Croesus | No dedicated rank. A rare roll across the full rank pool as a fun exception. Decide whether this includes Prismatics. |
+Each verified qualifying boss unique, including duplicates and eligible chests, earns three ordinary cards. Count distinct qualifying items, even when they drop together. Ignore personal loot-beam value settings. On the active group encounter's UTC spotlight day, add a fourth independent draw from a boosted distribution and promote that draw exactly one tier. Bronze becomes Steel, Steel becomes Mithril, Mithril becomes Rune, Rune becomes Dragon and Dragon becomes a Prismatic Joker. Only the fourth card can yield a Joker. The first three draws keep their usual odds.
 
-One alternative makes Amascut the exclusive source of Kings and Queens. Compare that with the shared high-rank pool above. Specify how AoD's two pools interact, where Aces come from and whether rank 1 means Ace. An Ace earned at an AFK boss could also complete a royal. Check every intended rank and material combination for reachability before publishing the table. Preserve permanent catalogue IDs.
+Use the verified drop timestamp for roster eligibility, spotlight and the effective rules version. At approval, freeze one ordered result for both owners, credit the team immediately and let the player choose when to reveal their copy. Take a single snapshot of prior eligible progress before generating any slot. A pack cannot change its own eligibility. Unopened awards count for future reward progress independently of displayed personal standings.
 
-Limit spotlight days to group encounters. Start with Amascut and Angel of Death, with Raids as another candidate. Rotate rarity boosts to encourage teams to play together. Define the boosted materials, UTC windows and whether the bonus applies to Jokers. Use drop time so review delays and stockpiling unopened packs cannot change the reward. Compare rewards per player-hour, including group size and individual loot eligibility.
+### Discovery and competitive fairness
+
+Publish qualification requirements, scoring, the spotlight calendar and the possibility of unusual rewards and global adjustments. Let players infer which encounters provide particular cards. Keep live encounter pools, thresholds, weights, exception results and cross-team pull analytics in organiser-controlled storage. Public fixtures must use synthetic examples. Validate the public website, client assets, API and exports for accidental disclosures. Existing public code and Git history expose earlier experiments, so use fresh private settings.
+
+Use the same rules for all teams. Record each adjustment with its author, reason, before and after values, version and future UTC start. No backdating or selective team boosts. Keep past versions for delayed approvals. Publish a change history after the event. An unusual award alone is never evidence of a bad submission.
+
+### Acceptance checks
+
+- Confirm identical paired results through late approvals, retry, transfer, reversal and personal opening. Serialize awards affecting the same progress and record their order. A retry or repair must reuse its original draw.
+- Check every intended slot is reachable. Compare targeted farming with random play, including coordinated groups, repeated easy encounters, missed spotlights and roster moves.
+- Measure natural Dragon designs out of 52 and teams with at least one natural Joker before trades or upgrades. Track team copies once. Include duplicate supply and rewards per participant-hour.
+- Keep optional artwork compatible with the four suits, five materials, existing hand evaluator and permanent catalogue IDs.
 
 ## Poker and Jokers
 
@@ -61,9 +65,9 @@ Retain single-generation reforging. Matching inputs are expected to be scarce. T
 
 Aim for automatic plugin tracking, with manual submission as a permanent fallback for mobile and missed drops. Let submitters fill in the details. Explore OCR later to reduce typing. Investigate matching Adventurer's Log entries against the character, item and approximate screenshot time for provisional approval. Verify coverage, time precision, delays, duplicate handling and mobile support with real examples first. Send uncertain matches to reviewers and prevent a plugin report and a screenshot from awarding the same drop twice. Define a review grace period and how late approvals affect hand deadlines and final standings.
 
-## Reference calculations
+## Historical reference calculations
 
-These reference calculations assume uniform draws. The [bingo simulation](bingo-simulation.md) uses encounter-specific odds and documents the current rehearsal settings. Scoring remains open.
+These earlier single-roll examples assume uniform draws. Recalculate for three ordinary draws plus eligible fourth cards before using them to tune the next rehearsal. The [bingo simulation](bingo-simulation.md) uses encounter-specific odds and documents the current rehearsal settings. Scoring remains open.
 
 - **Dragon supply.** With 1,400 independent drops, at most one Dragon per drop and 52 equally likely designs, expected filled fraction is `1 − (1 − p/52)^1400`. The two targets imply the following averages. Restricted boss pools, uneven farming and spotlights change these numbers.
 
