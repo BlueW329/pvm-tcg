@@ -69,3 +69,11 @@ Rehearse two members, one unopened pack, a duplicate design, an organiser/captai
 3. Add cosmetic finish and full-art metadata, visual reveal state and binder filtering without changing collection scores.
 4. Implement exhaustion and finalise scoring in the league's Stage 6, followed by a small real-player rehearsal.
 5. Add the optional variations counter; keep all collector fluff independent from competitive balance.
+
+## 6. Goblin's Treasure Emporium™
+
+Open the parody from Packs or the sealed Joker spread. Closing the shop returns to the same spread and keeps the sleeve click count. All offers and merchant buttons run the same local joke. The dialog has no payment fields, links to providers, form submission, network calls or game rewards. Its countdown restarts every ten seconds. Low-power and reduced-motion modes skip the slam.
+
+For the release party, open the relevant paired event's shop as an organiser. Expand **Organiser · Joker release party**, select **Start cosmetic party and show link** and share the displayed link with players when announcing the release. Opening it sets a per-event celebration flag in that browser. Players using another browser need to open the link there too. Local demo mode provides a reversible preview.
+
+The link is cosmetic and anyone can reproduce it. It cannot change a card or verify a release. The shop also understands a future `jokersReleased` flag on the event. The authenticated release and concealment work in section 3 is still separate.

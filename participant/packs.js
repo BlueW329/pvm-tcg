@@ -81,6 +81,7 @@ function packs(){
   const dual=activeEvent()?.dual;
   const testing=!dual&&!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+    emporium.launch()+
     (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Open your personal packs whenever you like.</p>':pilot?pilotPacks():'')+
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
@@ -89,6 +90,7 @@ function packs(){
     ${packOriginLabel(p)}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
+  main.querySelector('[data-emporium]').onclick=()=>emporium.open();
   packControlsBusy(busy);
   if($('claimPilot'))$('claimPilot').onclick=()=>run(async()=>{
     await api('pilot/packs',null);
@@ -277,6 +279,7 @@ function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:vei
   const rewards=copies.map(copy=>cards.find(c=>c.id===copy.designId));
   const spotlight=pack.spotlight===true;
   const veil=spotlight&&rewards[3]?.deck==='Prismatic';
+  const sourceEvent=veil&&eventList.find(e=>e.dual&&e.start<=pack.earnedAt&&pack.earnedAt<e.end&&e.name===copies[0].event);
   const deal=rewards.map((c,i)=>{
     const special=spotlight&&i===3, black=special&&veil;
     const turn=1650+Math.min(i,5)*340+(black?1990:special?590:0);
@@ -305,9 +308,11 @@ function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:vei
       ${animate?'<button id="skipDeal">Skip animation</button>':''}
       ${data.packs.length?`<button id="openNext" class="gold">Open next pack (${data.packs.length})</button>`:'<button class="gold" id="finishDeal">Done</button>'}
       <button id="replayDeal">Replay</button>
+      ${veil?emporium.launch(sourceEvent):''}
     </div></section>`,true);
   const scene=detail.querySelector('.spread');
   if(!scene)return;
+  if(veil)scene.querySelector('[data-emporium]').onclick=()=>emporium.open(sourceEvent);
   const pulls=[...scene.querySelectorAll('[data-reward]')];
   pulls.forEach((button,i)=>{
     if(animate)button.querySelector('.pullFrame').append(packSparks(i===3&&spotlight?28:12));

@@ -229,6 +229,7 @@ async function refresh(existingUser=null,options={}){
   data.team=indexCopies(data.team);
   if(redraw)await draw();
   else drawNav();
+  emporium.followInvitation();
 }
 function go(key,pushHistory=true){
   const views=viewRegistry();

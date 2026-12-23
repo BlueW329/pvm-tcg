@@ -37,13 +37,15 @@ main.addEventListener('click',e=>{
   if(b.dataset.group){group=b.dataset.group;scores()}
 });
 document.addEventListener('keydown',e=>{
-  if(modal.open||!$('book')||e.target.matches('input,select,textarea')||e.altKey||e.ctrlKey)return;
+  if($('emporium')||modal.open||!$('book')||e.target.matches('input,select,textarea')||e.altKey||e.ctrlKey)return;
   const dir={ArrowLeft:-1,ArrowRight:1}[e.key];
   if(dir)main.querySelector('[data-turn="'+dir+'"]').click();
 });
 window.addEventListener('popstate',()=>{
   if(!user?.character||!data)return;
   dismissedSeq=actionSeq;
+  if(location.hash.startsWith('#goblin-party=')){emporium.followInvitation();return}
+  $('emporium')?.close();
   if(modal.open)modal.close();
   const views=viewRegistry();
   const key=location.hash.slice(1)||'personal';

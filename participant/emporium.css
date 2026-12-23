@@ -1,0 +1,140 @@
+.geLaunch{display:block;color:#ffda8b;font:700 15px var(--serif);padding:11px 16px;margin:0 auto 15px;
+  background:linear-gradient(#482358,#24152f);border:1px solid #bd8740;border-radius:8px;box-shadow:inset 0 0 0 3px #201329}
+.geLaunch span{font:600 12px system-ui;color:#edcaff;margin-left:5px}
+.spreadActions .geLaunch{margin:0;text-decoration:none!important}
+#emporium{
+  --rim:linear-gradient(115deg,#984621,#ffd76e 11%,#fff5b4 21%,#ae591c 36%,#f8bc46 50%,#fff1a7 64%,#9a4916 80%,#ffc554);
+  --honey:#ffdc89;
+  width:min(1090px,97vw);max-width:97vw;max-height:95dvh;padding:0;border:4px solid transparent;
+  background:linear-gradient(160deg,#281237,#100b21 48%,#231134) padding-box,var(--rim) border-box;
+  box-shadow:inset 0 0 0 3px #291325,inset 0 0 0 4px #aa743b,0 20px 70px #000b,0 0 60px #9f4cff30;
+  scrollbar-color:#ce9958 #1a0e29;scrollbar-width:thin;overflow:auto;overscroll-behavior:contain;
+}
+#emporium::backdrop{background:#070417de;backdrop-filter:blur(6px)}
+#emporium [hidden]{display:none}
+#emporium svg{fill:initial;stroke:none;stroke-width:1;width:100%;height:auto;overflow:visible}
+#emporium .geDefs{position:absolute;width:0;height:0;overflow:hidden}
+#emporium .geClose{position:sticky;z-index:10;top:8px;display:block;margin:8px 8px -50px auto;
+  width:42px;height:42px;line-height:1;font-size:26px;background:#1a1025;color:var(--honey);border:2px solid #e8ab57;border-radius:50%;box-shadow:0 2px 6px #0009}
+#emporium .geClose:hover{background:#6f2747}
+.geStore{padding:5px;overflow:clip}
+.geHero,.geCounter{position:relative;background:radial-gradient(ellipse at 75% 88%,#ad4ad6,transparent 45%),
+  repeating-conic-gradient(from 6deg at 74% 77%,#ffb3ff0a 0deg 6deg,transparent 6deg 13deg),
+  linear-gradient(120deg,#1d102c,#35144d 70%,#1a0e2b);overflow:hidden}
+.geHero{display:flex;align-items:center;justify-content:space-between}
+.geTitle{width:53%;padding:18px 0;z-index:1}
+.geEyebrow,.geTag,.geStrip,.geMethods b{text-transform:uppercase;letter-spacing:.13em;font-weight:800;font-size:11px;color:#edbeff}
+.geTitle h2{margin:9px auto 10px;font:800 clamp(24px,3.8vw,46px)/1.04 var(--serif);color:#fff3c6;filter:drop-shadow(0 3px 0 #7d380e) drop-shadow(0 4px 5px #100512)}
+.geTitle h2 strong{font-size:1.32em;letter-spacing:.025em;background:linear-gradient(#fff4c9 20%,#ffc442 58%,#ffe499 72%,#ee922a);background-clip:text;color:transparent}
+.geTitle sup{font:700 .36em system-ui;vertical-align:top;color:#ffd675}
+.geRating{font-size:13px;font-weight:700;color:#fff4d1}
+.geRating span{color:#ffda54;letter-spacing:1px;margin-right:6px;text-shadow:0 0 9px #ffa40c80}
+.geRating small{color:#dbc1e9;font-size:12px}
+#emporium .geHero .geMerchant{width:47%;align-self:end;margin-bottom:-2px}
+.geStrip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 24px;padding:8px;color:#fff7d6;
+  background:linear-gradient(90deg,#551043,#b8174c 30%,#c3214c 62%,#581142);border-block:2px solid #ffc854;box-shadow:0 4px 16px #0006;position:relative}
+.geStrip b{color:#ffeb8e;font:900 italic 19px/1.1 system-ui;letter-spacing:.055em;text-shadow:1px 2px #820b25}
+.geStrip time{font:800 17px monospace;background:#2c0e23;padding:3px 9px;border-radius:4px;color:#fff4ca}
+.geStrip i{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
+.geShelf{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:23px 18px 15px}
+.geProduct{container-type:inline-size;position:relative;display:flex;flex-direction:column;align-items:center;padding:0 10px 12px;border:2px solid transparent;border-radius:11px;
+  background:linear-gradient(#44145b,#241132 56%,#180d25) padding-box,var(--rim) border-box;
+  box-shadow:0 7px 10px #0005,inset 0 0 0 2px #371430,inset 0 0 0 3px #c289475c}
+.geProduct:nth-child(2){box-shadow:0 0 18px #cb65ff88,inset 0 0 0 2px #371430,inset 0 0 0 3px #ffcf65}
+.geTag{align-self:center;position:absolute;top:-11px;z-index:1;
+  background:linear-gradient(#f64565,#a80e36);color:white;letter-spacing:.06em;font-style:italic;transform:rotate(-4deg);padding:3px 14px;
+  border:1px solid #ffca64;box-shadow:0 3px #621631,0 5px 10px #0005;white-space:nowrap}
+.geProduct:nth-child(even) .geTag{transform:rotate(3deg);background:linear-gradient(#ad56fe,#63249e);box-shadow:0 3px #431669}
+.gePrize{position:relative;width:min(100%,180px);display:grid;place-items:center;isolation:isolate;margin:9px 0 0}
+.gePrize:before{content:'';position:absolute;z-index:-1;inset:0 -4%;background:
+  radial-gradient(ellipse,#ec9cffbf,transparent 58%),linear-gradient(90deg,transparent 18%,#ba49fc66 42%,#fccaff 50%,#ba49fc66 59%,transparent 82%),
+  repeating-conic-gradient(from 0deg,#dd92ff22 0deg 6deg,transparent 6deg 17deg);
+  mask-image:radial-gradient(ellipse,black 30%,transparent 72%)}
+#emporium .geIcon{width:min(100%,165px);filter:drop-shadow(0 5px 4px #16041b99)}
+.geProduct h3,.geParty h3,.geTheatre h3{margin:0;color:var(--honey);font:800 18px/1.14 var(--serif);text-wrap:balance}
+.geProduct h3{font-size:min(18px,10.3cqw)}
+.geProduct p{font-size:13px;color:#decde7;margin:8px 0 15px;line-height:1.3;text-wrap:pretty}
+#emporium :is(.geProduct,.geParty,.geTheatre) button{
+  margin-top:auto;padding:10px 5px;min-height:43px;width:100%;font-weight:850;font-size:14px;color:#441c09;border-radius:6px;border:1px solid #ffda7a;
+  background:linear-gradient(#fff2ab,#ffca4c 48%,#f9a42c 51%,#f8bb48);box-shadow:0 3px 0 #993e13,inset 0 0 0 2px #ffc765}
+#emporium button:hover{filter:brightness(1.13)}
+#emporium button:active{translate:0 2px}
+.geMethods{display:flex;flex-wrap:wrap;gap:7px;align-items:center;justify-content:center;padding:5px 12px}
+.geMethods b{margin-right:9px;color:#c7afdc}
+.geMethods button,.geAdmin button,.gePreview{padding:8px 13px;border:1px solid #765883;background:#301d40;border-radius:5px;font-size:13px;font-weight:700}
+.geMethods button:hover{border-color:var(--honey)}
+.geFine{font:italic 16px Georgia,serif;color:#f5d399;padding:10px 0 15px}
+.geAdmin,.gePreview{font-size:12px;color:#cdb4e3;margin:0 auto 10px}
+.geAdmin{max-width:460px;padding:5px 12px}
+.geAdmin summary{cursor:pointer}
+.geAdmin code{display:block;overflow-wrap:anywhere;user-select:all;margin:8px 0}
+.geTheatre,.geParty{padding:38px 14px;display:grid;justify-items:center;gap:20px;overflow:hidden}
+.geTheatre{padding-top:56px;background:radial-gradient(ellipse at 50% 45%,#6b2884,transparent 65%)}
+.geCounter{width:min(100%,530px,85vh);background:none;overflow:visible;isolation:isolate}
+.geCounter span{position:absolute;bottom:2%;left:58%;opacity:0;color:#ffea90;transform:rotate(-14deg);font:1000 italic clamp(26px,5vw,62px)/1 system-ui;
+  text-shadow:3px 4px #ae222b,-2px -2px #ae222b,0 0 22px #ff881e}
+.geTheatre h3,.geParty h3{font-size:clamp(20px,3vw,30px);max-width:34ch}
+.geParty p{margin:0}
+#emporium :is(.geParty,.geTheatre) button{width:min(220px,100%)}
+.geMeter{width:min(320px,80%);height:7px;border-radius:5px;background:#100921;overflow:hidden}
+.geMeter:after{content:'';display:block;height:100%;background:var(--rim);transform-origin:left}
+.geImpact .geMeter:after{background:#e34967}
+.geUnion .geStrip,.geFree.geImpact .geMeter:after{background:#087358}
+.geUnion .geParty{background:repeating-conic-gradient(from 0deg at 50% 33%,#ffe7840d 0deg 5deg,transparent 5deg 12deg),radial-gradient(ellipse at 50% 32%,#0d806e,transparent 65%)}
+@media(max-width:900px){
+  .geShelf{gap:9px;padding-inline:9px}
+  .geProduct{padding-inline:7px}
+  .geProduct h3{font-size:min(15px,10.3cqw);overflow-wrap:anywhere}
+  .geProduct p{font-size:12px;overflow-wrap:anywhere}
+  #emporium .geProduct button{font-size:12px}
+}
+@media(max-width:760px){
+  .geShelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:23px 10px}
+  .geProduct:last-child{grid-column:span 2;display:grid;grid-template-columns:38% 1fr}
+  .geProduct:last-child .gePrize{grid-row:1/4}
+  .geProduct:last-child .geTag{left:10px}
+  .geProduct:last-child h3{margin-top:16px;font-size:15px}
+  .geProduct:last-child p{margin:5px 0 10px}
+  .geMethods b{width:100%}
+  .geStrip i{display:none}
+  .geHero{flex-direction:column}
+  .geTitle{width:100%;padding:12px 0 0}
+  .geTitle h2{font-size:clamp(23px,6.6vw,32px);margin:20px 0 7px}
+  .geTitle .geEyebrow{font-size:9px;letter-spacing:.07em;padding:0 40px}
+  .geRating small{display:none}
+  #emporium .geHero .geMerchant{width:min(100%,330px);margin:0 auto -2px}
+  #emporium .geIcon{max-width:128px}
+  .geStrip{gap:8px}
+  .geStrip b{font-size:14px}
+  .geTheatre{padding-inline:20px}
+}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.lite) .gePrize:before{animation:geGlow 2.2s ease-in-out infinite alternate}
+  body:not(.lite) .geProduct:nth-child(even) .gePrize:before{animation-delay:-1.6s}
+  body:not(.lite) .geIcon use[href="#ge-star"]{animation:geGlint 1.7s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+  body:not(.lite) .geIcon use:last-child{animation-delay:-1s}
+  .geWindup .geMeter:after{animation:gePay 1.25s both}
+  .geWindup:not(.geFree) .geFist{transform-origin:317px 200px;animation:geSlam 1.6s both}
+  .geWindup.geImpact:not(.geFree) .geLoot{animation:geBounce .5s both}
+  .geWindup.geImpact:not(.geFree) .geCounter{animation:geShake .32s both}
+  .geWindup.geImpact .geCounter span{animation:gePop .92s both}
+  .geWindup.geFree.geImpact .geGift{transform-origin:230px 184px;animation:geGive 1.1s both}
+}
+@keyframes gePay{0%{transform:scaleX(0)}75%{transform:scaleX(.93)}100%{transform:scaleX(.985)}}
+@keyframes geGlow{to{opacity:.55;scale:.88 1}}
+@keyframes geGlint{0%,30%{opacity:.15;scale:.3}100%{opacity:1;scale:1.45}}
+@keyframes geSlam{0%,26%{transform:none}65%,70%{transform:translate(24px,-80px) rotate(30deg)}78%{transform:translateY(4px)}84%{transform:translateY(-8px)}100%{transform:none}}
+@keyframes geBounce{0%,100%{transform:none}35%{transform:translateY(-21px) rotate(-2deg)}72%{transform:translateY(-6px)}}
+@keyframes geShake{20%{transform:translate(5px,4px)}50%{transform:translate(-5px,-3px)}80%{transform:translateX(3px)}}
+@keyframes gePop{0%{opacity:0;scale:.4}18%,72%{opacity:1;scale:1}100%{opacity:0;scale:1.25}}
+@keyframes geGive{0%{transform:none}100%{transform:translateY(-20px) scale(2.1)}}
+
+.geParty{position:relative;isolation:isolate}
+.geConfetti{position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.geConfetti i{position:absolute;width:6px;height:13px;background:#ffe580}
+.geConfetti i:nth-child(3n){background:#b88aff}
+.geConfetti i:nth-child(3n+1){background:#72fbd8}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.lite) .geConfetti i{animation:geFloat 3.5s ease-in-out infinite alternate}
+}
+@keyframes geFloat{to{translate:18px 70px;transform:rotate(280deg)}}

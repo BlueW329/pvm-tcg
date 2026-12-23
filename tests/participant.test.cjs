@@ -9,7 +9,7 @@ const file=name=>fs.readFileSync(__dirname+'/../participant/'+name,'utf8');
 vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 const MODULES=[
-  'model.js','navigation.js','binder.js','inspect.js','packs.js',
+  'model.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js',
   'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','site.js'
 ];
 test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
@@ -78,7 +78,7 @@ function dropsHarness(){
       return {ok:true,status:200,json:async()=>body};
     }
   };
-  for(const script of ['model.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
+  for(const script of ['model.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
     vm.runInNewContext(file(script),env,{filename:script});
   }
   vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
