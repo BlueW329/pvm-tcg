@@ -63,7 +63,14 @@ Retain single-generation reforging. Matching inputs are expected to be scarce. T
 
 ## Drop verification roadmap
 
-Aim for automatic plugin tracking, with manual submission as a permanent fallback for mobile and missed drops. Let submitters fill in the details. Explore OCR later to reduce typing. Investigate matching Adventurer's Log entries against the character, item and approximate screenshot time for provisional approval. Verify coverage, time precision, delays, duplicate handling and mobile support with real examples first. Send uncertain matches to reviewers and prevent a plugin report and a screenshot from awarding the same drop twice. Define a review grace period and how late approvals affect hand deadlines and final standings.
+Use an encounter-scoped dropdown menu of qualifying items on the drop submission form instead of free-text item entry, so players only submit eligible items and typos cannot pass upload only to fail `discovery.accepts()` at verifier approval. Aim for automatic plugin tracking later, with manual submission as a permanent fallback for mobile and missed drops. Explore OCR later to reduce form steps. Investigate matching Adventurer's Log entries against the character, item and approximate screenshot time for provisional approval. Verify coverage, time precision, delays, duplicate handling and mobile support with real examples first. Send uncertain matches to reviewers and prevent a plugin report and a screenshot from awarding the same drop twice. Define a review grace period and how late approvals affect hand deadlines and final standings.
+
+## Implementation reminders
+
+- **Drop item dropdown on submit.** Populate the claim form's item field from an encounter-filtered dropdown of qualifying drops (matching `discovery` item eligibility at upload time) rather than free-text input, avoiding unapprovable pending claims.
+- **Multi-card pack reveal (graphics pass).** When revisiting card graphics and the Studio overhaul, replace the plain-text multi-card list in `participant/packs.js` with a visual 3- and 4-card foil reveal and face-down card-flip spread, highlighting the promoted fourth spotlight slot.
+- **Paired `.teams` database stress & recovery testing.** Rehearse and stress-test the two-file `.sqlite` + `.sqlite.teams` setup (`ATTACH DATABASE`, `dirty` flags, `pending_positions`, `503` health states during pending flushes, and paired backup/restore), and evaluate whether consolidating `team_receipts` and `team_copies` into tables inside the single primary SQLite database simplifies atomic commits and ops.
+- **Stage 6 scoring & retiring legacy reward engines.** Finish Stage 6 (tier-weighted binder scoring and scored 72-hour hands), then prune or archive superseded reward paths (`standard-v1`, early shared-copy `013_league` / `if dual:` branching, and `encounters-v1/v2`) before the Studio rewrite.
 
 ## Historical reference calculations
 
