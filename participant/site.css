@@ -525,3 +525,65 @@ dialog:has(.spread){
   58%{transform:rotateY(62deg)}75%{transform:rotateY(90deg)}to{transform:rotateY(180deg)}
 }
 @keyframes fallDark{0%,74%{opacity:0}75%,100%{opacity:1}}
+
+/* The Prismatic light collapses at the same instant the sleeve goes black.
+   Keep the beam independent of the card's 3D flip. */
+@media(prefers-reduced-motion:no-preference){
+  .dealing .veiled{z-index:1}
+  .veilLight{
+    position:absolute;inset:0 0 auto;aspect-ratio:3/4;pointer-events:none;
+    animation:veilCharge 2.2s calc(var(--turn) - 1.66s) linear both;
+    background:radial-gradient(ellipse,#efffff 0%,#57e5ffbd 8%,#405fff50 38%,transparent 71%);
+  }
+  .pillar,.nova,.orbit{position:absolute;display:block}
+  .pillar{
+    inset:-100% -30%;
+    background:linear-gradient(90deg,transparent 9%,#622cfa22 25%,#9a70ff70 38%,#48deffa3 45%,#dcffff 49%,white 50%,#fffaca 51%,#65eaffba 55%,#6e75ff70 62%,#5426ed22 75%,transparent 91%);
+    mask-image:radial-gradient(ellipse,black 16%,transparent 71%);
+    animation:pillarRise 1.88s calc(var(--turn) - 1.45s) cubic-bezier(.27,.01,.58,1) both;
+  }
+  .pillar:before,.pillar:after{
+    content:'';position:absolute;inset:0;
+    background:repeating-linear-gradient(90deg,transparent 0 7%,#ddffffaa 7.2%,transparent 7.6% 14%,#fff4c475 14.3%,transparent 14.8% 18%);
+    clip-path:polygon(0 0,100% 0,58% 50%,88% 100%,12% 100%,42% 50%);
+  }
+  .pillar:after{transform:scaleX(.58) rotate(4deg);opacity:.6}
+  .orbit{
+    inset:17% 6%;border-radius:50%;border:1px solid #ffe6a3;outline:1px dashed #fff2c6;outline-offset:5px;
+    box-shadow:0 0 12px #61eaff,inset 0 0 16px #ab75ff;
+    animation:veilOrbit 2.05s calc(var(--turn) - 1.56s) ease-in both;
+  }
+  .orbit:before,.orbit:after{content:'';position:absolute;inset:11%;border:1px solid #fff2b0;transform:rotate(45deg);box-shadow:0 0 8px #f4c664}
+  .orbit:after{transform:none}
+  .nova{
+    inset:0 -17%;background:radial-gradient(circle,white 4%,#fff8bc 10%,#ffb84177 18%,transparent 43%);
+    animation:veilStar 1.5s calc(var(--turn) - .98s) ease-in both;
+  }
+  .nova:before,.nova:after{
+    content:'';position:absolute;inset:0;background:#fffef0;
+    clip-path:polygon(50% 0,53% 44%,60% 40%,56% 47%,100% 50%,56% 53%,60% 60%,53% 56%,50% 100%,47% 56%,40% 60%,44% 53%,0 50%,44% 47%,40% 40%,47% 44%);
+  }
+  .nova:after{transform:rotate(45deg) scale(.5)}
+}
+@keyframes veilCharge{
+  0%,100%{opacity:0}
+  27%{opacity:.55}
+  69%,99%{opacity:1}
+}
+@keyframes pillarRise{
+  0%{transform:scale(.04,.05)}
+  40%{transform:scale(.23,.94)}
+  74%{transform:scale(.7,1)}
+  100%{transform:scale(1.7,1.3)}
+}
+@keyframes veilOrbit{
+  0%{transform:scale(.24) rotate(-75deg);opacity:0}
+  45%{opacity:1}
+  83%{transform:scale(1.05) rotate(65deg);opacity:1}
+  100%{transform:scale(1.45) rotate(110deg);opacity:0}
+}
+@keyframes veilStar{
+  0%{transform:scale(0)}
+  72%{transform:scale(.55)}
+  100%{transform:scale(1.5)}
+}

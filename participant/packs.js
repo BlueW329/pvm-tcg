@@ -123,7 +123,7 @@ function showSpread(result,animate=motion(),focusIndex=0){
   const veil=spotlight&&rewards[3]?.deck==='Prismatic';
   const deal=rewards.map((c,i)=>{
     const special=spotlight&&i===3, black=special&&veil;
-    const turn=1650+Math.min(i,5)*340+(special?590:0);
+    const turn=1650+Math.min(i,5)*340+(black?1990:special?590:0);
     const tier=black?'Prismatic':c.deck;
     const label=black?'Sealed':c.rank+c.symbol+' · '+tier;
     return `<button class="pull ${tier}${special?' promoted':''}${black?' veiled':''}"
@@ -133,6 +133,9 @@ function showSpread(result,animate=motion(),focusIndex=0){
         <span class="pullBack" aria-hidden="true"><span class="crest">✦</span></span>
         ${black?'<span class="blackSleeve"></span>':art(c,1,'front')}
       </span>
+      ${animate&&black?`<span class="veilLight" aria-hidden="true">
+        <span class="pillar"></span><span class="orbit"></span><span class="nova"></span>
+      </span>`:''}
       <span class="pullLabel">${special?'<b>✦ Spotlight</b>':''}${esc(label)}</span>
     </button>`;
   }).join('');
@@ -177,7 +180,7 @@ function showSpread(result,animate=motion(),focusIndex=0){
     const refocus=document.activeElement===skip;
     scene.classList.remove('dealing','sealed');
     scene.querySelector('.pulls').inert=false;
-    scene.querySelectorAll('.foil,.sparks').forEach(el=>el.remove());
+    scene.querySelectorAll('.foil,.sparks,.veilLight').forEach(el=>el.remove());
     $('replayDeal').hidden=!motion();
     skip.remove();
     if(refocus)focusCard();
