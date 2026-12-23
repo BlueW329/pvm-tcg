@@ -508,7 +508,7 @@ def check_pilot(browser,tmp):
             with patch("backend.events.now",return_value=paired["start"]):
                 drop = dict(FIXTURE["drop"],characterId=verified_character(store,"Tester"),
                             sourceId="paired",occurredAt=paired["start"],receivedAt=paired["start"])
-                with patch("backend.paired.draw",return_value=["base-001"]*3):
+                with patch("backend.discovery.reward",return_value=(["base-001"]*3, ["native"]*3)):
                     store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
                 for page in (lead,player):
                     page.reload()
@@ -543,7 +543,7 @@ def check_pilot(browser,tmp):
                         fromTeam="West",toTeam="East",version=1,create=True,reason="Second captain",
                         start=paired["start"],end=paired["end"])).raise_for_status()
                     setup.post("league",headers=scoped,json=dict(action="role",player=pid,grant=True)).raise_for_status()
-                with patch("backend.paired.draw",return_value=["base-002"]):
+                with patch("backend.discovery.reward",return_value=(["base-002"]*3, ["native"]*3)):
                     store.accept(dict(drop,characterId=verified_character(store,"Organizer"),sourceId="payment"),
                                  evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
                 player.click("#close")

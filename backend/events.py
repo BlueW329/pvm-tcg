@@ -57,6 +57,11 @@ class Competition(Input):
     questions: list[str] = Field(default_factory=list,max_length=30)
 
 
+class Adjustment(Input):
+    effective: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class Submission(Input):
     answers: dict[str,str] = Field(max_length=30)
 
@@ -143,9 +148,30 @@ def install_events(app,store,identify,legacy,directory=None):
             db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
                        (key,body.name,body.closes,body.start,body.end,json.dumps(fields),actor,now()))
             if body.dual:
-                from backend.economy import encounter_rules
-                db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps(encounter_rules())))
+                from backend.discovery import initial
+                try:
+                    settings = initial()
+                except (OSError, ValueError):
+                    raise HTTPException(503, "Reward configuration unavailable") from None
+                db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps(settings)))
             return lookup(db,key)
+
+    @app.post("/api/v1/events/{key}/reward-revisions", status_code=201)
+    def adjust(key: str, body: Adjustment, actor: str=Depends(identify)):
+        from backend import discovery
+        with store.connect(write=True) as db:
+            organizer(db, actor)
+            if not os.environ.get("PVM_DISCOVERY_RULES"):
+                raise HTTPException(409, "Configure a private reward file first")
+            try:
+                settings = discovery.initial()
+            except (OSError, ValueError):
+                raise HTTPException(503, "Reward configuration unavailable") from None
+            try:
+                revision = discovery.schedule(db, key, settings, body.effective, actor, body.reason, now())
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            return dict(revision=revision, effective=body.effective)
 
     @app.get("/api/v1/events/{key}/form")
     def form(key: str, player: str=Depends(identify)):

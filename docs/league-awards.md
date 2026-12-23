@@ -61,10 +61,35 @@ Select an event in **Events**, then choose **My binder → This event**. The bin
 
 ## Encounter draws for paired events
 
-New paired events save a copy of the [encounters-v2 table](../backend/encounter_rules.json) at creation. Previously issued receipts and existing shared leagues keep their rules. These are rehearsal settings. Every standard roll draws a rank from the boss pool, one of four suits and one of five weighted materials. Extra cards stay in that pool. Mapped fixture rewards retain their fixed catalogue design.
+New paired competitions use `discovery-v1`. Each approved standard drop produces three ordinary cards. On a spotlight a fourth card draws from a separate table and moves up exactly one material. Only a Dragon on that fourth draw makes a Joker. Spotlights last 24 hours from the UTC event start. The calendar and adjustment version use the original drop time. Older events retain their stored versions. Fixed synthetic catalogue fixtures still produce their one mapped design.
 
-- The low pool includes Ace as 1, represented by 14 in poker. AoD spans 7 through Jack. Zamorak and Amascut overlap on Queen, with Amascut supplying King. Croesus can roll any rank and has a 5% chance of an additional card.
-- Amascut, AoD and Raids (Beastmaster Durzag and Yakamaru together) take turns in 24-hour windows from the UTC event start. The spotlight replaces ordinary material weights. The original drop timestamp selects the window, including on delayed approval.
-- High-pool encounters give one standard card with a 25% chance of a second. Low and mid encounters give one, with the Croesus exception above. See the [bingo simulation](bingo-simulation.md) for all material weights.
-- Amascut, AoD and Zamorak have one provisional 0.625% bonus Prismatic roll per qualifying drop. Spotlight boosts do not multiply this chance. Binder completion bonuses remain off.
-- Run `python -m backend.simulate_league --paired --seed 1 --spread 0 --no-trading` to sample these draws. The simulation counts the team pack once and spaces drops evenly within each round. Its poker and trade models still use the older experimental rules.
+### Set up private rules
+
+Keep the file outside the checkout and static site. Only the server account needs read access. Start the server with `PVM_DISCOVERY_RULES` set to its absolute path **before creating the event**. The server validates and snapshots it at creation. A configured but unreadable or invalid file blocks new paired events. Without the variable, new events use public rehearsal settings with the old rank and material tables, three ordinary slots and spotlight promotion. They have no special replacements, overflow or strays. Never use these public settings to run a secret competition.
+
+To generate a **synthetic** starting file from a clean checkout, run this once with the variable unset and a fresh destination outside the web root.
+
+```sh
+umask 077
+python -c 'from backend.discovery import initial; import json; print(json.dumps(initial(), indent=2))' > "$HOME/rehearsal.json"
+export PVM_DISCOVERY_RULES="$HOME/rehearsal.json"
+python -m backend.simulate_league --discovery --seed 1 --spread 0 --no-trading
+```
+
+The [settings schema and draw engine](../backend/discovery.py) use these conventions.
+
+- Each encounter has a native rank list (2–14, Ace high), a material table and optional eligibility or exception fields. Each five-entry material table contains integer weights from Bronze to Dragon totalling 10,000. The spotlight table holds weights **before** promotion. Rotation is an ordered list of groups of encounter IDs.
+- The item list matches trimmed, case-insensitive names or exact IDs. Review the evidence for every claim. An empty list leaves unique eligibility to the verifier. Giant Mole requires an explicit list. Use one claim per distinct qualifying item, including duplicates. A stack counts once. Review matching screenshots before acknowledging them.
+- Overflow checks every rank and suit at the final material independently for both the player and eligible team before the pack. Original active awards count even before opening. Trading or reforging cannot unlock new progress. Reversal and transfer change future eligibility without rewriting frozen draws.
+- Stray probabilities are fractions per material and choose a uniform rank. An exceptional pool uses decreasing per-pack chances instead. The last chance repeats. Replacement weights cover 2 through Ace in order. At most one ordinary slot becomes a Dragon. Ordinals count approvals by event, contributor and encounter, including misses and later reversals. Neither transfer nor opening resets the count.
+- The simulator samples participants uniformly and spaces approved drops evenly. Its natural Dragon and Joker metrics exclude trades and upgrades. Supply `--preferences` with a JSON object of relative qualifying drop frequencies. The older `--paired` option still runs the [v2 calibration](bingo-simulation.md).
+
+### Schedule a change
+
+Edit a copy of the active private file, validate with the simulator, then atomically replace the configured file. Editing it alone only affects future events. An authenticated competition administrator can schedule the new snapshot for one existing discovery event with `POST /api/v1/events/{id}/reward-revisions` and a JSON body such as this one.
+
+```json
+{"effective":"2090-01-03T12:00:00Z","reason":"Rehearsal adjustment after day two"}
+```
+
+Choose a future UTC second inside the selected event after every previous revision. Rotation, native ranks, overflow flags and item lists stay fixed. The response gives the revision and start time. The server keeps settings, actor, timestamp and reason in the private event database. Revision zero is the creation snapshot. The private draw log records approval order, encounter ordinal, revision, eligible team, completion counts and slot outcomes. Include the databases in private backups. Keep the settings file separately for future event creation and adjustments.

@@ -28,7 +28,7 @@ def verify(path):
         required = {
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
-            "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
+            "discovery_draws", "discovery_revisions", "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
             "reforges", "forge_inputs", "consumed_cards", "copy_history",
             "leagues", "league_hands", "league_roles", "league_offers", "league_rewards",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
@@ -100,6 +100,16 @@ def verify(path):
                    OR (l.pack IS NOT NULL AND p.openedAt IS NOT NULL AND
                        (c.slot<0 OR json_extract(l.designs,'$['||c.slot||']') IS NOT c.design_id
                         OR json_array_length(l.designs)<>(SELECT count(*) FROM card_copies WHERE packId=p.id)))""",
+            "Invalid discovery receipt": """
+                SELECT 1 FROM paired_awards a JOIN paired_events e ON a.event=e.event
+                JOIN packs p ON p.id=a.personal
+                LEFT JOIN discovery_draws d ON d.pack=a.personal
+                WHERE json_extract(e.rules,'$.version')='discovery-v1' AND p.rule='standard-v1'
+                  AND (d.pack IS NULL OR d.event<>a.event OR d.player<>a.contributor
+                       OR json_array_length(a.designs) NOT IN (3,4)
+                       OR json_array_length(a.designs)<>json_array_length(d.details,'$.paths')
+                       OR d.revision<>coalesce((SELECT max(revision) FROM discovery_revisions
+                          WHERE event=a.event AND effective<=p.earnedAt),0))""",
             "Invalid fixed reward": """
                 SELECT 1 FROM packs WHERE rule IN ('mapped-v1','test-pack-v1') AND fixed_design IS NULL""",
             "Mismatched tracker receipt": """

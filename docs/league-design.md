@@ -20,7 +20,7 @@ Build the personal and team pack loop first. See the [balance checklist](league-
 
 ## Encounter rewards and spotlights
 
-**Final design for the next rehearsal.** The [current award implementation](league-awards.md) and [previous calibration](bingo-simulation.md) remain the baseline until the new rules ship. Historical events stay on their original versions.
+**Final design for the next rehearsal.** New paired events use the [discovery draw engine](league-awards.md#encounter-draws-for-paired-events). The [previous calibration](bingo-simulation.md) describes the historical model. Historical events stay on their original versions.
 
 Each verified qualifying boss unique, including duplicates and eligible chests, earns three ordinary cards. Count distinct qualifying items, even when they drop together. Ignore personal loot-beam value settings. On the active group encounter's UTC spotlight day, add a fourth independent draw from a boosted distribution and promote that draw exactly one tier. Bronze becomes Steel, Steel becomes Mithril, Mithril becomes Rune, Rune becomes Dragon and Dragon becomes a Prismatic Joker. Only the fourth card can yield a Joker. The first three draws keep their usual odds.
 

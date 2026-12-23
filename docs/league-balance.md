@@ -1,6 +1,6 @@
 # Clan league balance checklist
 
-See the [bingo-based pack calibration](bingo-simulation.md) for the current two-pack defaults and sensitivity to actual drop volume.
+See the [bingo-based pack calibration](bingo-simulation.md) for the historical v2 defaults and sensitivity to actual drop volume.
 
 Use this after the [two-pack gameplay loop](league-design.md) works. All numerical examples below are experiments. Keep live tuning and encounter assignments private. The [playable prototype](league.md) uses different scoring and inventory rules.
 

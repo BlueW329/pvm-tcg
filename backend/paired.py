@@ -10,7 +10,7 @@ from pathlib import Path
 from secrets import SystemRandom
 from uuid import uuid4
 
-from backend import events, team_actions
+from backend import discovery, events, team_actions
 from backend.draws import pack_design
 from backend.economy import encounter_reward
 
@@ -55,17 +55,27 @@ def freeze(db, event_id, pack_id, encounter):
     if not config:
         return False
     pack = db.execute("SELECT * FROM packs WHERE id=?", (pack_id,)).fetchone()
-    designs = draw(db, pack, encounter, json.loads(config[0]), config["start"])
+    rules = json.loads(config[0])
     # The latest transfer sets the cutoff. Future moves update existing receipts
     # via paired_assignment. A delayed pre-transfer approval stays personal.
     team = db.execute("""SELECT team FROM registrations r WHERE eventId=? AND playerId=?
         AND NOT EXISTS (SELECT 1 FROM event_moves m WHERE m.eventId=r.eventId
             AND m.playerId=r.playerId AND m.fromTeam IS NOT NULL AND m.created>?)""",
         (event_id, pack["playerId"], pack["earnedAt"])).fetchone()
+    team = team[0] if team else None
+    audit = None
+    if rules["version"] == discovery.VERSION and pack["rule"] == "standard-v1":
+        designs, audit = discovery.issue(db, SystemRandom(), event_id, pack, team, encounter,
+                                         rules, config["start"])
+    else:
+        designs = draw(db, pack, encounter, rules, config["start"])
     db.execute("""INSERT INTO paired_awards(personal,teamPack,event,contributor,team,designs,approved)
                   VALUES(?,?,?,?,?,?,?)""",
-               (pack_id, uuid4().hex, event_id, pack["playerId"], team[0] if team else None,
+               (pack_id, uuid4().hex, event_id, pack["playerId"], team,
                 json.dumps(designs), events.now()))
+    if audit:
+        db.execute("""INSERT INTO discovery_draws(pack,event,player,boss,revision,ordinal,details)
+                      VALUES(?,?,?,?,?,?,?)""", audit)
     return True
 
 

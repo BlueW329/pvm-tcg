@@ -6,7 +6,7 @@ import json
 from fastapi import Depends, HTTPException, Request
 from pydantic import Field,ValidationError
 
-from backend import events,evidence
+from backend import discovery,events,evidence
 from backend.competition import banned
 from backend.draws import STANDARD_V1
 
@@ -109,6 +109,10 @@ def save_upload(store,event,actor,raw,images):
             raise HTTPException(422,"Drop must already have happened within this event")
         if not db.execute("SELECT 1 FROM encounters WHERE encounter_id=?",(body.encounter,)).fetchone():
             raise HTTPException(422,"Choose an encounter from the list")
+        config = db.execute("SELECT rules FROM paired_events WHERE event=?", (event["id"],)).fetchone()
+        rules = json.loads(config[0]) if config else {}
+        if not discovery.accepts(rules, body.encounter, body.item):
+            raise HTTPException(422, "Item does not qualify for this encounter")
         # A requested follow-up can arrive after the grace period. Keep the original
         # facts fixed and advance the revision so an old review tab cannot approve it.
         if body.revision:

@@ -34,7 +34,7 @@ The agreed direction is two databases, one personal pack and one team pack per q
 | 2 | Who opens the team pack? | **Approved.** Credit the team automatically. Let the player reveal their personal pack whenever they like. | An offline member cannot hold up a submission. This defines when cards count at deadlines. |
 | 2 | Which roster receives a delayed award? | **Approved.** Use the drop's UTC earn time. Hold an unassigned player's team entitlement until first assignment. After a transfer, earlier drops stay personal only, even when approved later. | A late approval must never credit the new team for an old drop. |
 | 2 | How do existing events migrate? | **Approved.** Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
-| 3 | Can a bonus draw bypass a boss's ranks? | Keep ordinary and bonus draws in the encounter pool. Define Croesus separately. Resolve Ace, AoD and Amascut overlap before freezing a table. | An unrestricted bonus can remove the need to target bosses. |
+| 3 | Can a bonus draw bypass a boss's ranks? | New events use three ordinary slots and one promoted spotlight slot. Explicit private settings govern exceptions. | An unrestricted bonus can remove the need to target bosses. |
 | 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Rehearsal policy returns valid payments and refunds one shared token per team per reversed trade. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
 | 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Last-copy protection is off for rehearsal. | Trading, forging and hand submission must agree on available copies. |
 | 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
@@ -57,9 +57,9 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 ### 3 · Define boss rewards and spotlights
 
-**Needs 1. Can run alongside 2.** Build a versioned encounter table and a shared draw function for the server and simulator in [economy.py](../backend/economy.py). Use provisional weights. Cover rank pools, suits, material, rare Prismatic rolls, Croesus and group-only rotations such as Amascut, AoD and possibly Raids. Select the spotlight by earn time. Leave binder-dependent bonuses disabled until stage 6 defines completion.
+**Implemented for new paired events.** The [discovery engine](../backend/discovery.py) shares its draw function with the simulator. The [operator guide](league-awards.md#encounter-draws-for-paired-events) covers private configuration, exceptional draws, historical versions and adjustment timing. Discovery progress is independent of stage 6 scoring.
 
-**Exit check passed.** Tests show every intended slot is reachable, restricted ranks stay restricted and the same drop keeps its original outcome across a spotlight boundary and a retry. Preserve permanent catalogue IDs.
+**Exit check passed.** The [tests](../backend/test_discovery.py) exercise each promotion, both completion checks, delayed approval, concurrent attempts and event-local adjustments. Older events keep their original draws.
 
 ### 4 · Show independent binders and team transfers
 

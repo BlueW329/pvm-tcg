@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
-from backend import events,evidence
+from backend import discovery,events,evidence
 from backend.claims import access,scope,fetch,duplicates,name
 
 
@@ -33,9 +33,13 @@ def install_views(app,store,identify):
             items=[dict(r,player=name(db,r["playerId"]),duplicate=bool(duplicates(db,r["id"]))) for r in rows[:20]]
             count=db.execute("SELECT count(*) FROM drop_claims WHERE eventId=? AND "+waiting,
                              (event["id"],)).fetchone()[0] if reviewer else 0
+            bosses = dict(db.execute("SELECT encounter_id,name FROM encounters ORDER BY name"))
+            if not db.execute("""SELECT 1 FROM paired_events WHERE event=?
+                    AND json_extract(rules,'$.version')=?""", (event["id"], discovery.VERSION)).fetchone():
+                bosses.pop(discovery.EXTRA, None)
             return dict(event=event,admin=admin,reviewer=reviewer,registered=bool(member),now=events.now(),
                         items=items,more=len(rows)>20,waiting=count,
-                        bosses=dict(db.execute("SELECT encounter_id,name FROM encounters ORDER BY name")))
+                        bosses=bosses)
 
     @app.get("/api/v1/claims/detail/{key}")
     def detail(key:str,actor:str=Depends(identify),event=Depends(scope)):

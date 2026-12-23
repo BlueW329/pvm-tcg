@@ -1,6 +1,6 @@
 # Two-week pack calibration
 
-Use [encounters-v2](../backend/encounter_rules.json) for the next rehearsal if the field averages around 100 qualifying drops per team per day. At that volume the model predicts **17.2% natural Dragon fill** and **49.9% of teams finding a Prismatic**. Existing competitions keep their frozen rolls and pack rules, including the [original guaranteed second card](../backend/encounter_rules_v1.json).
+This historical model predates [discovery draws](league-awards.md#encounter-draws-for-paired-events). It simulates [encounters-v2](../backend/encounter_rules.json) when the field averages around 100 qualifying drops per team per day. At that volume the model predicts **17.2% natural Dragon fill** and **49.9% of teams finding a Prismatic**. Existing competitions keep their frozen rolls and pack rules, including the [original guaranteed second card](../backend/encounter_rules_v1.json).
 
 ## What the bingo measured
 

@@ -21,6 +21,7 @@ class TeamActions(TestCase):
 
     def setUp(self):
         test_paired.Paired.setUp(self)
+        test_paired.Paired.use_legacy_settings(self)
         self.move(None,"Red",0)
         self.move(None,"Blue",0,player=self.player(self.admin))
         self.call(self.admin,"role",player=self.player(self.admin),grant=True)

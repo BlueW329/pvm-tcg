@@ -112,7 +112,14 @@ class Paired(unittest.TestCase):
         self.assertEqual(self.team_rows(restored),[r for r in self.team_rows(self.store) if r["personal"]==packs[1]])
         verify(target)
 
+    def use_legacy_settings(self):
+        from backend.economy import encounter_rules
+        with self.store.connect(write=True) as db:
+            db.execute("UPDATE paired_events SET rules=? WHERE event=?",
+                       (json.dumps(encounter_rules()), self.eventId))
+
     def test_persistent_timeline(self):
+        self.use_legacy_settings()
         with self.store.connect() as db:
             character = db.execute("SELECT id FROM characters WHERE playerId=?", (self.pid,)).fetchone()[0]
         packs, names = {}, {}
@@ -164,6 +171,7 @@ class Paired(unittest.TestCase):
         verify(self.path)
 
     def test_spotlight_is_frozen_at_earn_time(self):
+        self.use_legacy_settings()
         from backend.economy import encounter_reward
         self.move(None, "Red", 0)
         self.clock.return_value = "2090-01-02T00:01:00Z"

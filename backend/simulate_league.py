@@ -8,6 +8,7 @@ from pathlib import Path
 from random import Random
 from statistics import correlation, mean, StatisticsError
 
+from backend import discovery
 from backend.economy import encounter_rules, encounter_reward
 from backend.reforge import RECIPES, upgrade
 from backend.economy import DEFAULTS, FACES, SET, TIERS, evaluate, placements, reward, validate
@@ -78,11 +79,15 @@ def surplus(stock, owners, cooling, round_no, forged):
 
 
 def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
-             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True, reforge=False, paired=False):
+             samples=30, strategy="mixed", rules=DEFAULTS, preferences=None, trading=True, reforge=False, paired=False, discovery_mode=False):
     validate(rules)
     if min(runs, teams, days, packs, size, samples) < 1 or not 0 <= spread <= 1:
         raise ValueError("Check positive counts and activity spread in [0,1]")
-    table = encounter_rules() if paired else rules
+    if discovery_mode:
+        paired = True
+        table = discovery.initial()
+    else:
+        table = encounter_rules() if paired else rules
     prefs = preferences or dict.fromkeys(table["bosses"], 1)
     if not prefs.keys() <= table["bosses"].keys() or min(prefs.values()) < 0 or not sum(prefs.values()):
         raise ValueError("Invalid boss weights")
@@ -96,6 +101,8 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
     for _ in range(runs):
         stock = [{} for _ in range(teams)]
         counts = [Counter() for _ in stock]
+        natural = [set() for _ in stock]
+        personal, ordinals = defaultdict(set), Counter()
         previous = [None] * teams
         tokens, points, cooling = Counter(), Counter(), Counter()
         rates = [packs * mean(rng.uniform(1-spread, 1+spread) for _ in range(size)) for _ in stock]
@@ -117,7 +124,17 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                         # Spread drops over the actual round, including a short final round.
                         start = (r - 1) * hours
                         day = int((start + (index + 0.5) * (elapsed - start) / amount) // 24)
-                        draw = encounter_reward(rng, table, boss, day)
+                        if discovery_mode:
+                            member = (t, rng.randrange(size))
+                            ordinals[member, boss] += 1
+                            pool = table["bosses"][boss]
+                            progress = (discovery.completion(personal[member], natural[t], pool["ranks"])
+                                        if pool["overflow"] else [])
+                            draw, _ = discovery.reward(rng, table, boss, day, ordinals[member, boss], progress)
+                            personal[member].update(draw)
+                            natural[t].update(draw)
+                        else:
+                            draw = encounter_reward(rng, table, boss, day)
                     else:
                         draw = reward(rng, rules["bosses"][boss])
                     for d in draw:
@@ -177,6 +194,10 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 for i in used:
                     cooling[i] = r + rules["cooldown"]
             points.update(placements(hands, teams, rules["points"]))
+        if discovery_mode:
+            for designs in natural:
+                totals["dragonSlots"] += sum(FACES[d][2] == 4 for d in designs)
+                totals["jokerTeams"] += any(FACES[d][2] == 5 for d in designs)
         missing.update(sorted(FACES.keys() - issued))
         for t, cards in enumerate(stock):
             unique = len(counts[t])
@@ -190,7 +211,11 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
         association = correlation(activity, results)
     except StatisticsError:
         association = None
-    return dict(seed=seed, runs=runs, teams=teams, days=days, rounds=n,
+    metrics = {}
+    if discovery_mode:
+        metrics = dict(naturalDragonFill=totals["dragonSlots"]/(52*teams*runs),
+                       naturalJokerShare=totals["jokerTeams"]/(teams*runs))
+    return dict(**metrics, seed=seed, runs=runs, teams=teams, days=days, rounds=n,
                 perEvent={k:totals[k]/runs for k in ("packs","mutualOpportunities","swaps","targeted","random")} |
                          {"cards":sum(tiers.values())/runs},
                 materialsPerEvent={t:c/runs for t,c in tiers.items()}, eventsMissingDesign=dict(missing),
@@ -208,6 +233,8 @@ if __name__ == "__main__":
         cli.add_argument("--"+key, type=int, default=default)
     cli.add_argument("--spread", type=float, default=.25)
     cli.add_argument("--strategy", choices=["mixed","aggressive","conservative"], default="mixed")
+    cli.add_argument("--discovery", dest="discovery_mode", action="store_true",
+                     help="Use new paired-event settings with personal and team discovery progress")
     cli.add_argument("--paired", action="store_true", help="Use two-pack boss pools and spotlight windows")
     cli.add_argument("--reforge", action="store_true", help="Reforge spare copies per team in paired mode, per player otherwise")
     cli.add_argument("--no-trading", dest="trading", action="store_false")
