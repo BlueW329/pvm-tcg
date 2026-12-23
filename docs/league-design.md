@@ -63,7 +63,7 @@ Aim for automatic plugin tracking, with manual submission as a permanent fallbac
 
 ## Reference calculations
 
-These are estimates and suggested experiments. No new odds or scoring rules have been adopted.
+These reference calculations assume uniform draws. The [bingo simulation](bingo-simulation.md) uses encounter-specific odds and documents the current rehearsal settings. Scoring remains open.
 
 - **Dragon supply.** With 1,400 independent drops, at most one Dragon per drop and 52 equally likely designs, expected filled fraction is `1 − (1 − p/52)^1400`. The two targets imply the following averages. Restricted boss pools, uneven farming and spotlights change these numbers.
 

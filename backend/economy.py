@@ -102,9 +102,10 @@ def placements(hands, teams, points):
             for team, h in hands.items()}
 
 
-def encounter_rules():
+def encounter_rules(*, baseline=False):
     """Expand the provisional pool table once, then freeze it on event creation."""
-    cfg = json.loads(Path(__file__).with_name("encounter_rules.json").read_text())
+    filename = "encounter_rules_v1.json" if baseline else "encounter_rules.json"
+    cfg = json.loads(Path(__file__).with_name(filename).read_text())
     bosses = {}
     for pool in cfg.pop("pools"):
         for boss in pool.pop("bosses"):
@@ -137,7 +138,7 @@ def spotlight(rules, day):
 
 
 def encounter_reward(rng, rules, boss, day):
-    if rules["version"] != "encounters-v1" or boss not in rules["bosses"]:
+    if rules["version"] not in ("encounters-v1", "encounters-v2") or boss not in rules["bosses"]:
         raise ValueError("Unknown encounter or draw version")
     pool = rules["bosses"][boss]
     material = "spotlight" if boss in spotlight(rules, day) else pool["material"]

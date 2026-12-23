@@ -112,7 +112,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 totals["packs"] += amount
                 bosses = rng.choices(list(prefs), list(prefs.values()), k=amount)
                 for index, boss in enumerate(bosses):
-                    owner = forge_rng.randrange(size) if reforge else None
+                    owner = (0 if paired else forge_rng.randrange(size)) if reforge else None
                     if paired:
                         # Spread drops over the actual round, including a short final round.
                         start = (r - 1) * hours
@@ -209,7 +209,7 @@ if __name__ == "__main__":
     cli.add_argument("--spread", type=float, default=.25)
     cli.add_argument("--strategy", choices=["mixed","aggressive","conservative"], default="mixed")
     cli.add_argument("--paired", action="store_true", help="Use two-pack boss pools and spotlight windows")
-    cli.add_argument("--reforge", action="store_true", help="Reforge spare copies by player before each hand")
+    cli.add_argument("--reforge", action="store_true", help="Reforge spare copies per team in paired mode, per player otherwise")
     cli.add_argument("--no-trading", dest="trading", action="store_false")
     cli.add_argument("--rules", type=lambda p: json.loads(Path(p).read_text()), default=DEFAULTS)
     cli.add_argument("--preferences", type=json.loads)

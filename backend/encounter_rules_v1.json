@@ -1,0 +1,30 @@
+{
+  "version": "encounters-v1",
+  "materials": {
+    "low": [6300, 2600, 900, 175, 25],
+    "mid": [3800, 3500, 2100, 550, 50],
+    "high": [2000, 3200, 3100, 1600, 100],
+    "spotlight": [1300, 2700, 3600, 2200, 200]
+  },
+  "rotation": [["amascut"], ["nex-angel-of-death"], ["beastmaster-durzag", "yakamaru"]],
+  "jokerChance": 0.005,
+  "jokerBosses": ["amascut", "zamorak", "nex-angel-of-death"],
+  "pools": [
+    {"bosses":["king-black-dragon","queen-black-dragon"], "ranks":[14,2], "material":"low"},
+    {"bosses":["general-graardor","barrows","dagannoth-kings"], "ranks":[2], "material":"low"},
+    {"bosses":["commander-zilyana","kalphite-queen","hermod"], "ranks":[3], "material":"low"},
+    {"bosses":["kree-arra","tztok-jad"], "ranks":[4], "material":"low"},
+    {"bosses":["k-ril-tsutsaroth","har-aken"], "ranks":[5], "material":"low"},
+    {"bosses":["vindicta","twin-furies","arch-glacor"], "ranks":[5,6], "material":"low"},
+    {"bosses":["helwyr","gregorovic"], "ranks":[7,8], "material":"low"},
+    {"bosses":["nex","araxxor","the-magister","kalphite-king","gate-of-elidinis","rex-matriarchs"], "ranks":[6,7,8], "material":"mid"},
+    {"bosses":["masuta","verak-lith","taraket","crassian-leviathan","astellarn","sanctum-guardian","vermyx","ivar","kezalam"], "ranks":[7,8,9], "material":"mid"},
+    {"bosses":["seiryu","black-stone-dragon","the-ambassador","rasial","vorkath","ghrazi-blood-knights","rise-of-the-six"], "ranks":[8,9,10], "material":"mid"},
+    {"bosses":["raksha","kerapac","beastmaster-durzag","yakamaru"], "ranks":[9,10], "material":"high", "count":2},
+    {"bosses":["tzkal-zuk","nakatra","solak","vorago","telos"], "ranks":[10,11], "material":"high", "count":2},
+    {"bosses":["nex-angel-of-death"], "ranks":[7,8,9,10,11], "material":"high", "count":2},
+    {"bosses":["zamorak"], "ranks":[11,12], "material":"high", "count":2},
+    {"bosses":["amascut"], "ranks":[12,13], "material":"high", "count":2},
+    {"bosses":["croesus"], "ranks":[2,3,4,5,6,7,8,9,10,11,12,13,14], "material":"low", "bonusChance":0.05}
+  ]
+}

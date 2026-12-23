@@ -1,13 +1,13 @@
 {
-  "version": "encounters-v1",
+  "version": "encounters-v2",
   "materials": {
-    "low": [6300, 2600, 900, 175, 25],
-    "mid": [3800, 3500, 2100, 550, 50],
-    "high": [2000, 3200, 3100, 1600, 100],
-    "spotlight": [1300, 2700, 3600, 2200, 200]
+    "low": [6300, 2600, 915, 140, 45],
+    "mid": [4200, 3500, 2055, 180, 65],
+    "high": [3000, 3500, 3150, 250, 100],
+    "spotlight": [2000, 3100, 4400, 350, 150]
   },
   "rotation": [["amascut"], ["nex-angel-of-death"], ["beastmaster-durzag", "yakamaru"]],
-  "jokerChance": 0.005,
+  "jokerChance": 0.00625,
   "jokerBosses": ["amascut", "zamorak", "nex-angel-of-death"],
   "pools": [
     {"bosses":["king-black-dragon","queen-black-dragon"], "ranks":[14,2], "material":"low"},
@@ -20,11 +20,11 @@
     {"bosses":["nex","araxxor","the-magister","kalphite-king","gate-of-elidinis","rex-matriarchs"], "ranks":[6,7,8], "material":"mid"},
     {"bosses":["masuta","verak-lith","taraket","crassian-leviathan","astellarn","sanctum-guardian","vermyx","ivar","kezalam"], "ranks":[7,8,9], "material":"mid"},
     {"bosses":["seiryu","black-stone-dragon","the-ambassador","rasial","vorkath","ghrazi-blood-knights","rise-of-the-six"], "ranks":[8,9,10], "material":"mid"},
-    {"bosses":["raksha","kerapac","beastmaster-durzag","yakamaru"], "ranks":[9,10], "material":"high", "count":2},
-    {"bosses":["tzkal-zuk","nakatra","solak","vorago","telos"], "ranks":[10,11], "material":"high", "count":2},
-    {"bosses":["nex-angel-of-death"], "ranks":[7,8,9,10,11], "material":"high", "count":2},
-    {"bosses":["zamorak"], "ranks":[11,12], "material":"high", "count":2},
-    {"bosses":["amascut"], "ranks":[12,13], "material":"high", "count":2},
+    {"bosses":["raksha","kerapac","beastmaster-durzag","yakamaru"], "ranks":[9,10], "material":"high", "bonusChance":0.25},
+    {"bosses":["tzkal-zuk","nakatra","solak","vorago","telos"], "ranks":[10,11], "material":"high", "bonusChance":0.25},
+    {"bosses":["nex-angel-of-death"], "ranks":[7,8,9,10,11], "material":"high", "bonusChance":0.25},
+    {"bosses":["zamorak"], "ranks":[11,12], "material":"high", "bonusChance":0.25},
+    {"bosses":["amascut"], "ranks":[12,13], "material":"high", "bonusChance":0.25},
     {"bosses":["croesus"], "ranks":[2,3,4,5,6,7,8,9,10,11,12,13,14], "material":"low", "bonusChance":0.05}
   ]
 }
