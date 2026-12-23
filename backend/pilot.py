@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import shutil
 from urllib.parse import urlsplit
 
 from fastapi.responses import JSONResponse
@@ -82,6 +83,9 @@ def backup(directory):
     for old in backups[:-14]:
         old.unlink()
         Path(str(old)+".teams").unlink(missing_ok=True)
+        assets = Path(str(old)+".assets")
+        if assets.is_dir() and not assets.is_symlink():
+            shutil.rmtree(assets)
     return target/name
 
 

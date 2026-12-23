@@ -199,7 +199,9 @@ class Paired(unittest.TestCase):
 
         self.assertTrue(read("events")["events"][0]["spotlight"])
         team = read("team/binder")
-        self.assertEqual(team, read("team/binder", self.hero))
+        hero_team = read("team/binder", self.hero)
+        self.assertEqual(hero_team["copies"], [])
+        self.assertEqual(hero_team["hiddenCount"], len(team["copies"]))
         for headers in (self.hero,self.admin):
             self.assertFalse(read("binder", headers)["copies"])
         uid = team["copies"][0]["id"]

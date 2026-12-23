@@ -16,7 +16,7 @@ from backend.standings import event_window, standings
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import catalogue as library
+from backend import catalogue as library, collector, finishes
 from backend.accounts import approve, install_accounts, verified_character
 from backend.collection import Collection
 from backend.events import selected_event, install_events
@@ -104,8 +104,8 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         return store.binder(player)
 
     @app.get("/api/v1/team/binder")
-    def team(player: str = Depends(identify),event=Depends(selected_event)):
-        return store.binder(player, team=True,event=event)
+    def team(spoilers: bool = False, player: str = Depends(identify), event=Depends(selected_event)):
+        return store.binder(player, team=True, event=event, spoilers=spoilers)
 
     @app.get("/api/v1/hiscores")
     def hiscores(background: bool = False, player: str = Depends(identify), event=Depends(selected_event)):
@@ -126,22 +126,41 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
     @app.get("/data/base-set.json")
     def catalogue():
         data = json.loads(library.BASE.read_text(encoding="utf-8"))
+        data["finishes"] = finishes.catalogue_metadata()
         with store.connect() as db:
-            for row in db.execute("""SELECT design_id,flavour FROM card_designs
-                                     WHERE design_id IN (SELECT design_id FROM design_assets)"""):
-                data["designs"][row[0]].update(installed=True, flavour=row[1] or "")
+            hidden = collector.hidden_art(db)
+            for row in db.execute("""SELECT d.design_id, d.flavour, d.kind, a.asset
+                                     FROM card_designs d JOIN design_assets a USING(design_id)"""):
+                if row["design_id"] in hidden:
+                    continue
+                meta = json.loads(row["asset"])
+                entry = dict(installed=True, flavour=row["flavour"] or "")
+                rev = ((meta.get("faces") or {}).get("front") or {}).get("sha256", "")[:12]
+                if rev:
+                    entry["assetRev"] = rev
+                data["designs"][row["design_id"]].update(entry)
         return data
 
     @app.get("/data/designs/{design_id}/{face}")
-    def image(design_id: str, face: Literal["thumb", "front", "back"]):
-        import base64
+    def image(design_id: str, face: Literal["thumb", "front", "back"], request: Request, v: str = ""):
         with store.connect() as db:
-            row = db.execute("SELECT json_extract(asset,?) FROM design_assets WHERE design_id=?",
-                             ("$." + face, design_id)).fetchone()
+            if collector.is_joker(design_id) and design_id in collector.hidden_art(db):
+                raise HTTPException(404, "Missing design")
+            row = db.execute("SELECT asset FROM design_assets WHERE design_id=?", (design_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Missing design")
-        header, encoded = row[0].split(",", 1)
-        return Response(base64.b64decode(encoded), media_type=header[5:].split(";")[0])
+        try:
+            raw, media, digest = library.read_face(store.path, row[0], face)
+        except LookupError:
+            raise HTTPException(404, "Missing design") from None
+        etag = f'"{digest}"'
+        cache = ("public, max-age=31536000, immutable"
+                 if v and len(v) >= 8 and digest.startswith(v)
+                 else "public, max-age=3600")
+        headers = {"ETag": etag, "Cache-Control": cache}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(raw, media_type=media, headers=headers)
 
     if pilot_ids is not None:
         @app.get("/participant/index.html")

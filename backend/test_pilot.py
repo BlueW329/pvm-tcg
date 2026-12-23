@@ -67,6 +67,19 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.restart()
 
+    def test_retention_prunes_matching_assets_only(self):
+        first = backup(self.root)
+        expired = Path(str(first)+".assets")
+        expired.mkdir()
+        (expired/"front.webp").write_bytes(b"fixture")
+        unrelated = first.parent/"private.assets"
+        unrelated.mkdir()
+        for _ in range(14):
+            backup(self.root)
+        self.assertFalse(first.exists())
+        self.assertFalse(expired.exists())
+        self.assertTrue(unrelated.is_dir())
+
     def test_registered_batch_reversal_replay_and_backup(self):
         admin=self.link(111,"Lead")
         player=self.link(222,"Hero")

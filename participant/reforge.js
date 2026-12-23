@@ -88,7 +88,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
   }
   search.oninput = render;
   recipe.onchange = source.onchange = () => { selected = []; search.value = ''; render(); };
-  $('leaveForge').onclick = () => run(() => leaguePanel());
+  $('leaveForge').onclick = () => run(() => leaguePanel(null, !!league.spoilers));
   submit.onclick = () => run(async () => {
     if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
     const lines = selected.map(label).join('\n');
@@ -98,7 +98,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
     if (!confirm(`${warning}Permanently consume these ${selected.length} ${scope} copies?\n\n${lines}\n\nReceive one ${result()}. This cannot be undone.`)) return;
     submit.disabled = true;
     const next = await api('league', {action:'reforge', inventory, recipe:recipe.value,
-      round:league.round, allowLast:!!allowLast, ids:selected.map(c => c.id)});
+      round:league.round, allowLast:!!allowLast, spoilers:!!league.spoilers, ids:selected.map(c => c.id)});
     const receipt = next.receipt;
     let synced = true;
     try { await refresh(); } catch { synced = false; }
@@ -110,7 +110,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
         This copy has reached its final tier.</p>
       <button id="afterForge">Back to league</button>
       ${synced ? '<button class="gold" id="inspectForge">Inspect card</button>' : ''}</section>`);
-    $('afterForge').onclick = () => run(() => leaguePanel(next));
+    $('afterForge').onclick = () => run(() => leaguePanel(next, !!league.spoilers));
     if ($('inspectForge')) $('inspectForge').onclick = () =>
       inspect(designs.get(receipt.design), team?data.team:data.personal, false, receipt.id);
   });

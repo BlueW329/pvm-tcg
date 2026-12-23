@@ -59,8 +59,9 @@ async function openPackAndInspect(pack){
     showSpread(result);
     return;
   }
-  const c=cards.find(x=>x.id===result.copies[0].designId);
-  if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
+  const firstCopy=result.copies[0];
+  const c=(firstCopy.sealed||firstCopy.designId===SEALED_JOKER_ID)?SEALED_JOKER_CARD:cards.find(x=>x.id===firstCopy.designId);
+  if(c){inspect(c,data.personal,true,firstCopy.id);modal.scrollTop=0}
 }
 function pilotPacks(){
   const e=activeEvent();
@@ -276,10 +277,10 @@ function bindSleeve(scene,button,state){
 // A replay or a return from inspection reuses this receipt without another open.
 function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:veilLine(0)}){
   const {copies,pack}=result;
-  const rewards=copies.map(copy=>cards.find(c=>c.id===copy.designId));
+  const rewards=copies.map(copy=>copy.sealed||copy.designId===SEALED_JOKER_ID ? SEALED_JOKER_CARD : cards.find(c=>c.id===copy.designId));
   const spotlight=pack.spotlight===true;
-  const veil=spotlight&&rewards[3]?.deck==='Prismatic';
-  const sourceEvent=veil&&eventList.find(e=>e.dual&&e.start<=pack.earnedAt&&pack.earnedAt<e.end&&e.name===copies[0].event);
+  const veil=spotlight&&!!rewards[3]?.sealed;
+  const sourceEvent=veil&&eventList.find(e=>e.id===pack.eventId);
   const deal=rewards.map((c,i)=>{
     const special=spotlight&&i===3, black=special&&veil;
     const turn=1650+Math.min(i,5)*340+(black?1990:special?590:0);
@@ -290,7 +291,7 @@ function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:vei
         ${black?'aria-label="Knock on the sealed card"':''}>
       <span class="pullFrame">
         <span class="pullBack" aria-hidden="true"><span class="crest">✦</span></span>
-        ${black?'<span class="blackSleeve"></span>':art(c,1,'front')}
+        ${black?'<span class="blackSleeve"></span>':art(c,1,'front',copies[i])}
       </span>
       ${animate&&black?veilLight:''}
       <span class="pullLabel">${special?'<b>✦ Spotlight</b>':''}${esc(label)}</span>

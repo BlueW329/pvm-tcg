@@ -25,6 +25,9 @@ function eventBar(){
 }
 async function loadEvents(){
   const result=await api('events');
+  if(result.events.some(e=>e.collector && eventList.find(old=>old.id===e.id)?.jokersReleased!==e.jokersReleased)){
+    await loadCatalogue();
+  }
   eventList=result.events.map(e=>({...e,open:e.closes>result.now,live:e.start<=result.now&&result.now<e.end,ended:e.end<=result.now}));
   if(!selectedEvent){
     const current=eventList.find(e=>e.start<=result.now&&result.now<e.end);

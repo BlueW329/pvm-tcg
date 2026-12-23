@@ -1,6 +1,6 @@
 """Experimental event rules shared by the simulator and collection server."""
 from collections import Counter
-from itertools import product
+from itertools import combinations, product
 import json
 from pathlib import Path
 from statistics import mean
@@ -17,6 +17,9 @@ STANDARD = {face: key for key, face in FACES.items() if face[2] < 5}
 JOKERS = [key for key, face in FACES.items() if face[2] == 5]
 LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight",
           "Flush", "Full house", "Four of a kind", "Straight flush", "Royal flush"]
+STAGE6_LABELS = LABELS + ["Five of a kind"]
+STAGE6_BANDS = ((2, 25), (15, 45), (30, 55), (45, 75), (65, 100))
+STAGE6_BINDER_WEIGHTS = (1, 2, 4, 6, 10)
 
 
 def validate(cfg):
@@ -100,6 +103,147 @@ def placements(hands, teams, points):
     return {team: points * mean(range(teams - sum(s >= h["score"] for s in scores) + 1,
                                       teams - sum(s > h["score"] for s in scores) + 1))
             for team, h in hands.items()}
+
+
+def binder_points(designs):
+    """Tier-weighted Stage 6 binder completion score across distinct standard designs."""
+    return sum(STAGE6_BINDER_WEIGHTS[FACES[d][2]]
+               for d in set(designs) if d in FACES and FACES[d][2] < 5)
+
+
+def band_score(band_tier, category):
+    low, high = STAGE6_BANDS[band_tier]
+    if category >= 10:
+        return round(high + (high - low) * 0.3)
+    return round(low + (high - low) * (category / 9))
+
+
+def evaluate_stage6(designs):
+    """Stage 6 banded poker evaluator: no permanent floor, lowest ordinary tier selects band."""
+    if not 1 <= len(designs) <= 5:
+        raise ValueError("Choose one to five cards")
+    if any(d not in FACES for d in designs):
+        raise ValueError("Unavailable or sealed card")
+    cards = [FACES[d] for d in designs]
+    tiers = sorted(t for _, _, t in cards)
+    faces = [(r, s) for r, s, t in cards if t < 5]
+    if len(set(faces)) != len(faces) or tiers.count(5) > 1:
+        raise ValueError("Duplicate face or multiple Jokers")
+    ordinary = [t for t in tiers if t < 5]
+    if not ordinary:
+        raise ValueError("Include at least one standard card with a Joker")
+    band_tier = min(ordinary)
+    if 5 not in tiers:
+        score = strength(faces)
+    else:
+        score = max(strength(faces + [wild])
+                    for wild in product(range(2, 15), SET["suits"]) if wild not in faces)
+        if len(faces) == 4 and len({r for r, _ in faces}) == 1:
+            score = max(score, [10, faces[0][0]])
+    pts = band_score(band_tier, score[0])
+    return dict(
+        score=score,
+        label=STAGE6_LABELS[score[0]],
+        tiers=tiers,
+        designs=designs,
+        band=TIERS[band_tier],
+        bandTier=band_tier,
+        bandRange=list(STAGE6_BANDS[band_tier]),
+        bandPoints=pts,
+    )
+
+
+def suggest_stage6_hand(pool, *, scored=False):
+    """Deterministic optional aid suggesting a strong legal hand from {uid: design_id}."""
+    usable = [(uid, d) for uid, d in pool.items() if d in FACES]
+    if not usable:
+        return None
+    jokers = [uid for uid, d in usable if FACES[d][2] == 5][:1]
+    by_face = {}
+    by_rank = {}
+    by_suit = {}
+    for uid, d in usable:
+        r, s, t = FACES[d]
+        if t == 5:
+            continue
+        if (r, s) not in by_face or FACES[by_face[r, s][1]][2] < t:
+            by_face[r, s] = (uid, d)
+    for (r, s), (uid, d) in by_face.items():
+        by_rank.setdefault(r, []).append((FACES[d][2], uid, d))
+        by_suit.setdefault(s, []).append((FACES[d][2], r, uid, d))
+    for group in by_rank.values():
+        group.sort(reverse=True)
+    for group in by_suit.values():
+        group.sort(reverse=True)
+
+    candidates = []
+    # 1. Four/Five of a kind & triples/full houses
+    ranked_groups = sorted(by_rank.items(), key=lambda item: (len(item[1]), item[0]), reverse=True)
+    for r, items in ranked_groups[:6]:
+        uids = [u for _, u, _ in items[:4]]
+        if jokers and len(uids) <= 4:
+            candidates.append(uids + jokers)
+        candidates.append(uids)
+        for r2, items2 in ranked_groups[:6]:
+            if r2 != r and len(uids) >= 3 and len(items2) >= 2:
+                candidates.append(uids[:3] + [u for _, u, _ in items2[:2]])
+                if jokers and len(uids) >= 2:
+                    candidates.append(uids[:2] + [u for _, u, _ in items2[:2]] + jokers)
+    # 2. Flushes & straight flushes per suit
+    for s, items in by_suit.items():
+        if len(items) >= 5:
+            candidates.append([u for _, _, u, _ in items[:5]])
+        if len(items) >= 4 and jokers:
+            candidates.append([u for _, _, u, _ in items[:4]] + jokers)
+        suit_map = {r: u for _, r, u, _ in items}
+        for high in range(14, 4, -1):
+            needed = [high - k if high - k > 1 else 14 for k in range(5)]
+            present = [suit_map[rk] for rk in needed if rk in suit_map]
+            if len(present) == 5:
+                candidates.append(present)
+            elif len(present) == 4 and jokers:
+                candidates.append(present + jokers)
+    # 3. Cross-suit straights and top-material high cards / pairs
+    rank_best = {r: items[0][1] for r, items in by_rank.items()}
+    for high in range(14, 4, -1):
+        needed = [high - k if high - k > 1 else 14 for k in range(5)]
+        present = [rank_best[rk] for rk in needed if rk in rank_best]
+        if len(present) == 5:
+            candidates.append(present)
+        elif len(present) == 4 and jokers:
+            candidates.append(present + jokers)
+    top_tier = sorted(by_face.values(), key=lambda pair: (FACES[pair[1]][2], FACES[pair[1]][0]), reverse=True)
+    for size in range(1, min(5, len(top_tier)) + 1):
+        candidates.append([u for u, _ in top_tier[:size]])
+    if len(top_tier) <= 6:
+        for size in range(1, len(top_tier) + 1):
+            for combo in combinations([u for u, _ in top_tier], size):
+                candidates.append(list(combo))
+                if jokers and size <= 4:
+                    candidates.append(list(combo) + jokers)
+
+    best_key = None
+    best_out = None
+    seen = set()
+    for ids in candidates:
+        key = tuple(sorted(ids))
+        if not ids or len(ids) > 5 or key in seen:
+            continue
+        seen.add(key)
+        try:
+            designs = [pool[u] for u in ids]
+            if scored:
+                from backend.scoring import hand
+                res = hand(designs)
+            else:
+                res = evaluate_stage6(designs)
+        except ValueError:
+            continue
+        rank_key = (res["value"] if scored else res["bandPoints"], res["score"], res["tiers"][0], -len(ids))
+        if best_key is None or rank_key > best_key:
+            best_key = rank_key
+            best_out = dict(ids=ids, **res)
+    return best_out
 
 
 def encounter_rules(*, baseline=False):

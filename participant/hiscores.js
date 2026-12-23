@@ -38,7 +38,7 @@ function scores(){
     <h3>Recent pulls</h3>
     <ul class="pullList">${recentPulls.map(p=>`<li class="pullItem ${esc(p.material)}">
       <span class="tierChip ${esc(p.material)}">${esc(p.material)}</span>
-      <div><b>${esc(p.title)}</b> <small>#${num(p.number)}</small><br><span>Pulled by <b>${esc(p.collector)}</b>${p.team?' · '+esc(p.team):''} · ${utc(p.obtainedAt)}</span></div>
+      <div><b>${esc(p.title)}</b> ${p.sealed?'<small>· VEILED</small>':`<small>#${num(p.number)}</small>`}<br><span>Pulled by <b>${esc(p.collector)}</b>${p.team?' · '+esc(p.team):''} · ${utc(p.obtainedAt)}</span></div>
     </li>`).join('')}</ul>
   </section>`:'';
   main.innerHTML=heading()+`<section class="panel scoresPanel">

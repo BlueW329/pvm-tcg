@@ -9,7 +9,7 @@ const file=name=>fs.readFileSync(__dirname+'/../participant/'+name,'utf8');
 vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 const MODULES=[
-  'model.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js',
+  'model.js','finishes.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js',
   'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','site.js'
 ];
 test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
@@ -78,7 +78,7 @@ function dropsHarness(){
       return {ok:true,status:200,json:async()=>body};
     }
   };
-  for(const script of ['model.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
+  for(const script of ['model.js','finishes.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
     vm.runInNewContext(file(script),env,{filename:script});
   }
   vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
@@ -298,4 +298,42 @@ test('sealed Joker has frequent dialogue even after the achievement',()=>{
     last=text;
   }
   assert.equal(previous,20000);
+});
+test('cosmetic finish labels, variation counters and sealed matte-black Jokers stay spoiler-safe',()=>{
+  const {env}=dropsHarness();
+  const baseSet=require('../data/base-set.json');
+  vm.runInNewContext(`finishCatalogue = ${JSON.stringify({
+    version:'finish-v1',
+    bronzeFullArt:['base-001','base-029'],
+    standard:Array.from({length:10},(_,i)=>({id:'s'+i})),
+    bronzeChase:Array.from({length:5},(_,i)=>({id:'c'+i})),
+    joker:Array.from({length:5},(_,i)=>({id:'j'+i}))
+  })};`,env);
+  assert.equal(env.finishLabel({coverage:'reverse',pattern:'rune-sigil',fullArt:false}),'Reverse Holo · Rune Sigil');
+  assert.equal(env.finishLabel({coverage:'holo',pattern:'galaxy',fullArt:true}),'Full Art · Holo · Galaxy');
+  assert.equal(env.finishLabel({coverage:'normal',pattern:'none',fullArt:false}),'Normal');
+  const copies=[
+    {id:'1',designId:'base-001',finish:{id:'s0',coverage:'normal',pattern:'none'}},
+    {id:'2',designId:'base-001',finish:{id:'s0',coverage:'normal',pattern:'none'}},
+    {id:'3',designId:'base-001',finish:{id:'c1',coverage:'holo',pattern:'traditional',fullArt:true}}
+  ];
+  const summary=env.variationSummary('base-001',copies,{});
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)),{obtained:2,total:15});
+  assert.equal(env.variationSummary('joker-sealed',[{id:'j1',designId:'joker-sealed',sealed:true}],{}),null);
+  const sealedHtml=env.art(env.SEALED_JOKER_CARD,2,'thumb',{sealed:true});
+  assert.match(sealedHtml,/sealedMonolith/);
+  assert.doesNotMatch(sealedHtml,/base-2[678]/);
+  const installedCard={...scope.catalogue(baseSet)[0],installed:true,assetRev:'deadbeef1234'};
+  assert.match(env.art(installedCard,1,'front'),/\?v=deadbeef1234"/);
+});
+
+test('sealed Jokers count once in trade projections and cannot be offered or played',()=>{
+  const context={SEALED_JOKER_ID:'joker-sealed'};
+  vm.runInNewContext(file('league.js'),context);
+  const event={scored:true,dual:true,round:1,rules:{joker:5,weights:[3,4,5,7,9]},
+    cards:[1,2].map(id=>({id,design:'joker-sealed',sealed:true}))};
+  const [group]=context.leagueGroups(event);
+  assert.equal(group.ready,0);
+  assert.equal(group.trades.size,0);
+  assert.equal(context.binderValue(event,new Map(),event.cards.map(c=>c.design)),5);
 });

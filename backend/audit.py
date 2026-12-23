@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Response
 
-from backend import paired
+from backend import collector, paired
 from backend.competition import authorize
 from backend.events import organizer, selected_event
 
@@ -37,6 +37,9 @@ WITH names AS (
     FROM award_reversals r JOIN packs p ON p.id=r.packId
     WHERE p.earnedAt>=:start AND p.earnedAt<:end
     UNION ALL
+    SELECT 'release','release-'||r.event,r.releasedAt,r.releasedAt,r.actor,r.reason,r.actor,NULL,NULL,NULL,NULL,NULL
+    FROM joker_releases r JOIN events ev ON ev.id=r.event WHERE ev.start=:start AND ev.end=:end
+    UNION ALL
     SELECT CASE WHEN u.tradeId IS NULL THEN 'trade' ELSE 'undo' END,
            s.id,coalesce(u.created,s.created),s.created,coalesce(b.actor,r.actor),
            coalesce(b.reason,r.reason),s.a,s.b,s.x,s.y,u.banId,u.reversedPack
@@ -61,14 +64,31 @@ WHERE ((:kind='move' AND e.kind='assignment') OR :kind='' OR e.kind=:kind) AND (
                JOIN names n ON n.id=c.owner_id
                WHERE (c.copy_id IN (e.x,e.y) OR (e.kind='pack' AND c.packId=e.pack))
                AND (:q IN (c.copy_id,c.packId,c.owner_id) OR instr(lower(n.name),lower(:q))
-                    OR instr(lower(d.title),lower(:q))))
+                    OR ((d.kind<>'joker' OR NOT :sealedJokers) AND instr(lower(d.title),lower(:q)))))
 )
 ORDER BY julianday(e.changed) DESC,e.changed DESC,e.kind,e.ref DESC LIMIT 26 OFFSET :offset
 """
 
 
-def history(db, event, kind, query, offset, original=""):
-    rows = db.execute(HISTORY, dict(event,kind=kind,q=query.strip(),trace=original,offset=offset)).fetchall()
+def _scrub_audit_card(card, conceal):
+    item = dict(card)
+    kind = item.pop("kind", None)
+    if conceal and collector.is_joker(item.get("designId"), kind):
+        item["title"] = collector.SEALED_TITLE
+        item["number"] = 0
+        item["sealed"] = True
+        if "designId" in item:
+            item["designId"] = collector.SEALED_DESIGN_ID
+        if "slot" in item:
+            item["slot"] = 0
+    return item
+
+
+def history(db, event, kind, query, offset, original="", *, conceal_jokers=False):
+    sealed_packs = collector.sealed_personal_packs(db)
+    any_sealed = conceal_jokers or bool(sealed_packs)
+    rows = db.execute(HISTORY, dict(event,kind=kind,q=query.strip(),trace=original,
+                                    offset=offset,sealedJokers=int(any_sealed))).fetchall()
     results = []
     for row in rows[:25]:
         entry = dict(row)
@@ -87,19 +107,19 @@ def history(db, event, kind, query, offset, original=""):
                 entry["credits"] = [op["src"],op["dst"]]
             for uid in ids:
                 card = db.execute("""SELECT copyId,packId,contributor AS collectorId,
-                    collector,title,material,number,reversedAt IS NOT NULL AS revoked
+                    collector,title,material,number,kind,reversedAt IS NOT NULL AS revoked
                     FROM team_inventory WHERE copyId=?""", (uid,)).fetchone()
                 if card:
-                    entry["cards"].append(dict(card))
+                    entry["cards"].append(_scrub_audit_card(card, conceal_jokers))
             results.append(entry)
             continue
         if row["kind"] == "undo":
             recipients = db.execute("SELECT playerId FROM trade_credits WHERE tradeId=?", (row["ref"],))
             entry["credits"] = [row["first"] if p==row["a"] else row["second"] for p, in recipients]
-        if entry["kind"] not in ("ban","move"):
+        if entry["kind"] not in ("ban","move","release"):
             cards = db.execute("""
                 SELECT c.copy_id AS copyId,c.packId,c.owner_id AS collectorId,
-                       coalesce(v.name,c.owner_id) AS collector,d.title,d.material,d.number,
+                       coalesce(v.name,c.owner_id) AS collector,d.title,d.material,d.number,d.kind,
                        r.packId IS NOT NULL AS revoked
                 FROM card_copies c JOIN card_designs d USING(design_id)
                 LEFT JOIN characters ch ON ch.playerId=c.owner_id AND ch.id IN (SELECT characterId FROM verified_names)
@@ -108,7 +128,7 @@ def history(db, event, kind, query, offset, original=""):
                 WHERE c.copy_id IN (:x,:y) OR (:kind='pack' AND c.packId=:pack)
                 ORDER BY c.copy_id IS :x DESC,c.slot
             """, entry)
-            entry["cards"] = list(map(dict,cards))
+            entry["cards"] = [_scrub_audit_card(c, conceal_jokers or c["packId"] in sealed_packs) for c in cards]
         results.append(entry)
     return dict(entries=results, more=len(rows)>25)
 
@@ -116,23 +136,24 @@ def history(db, event, kind, query, offset, original=""):
 def install_audit(app, store, identify, event):
     @app.get("/api/v1/competition/audit")
     def audit(actor: str=Depends(identify), event=Depends(selected_event), q: str=Query("",max_length=100),
-              kind: Literal["","ban","pack","trade","undo","move","forge"]="",
+              kind: Literal["","ban","pack","trade","undo","move","forge","release"]="",
               offset: int=Query(0,ge=0,le=2147483647)):
         with store.connect() as db:
             authorize(db,actor,event)
             dual = paired.enabled(db, event)
+            conceal = bool(dual and event and event.get("id") and not collector.jokers_released(db, event["id"]))
             if dual:
                 paired.inventory(db, store.path)
                 original = q.strip()
                 q = paired.personal_reference(db, event, original) or original
-            result = history(db,event,kind,q,offset,original if dual else q)
+            result = history(db,event,kind,q,offset,original if dual else q, conceal_jokers=conceal)
             if dual:
                 for entry in result["entries"]:
                     if entry["kind"] == "pack":
                         cards = db.execute("""SELECT copyId,packId,contributor AS collectorId,
-                            collector,title,material,number,1 AS revoked FROM team_inventory
+                            collector,title,material,number,kind,1 AS revoked FROM team_inventory
                             WHERE personal=? AND eventId=? ORDER BY position""", (entry["pack"],event["id"]))
-                        entry["cards"].extend(map(dict,cards))
+                        entry["cards"].extend(_scrub_audit_card(c, conceal) for c in cards)
             return result
 
     @app.get("/api/v1/admin/cards/{copy_id}")
@@ -189,5 +210,19 @@ def install_audit(app, store, identify, event):
                 result["consumedBy"] = consumed[0]
             if row["reversedAt"] or consumed:
                 result.update(owner=None,ownerId=None)
+            sealed_packs = collector.sealed_personal_packs(db)
+            conceal_card = (
+                (result.get("teamCopy") and event and event.get("id")
+                 and not collector.jokers_released(db, event["id"]))
+                or (result.get("packId") in sealed_packs)
+            )
+            if conceal_card and collector.is_joker(result.get("designId")):
+                result.update(
+                    designId=collector.SEALED_DESIGN_ID,
+                    title=collector.SEALED_TITLE,
+                    number=0,
+                    slot=0,
+                    sealed=True,
+                )
             response.headers["Cache-Control"]="no-store"
             return result

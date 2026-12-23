@@ -10,8 +10,9 @@ from fastapi import Depends, HTTPException, Response, Request
 from pydantic import Field
 
 from backend.team_cards import team_eligible
-from backend import events, paired, scoring, team_actions
+from backend import collector, events, paired, scoring, team_actions
 from backend.reforge import RECIPES, reforge
+from backend.economy import evaluate_stage6, suggest_stage6_hand, binder_points
 from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
 
 
@@ -30,6 +31,7 @@ class Command(events.Input):
     action: Literal["reforge", "enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject", "visibility", "settle"]
     mode: Literal["hidden", "positions", "full"] = "hidden"
     breakdown: bool = False
+    spoilers: bool = False
     allowLast: bool = False
     inventory: Literal["personal", "team"] = "personal"
     recipe: Literal["targeted", "random"] | None = None
@@ -70,7 +72,11 @@ def settle_before_correction(db, event, actor):
         play(db, event, actor, settle=True)
 
 
-def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
+def exhausted_uids(db, event):
+    return play(db, event, None, exhaustion_only=True)
+
+
+def play(db, event, actor, cmd=None, *, settle=False, board_only=False, spoilers=False, exhaustion_only=False):
     key = event["id"]
     now = events.now()
     action = cmd.action if cmd else "view"
@@ -92,6 +98,11 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
         return dict(enabled=False, admin=admin, rules=DEFAULTS if admin else None)
     rules = json.loads(row[0])
     scored = dual and rules.get("scoring") == "league-v1"
+    collector_mode = dual and collector.enabled(db, key)
+    # Only competitions created on the original collector preview use band scoring.
+    preview_rules = collector_mode and not scored
+    jokers_open = not collector_mode or collector.jokers_released(db, key)
+    want_spoilers = spoilers or bool(cmd and cmd.spoilers)
     if action in ("visibility", "settle"):
         events.organizer(db, actor)
         require(scored, "Select a scored competition")
@@ -105,7 +116,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
     mine = roster.get(actor)
     registered = dual and bool(db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
                                          (key,actor)).fetchone())
-    require(board_only or mine or admin or registered, "Join an event team first", 403)
+    require(exhaustion_only or board_only or mine or admin or registered, "Join an event team first", 403)
     if action == "role":
         # Settle outstanding hands before modifying a captain's grant.
         play(db, event, actor, settle=True)
@@ -138,7 +149,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
     # Project overdue rounds even when the scheduler hasn't run yet. Reads and
     # commands use the same history, cooldowns and available cards.
     history, previous, cooldown, pending = [], {}, {}, {}
-    exhausted = set()
+    exhausted = {}
     points = Counter()
     invalid, scores, expired = [], [], []
     rows = db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,))
@@ -147,7 +158,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
         for row in group:
             team = row["team"]
             hand = json.loads(row["hand"])
-            if dual and not scored and (not live or number != current):
+            if dual and not scored and not collector_mode and (not live or number != current):
                 # Stage 5 reserves a rehearsal hand only. No scoring yet.
                 invalid.append((key,number,team))
                 continue
@@ -164,6 +175,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
             hands[team] = hand
         if unscored:
             awards = ({t:h["value"] for t,h in unscored.items()} if scored
+                      else {t:h["bandPoints"] for t,h in unscored.items()} if preview_rules
                       else placements(unscored, len(teams), rules["points"]))
             for team, score in awards.items():
                 results[team] = score
@@ -173,11 +185,13 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
             points[team] += results[team]
             previous[team] = hand
             for uid, design in zip(hand["ids"], hand["designs"], strict=True):
-                if scored and (rules.get("exhaustAll") or FACES[design][2] == 5):
-                    exhausted.add(uid)
+                if preview_rules or (scored and (rules.get("exhaustAll") or FACES[design][2] == 5)):
+                    exhausted[uid] = number
                 else:
                     cooldown[uid] = number + rules["cooldown"]
 
+    if exhaustion_only:
+        return exhausted
     if scored:
         collection = {t:set() for t in teams}
         for design, owner in inventory.values():
@@ -243,18 +257,22 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
             else:
                 require(cmd.inventory == "personal", "Shared-copy league")
                 receipt = reforge(db, event, actor, now, cmd.recipe, cmd.ids, personal if dual else eligible)
-            return dict(play(db, event, actor), receipt=receipt)
+            return dict(play(db, event, actor, spoilers=want_spoilers), receipt=receipt)
         require(mine and actor in roles, "Captain or deputy required", 403)
         if action in ("preview", "submit", "withdraw"):
             if action == "withdraw":
                 db.execute("DELETE FROM league_hands WHERE event=? AND team=? AND round=?", (key, mine, current))
             else:
                 prior = pending.get(mine, {}).get("ids", [])
+                if collector_mode:
+                    require(not any(uid in exhausted for uid in cmd.ids), "Exhausted cards cannot be played")
                 require(len(set(cmd.ids)) == len(cmd.ids) and all(
                     owned(mine, uid) and playable(uid) and
                     (uid not in reserved or uid in prior) for uid in cmd.ids), "Unavailable card")
                 designs = [inventory[uid][0] for uid in cmd.ids]
-                hand = (scoring.hand(designs) if scored else
+                require(jokers_open or not any(collector.is_joker(d) for d in designs),
+                        "Sealed Jokers cannot be played until released")
+                hand = (scoring.hand(designs) if scored else evaluate_stage6(designs) if preview_rules else
                         evaluate(designs, previous.get(mine), DEFAULTS if dual else rules))
                 if action == "preview":
                     return hand
@@ -266,7 +284,9 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
                     "Choose an unreserved card")
             require(scored or used[mine] < accrued, "No tokens left")
             x = cmd.ids[0]
-            require(not scored or playable(x), "Card is cooling or exhausted")
+            require(jokers_open or not any(collector.is_joker(d) for d in (cmd.want, inventory[x][0])),
+                    "Sealed Jokers cannot be traded until released")
+            require(not (scored or preview_rules) or playable(x), "Exhausted or cooling card")
             if dual:
                 db.execute("""INSERT INTO team_offers(event,src,dst,proposer,want,offered,design,expires,created)
                     VALUES(?,?,?,?,?,?,?,?,?)""", (key,mine,cmd.target,actor,cmd.want,x,inventory[x][0],deadline,now))
@@ -283,12 +303,16 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
                     source, source_payment = scoring.wallet(db, key, offer["src"], start, end, clock, rules)
                     require(min(wallet["total"], source["total"]) > 0, "Both teams need a trade token")
                     require(playable(offer["offered"]) and len(cmd.ids) == 1 and playable(cmd.ids[0]),
-                            "Card is cooling or exhausted")
+                            "Exhausted or cooling card")
                 else:
                     require(used[mine] < accrued, "No tokens left")
                 require(len(cmd.ids) == 1 and owned(mine, cmd.ids[0]) and cmd.ids[0] not in reserved
                         and inventory[cmd.ids[0]][0] == offer["want"], "Select the requested card")
                 y = cmd.ids[0]
+                if collector_mode:
+                    require(playable(y) and playable(offer["offered"]), "Exhausted cards cannot be traded")
+                    require(jokers_open or not any(collector.is_joker(d) for d in (offer["want"],offer["design"])),
+                            "Sealed Jokers cannot be traded until released")
                 if dual:
                     exchange = db.execute("""INSERT INTO team_actions(event,actor,created,src,dst,offer,inputs)
                         VALUES(?,?,?,?,?,?,?)""",(key,actor,now,offer["src"],mine,cmd.offer,
@@ -306,20 +330,61 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
             else:
                 db.execute("UPDATE league_offers SET status=?,swap=?,responder=? WHERE id=?",
                            (state, swap, actor, cmd.offer))
-        return play(db, event, actor)
+        return play(db, event, actor, spoilers=want_spoilers)
 
-    if not scored:
-        collection = {t: set() for t in teams}
+    show_spoilers = not collector_mode or (want_spoilers and (admin or actor in roles))
+    unrevealed = {
+        f"{team_pack}-{slot}"
+        for team_pack, count in db.execute("""
+            SELECT a.teamPack, json_array_length(a.designs)
+            FROM paired_awards a JOIN packs p ON p.id=a.personal
+            WHERE a.event=? AND a.contributor=? AND p.openedAt IS NULL
+        """, (key, actor))
+        for slot in range(count)
+    } if collector_mode else set()
+    actor_contributed = {
+        f"{team_pack}-{slot}"
+        for team_pack, count in db.execute("""
+            SELECT teamPack, json_array_length(designs)
+            FROM paired_awards WHERE event=? AND contributor=?
+        """, (key, actor))
+        for slot in range(count)
+    } if collector_mode else set()
+
+    collection = {t: set() for t in teams}
     cards = []
+    hidden_count = 0
     for uid, (design, player) in inventory.items():
         team = player if dual else roster[player]
         if team not in collection:
             continue
-        collection[team].add(design)
+        if not (collector_mode and not jokers_open and FACES[design][2] == 5):
+            collection[team].add(design)
         if team == mine:
-            cards.append(dict(id=uid, design=design, reserved=uid in reserved, exhausted=uid in exhausted, until=cooldown.get(uid, 0),
-                              forgeable=uid in eligible, reforged=forged.get(uid), mine=player == actor))
-    if not scored:
+            if collector_mode and not show_spoilers and uid in unrevealed:
+                hidden_count += 1
+                continue
+            if collector_mode and not jokers_open and FACES[design][2] == 5:
+                cards.append(dict(
+                    id=uid, design=collector.SEALED_DESIGN_ID, sealed=True, playable=False,
+                    reserved=False, until=0, exhausted=False, forgeable=False, reforged=None,
+                    mine=uid in actor_contributed,
+                ))
+            elif collector_mode:
+                cards.append(dict(
+                    id=uid, design=design, reserved=uid in reserved, until=0,
+                    exhausted=uid in exhausted, exhaustedRound=exhausted.get(uid),
+                    forgeable=uid in eligible, reforged=forged.get(uid),
+                    mine=uid in actor_contributed,
+                ))
+            else:
+                cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0),
+                                  forgeable=uid in eligible, reforged=forged.get(uid), mine=player == actor))
+    if preview_rules:
+        standings = [dict(team=t, poker=points[t], binder=binder_points(collection[t]),
+                          unique=len(collection[t]), total=points[t]+binder_points(collection[t])) for t in teams]
+        standings.sort(key=lambda s: -s["total"])
+    elif not scored:
         standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
                           total=points[t] + rules.get("collectionPoints",0) * len(collection[t])) for t in teams]
         standings.sort(key=lambda s: -s["total"])
@@ -331,7 +396,23 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
         names = dict(db.execute("""SELECT r.playerId,v.name FROM registrations r
             JOIN characters c ON c.playerId=r.playerId JOIN verified_names v ON v.characterId=c.id
             WHERE r.eventId=?""", (key,)))
-    return dict(enabled=True, dual=dual, scored=scored, visibility=display if scored else None,
+    extra = {}
+    if collector_mode:
+        prior = set(pending.get(mine, {}).get("ids", []))
+        playable_pool = {
+            c["id"]: c["design"] for c in cards
+            if not c.get("sealed") and not c.get("exhausted")
+            and (not c["reserved"] or c["id"] in prior)
+        }
+        extra = dict(
+            collector=True,
+            jokersReleased=jokers_open,
+            spoilers=bool(show_spoilers),
+            hiddenCount=hidden_count,
+            totalRounds=max(1, ((end-start-timedelta(microseconds=1)) // interval)+1),
+            suggestedHand=suggest_stage6_hand(playable_pool, scored=scored) if (live and actor in roles and playable_pool) else None,
+        )
+    return dict(enabled=True, dual=dual, scored=scored, **extra, visibility=display if scored else None,
                 wallet=wallet if scored else None, day=(clock-start).days+1 if live else None,
                 changes=[dict(x) for x in db.execute("""SELECT actor,created,mode,breakdown FROM board_changes
                     WHERE event=? ORDER BY id DESC""",(key,))] if scored and admin else [],
@@ -350,7 +431,7 @@ def install_league(app, store, identify):
     @app.get("/api/v1/league")
     @app.post("/api/v1/league")
     def league(request: Request, response: Response, command: Command | None = None,
-               actor: str = Depends(identify), event=Depends(events.selected_event)):
+               spoilers: bool = False, actor: str = Depends(identify), event=Depends(events.selected_event)):
         require(event and event.get("id"), "Select a competition", 404)
         require(request.method == "POST" or command is None, "Use POST for actions", 405)
         if command:
@@ -362,6 +443,6 @@ def install_league(app, store, identify):
                 if not write:
                     db.execute("PRAGMA query_only=ON")
                 require(not banned(db, actor, event), "Competition access revoked", 403)
-                return play(db, event, actor, command, settle=write)
+                return play(db, event, actor, command, settle=write, spoilers=spoilers)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

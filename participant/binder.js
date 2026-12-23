@@ -1,20 +1,28 @@
 'use strict';
-function art(c,count=1,face='thumb'){
-  if(c.installed)return `<span class="card ${c.deck} custom">
-    <img alt="" draggable="false" src="/data/designs/${esc(c.id)}/${face}">
+function art(c,count=1,face='thumb',copy=null){
+  if(c?.sealed||c?.id===SEALED_JOKER_ID||copy?.sealed)return sealedMonolithHtml(count);
+  const cls=finishClasses(copy?.finish)+(copy?.exhausted?' exhaustedCard':'');
+  const rev=c.assetRev?'?v='+encodeURIComponent(c.assetRev):'';
+  if(c.installed)return `<span class="card ${c.deck} custom${cls}">
+    <img alt="" draggable="false" src="/data/designs/${esc(c.id)}/${face}${rev}">
     ${count>1?'<strong>×'+count+'</strong>':''}</span>`;
 
   const x=(c.art%4)*100/3,y=Math.floor(c.art/4)*50;
-  return `<span class="card ${c.deck}" style="--pos:${x}% ${y}%">
+  return `<span class="card ${c.deck}${cls}" style="--pos:${x}% ${y}%">
     <i>${c.rank==='Joker'?'★':c.rank.length>2?c.rank[0]:c.rank}<br>${c.symbol}</i>
     ${count>1?'<strong>×'+count+'</strong>':''}<span>${esc(c.name)}</span></span>`;
 }
 function buildBinderEntries(owned){
   if(deck!=='All'){
-    return cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot).map(c=>{
-      const count=owned.get(c.id)?.length||0;
-      return {card:c,slotNumber:c.number,count,isOwned:count>0,ownedTiers:null};
+    const list=cards.filter(c=>c.deck===deck).sort((a,b)=>a.slot-b.slot).map(c=>{
+      const copies=owned.get(c.id)||[];
+      return {card:c,slotNumber:c.number,count:copies.length,isOwned:copies.length>0,ownedTiers:null,leadCopy:copies[0]||null};
     });
+    if(deck==='Prismatic'&&owned.has(SEALED_JOKER_ID)){
+      const sealedCopies=owned.get(SEALED_JOKER_ID)||[];
+      list.unshift({card:SEALED_JOKER_CARD,slotNumber:0,count:sealedCopies.length,isOwned:true,ownedTiers:null,leadCopy:sealedCopies[0]||null});
+    }
+    return list;
   }
   const entries=[];
   for(let slot=1;slot<=52;slot++){
@@ -25,8 +33,8 @@ function buildBinderEntries(owned){
     const ownedTiers=decks.filter(t=>t==='Prismatic'
       ?cards.some(jc=>jc.deck==='Prismatic'&&jc.encounter_ids.some(eid=>base.encounter_ids.includes(eid))&&owned.has(jc.id))
       :variants.some(v=>v.deck===t&&owned.has(v.id)));
-    const count=best?(owned.get(best.id)?.length||0):0;
-    entries.push({card,slotNumber:slot,count,isOwned:!!best,ownedTiers});
+    const copies=best?(owned.get(best.id)||[]):[];
+    entries.push({card,slotNumber:slot,count:copies.length,isOwned:!!best,ownedTiers,leadCopy:copies[0]||null});
   }
   return entries;
 }
@@ -67,6 +75,8 @@ function binder(){
   const size=pages(), total=Math.max(1,Math.ceil(list.length/size));
   page=Math.max(0,Math.min(page,total-1));
   const standard=cards.filter(c=>c.number<=260&&owned.has(c.id)).length;
+  const revealedJokers=cards.filter(c=>c.number>260&&owned.has(c.id)).length;
+  const sealedCount=owned.get(SEALED_JOKER_ID)?.length||0;
   const bossesCovered=new Set(cards.filter(c=>c.number<=260&&owned.has(c.id)).map(c=>c.slot)).size;
   const progressLabel=deck==='All'
     ?`<span><b>${bossesCovered}</b> / 52 bosses · <b>${standard}</b> / 260 cards</span><meter min="0" max="52" value="${bossesCovered}"></meter>`
@@ -76,8 +86,12 @@ function binder(){
     <button data-period="all" aria-pressed="${!eventOnly}">All events</button>
     <button data-period="event" aria-pressed="${eventOnly}">This event</button></div>`:'';
   const personalLabel=eventOnly&&active?esc(active.name)+' · Earned during this event':'All events · Cards you currently hold';
+  const jokerNote=revealedJokers+' Jokers'+(sealedCount?' · '+sealedCount+' Sealed':'');
+  const hiddenMeta=section==='team'?data.teamMeta:null;
+  const spoilerNote=hiddenMeta?.hiddenCount
+    ?` · <span class="spoilerNote">${hiddenMeta.hiddenCount} of your unopened team ${hiddenMeta.hiddenCount===1?'card':'cards'} hidden (Team total: ${hiddenMeta.actualStandardDesigns} / 260)</span>`:'';
   main.innerHTML=heading(`<div class="progress">${progressLabel}</div>`)+
-    `<p class="scopeHint">${section==='personal'?personalLabel:active?esc(active.team)+' · '+esc(active.name)+(active.dual?' · Credited on approval':' · Earned during this event'):'Shared team collection'} · ${owned.size-standard} Jokers${deck==='All'?' · Highest owned tier shown per boss':''}</p>
+    `<p class="scopeHint">${section==='personal'?personalLabel:active?esc(active.team)+' · '+esc(active.name)+(active.dual?' · Credited on approval':' · Earned during this event'):'Shared team collection'} · ${jokerNote}${deck==='All'?' · Highest owned tier shown per boss':''}${spoilerNote}</p>
     ${scope}<div class="toolbar">
       <label class="picker ${deck}"><i>◆</i><select aria-label="Deck" id="deck">${deckOptions.map(d=>`<option value="${d}" ${d===deck?'selected':''}>${d==='All'?'All Tiers (Bingo)':d}</option>`).join('')}</select>${icon('down')}</label>
       <div class="filterPills" role="group" aria-label="Filter slots">
@@ -122,7 +136,7 @@ function binder(){
       if(entry.isOwned)ownedHere++;
       const pips=entry.ownedTiers?`<em class="tierPips" aria-hidden="true">${decks.map(t=>`<u class="${t}${entry.ownedTiers.includes(t)?' on':''}"></u>`).join('')}</em>`:'';
       const missingFace=`<span class="missing"><i>${c.symbol}</i><b class="missingBoss">${esc(c.name)}</b><small>#${num(entry.slotNumber)}</small></span>`;
-      html+=`<button class="slot${entry.isOwned?' owned':''}" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${entry.isOwned?'× '+count+' ('+c.deck+')':'missing'}">${entry.isOwned?art(c,count)+pips:missingFace}</button>`;
+      html+=`<button class="slot${entry.isOwned?' owned':''}${c.sealed?' sealedSlot':''}" data-card="${esc(c.id)}" aria-label="${esc(c.name)} ${entry.isOwned?'× '+count+' ('+c.deck+')':'missing'}">${entry.isOwned?art(c,count,'thumb',entry.leadCopy)+pips:missingFace}</button>`;
     }
     if(binderFilter==='all'&&!queryNorm&&present===9&&ownedHere===9){
       leaf.classList.add('complete');
@@ -187,6 +201,8 @@ function binder(){
   };
   book.onclick=e=>{
     const slot=e.target.closest('[data-card]');
-    if(slot&&(!block||!e.detail))inspect(cards.find(c=>c.id===slot.dataset.card),owned);
+    if(!slot||block&&e.detail)return;
+    const targetCard=slot.dataset.card===SEALED_JOKER_ID?SEALED_JOKER_CARD:cards.find(c=>c.id===slot.dataset.card);
+    if(targetCard)inspect(targetCard,owned);
   };
 }

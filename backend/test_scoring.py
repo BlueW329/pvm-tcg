@@ -46,6 +46,8 @@ class Competition(TestCase):
 
     def setUp(self):
         test_paired.Paired.setUp(self)
+        self.client.post(f"events/{self.eventId}/release-jokers", headers=self.admin,
+                         json=dict(reason="Scoring fixture")).raise_for_status()
         self.index = 0
         self.round = 1
         self.move(None, "Red", 0)
@@ -57,7 +59,7 @@ class Competition(TestCase):
         if action:
             response = self.client.post("league",headers=actor,json=dict(action=action,round=self.round,**args))
         else:
-            response = self.client.get("league",headers=actor)
+            response = self.client.get("league?spoilers=true",headers=actor)
         self.assertEqual(response.status_code,status,response.text[:300])
         return response.json()
 
@@ -88,6 +90,7 @@ class Competition(TestCase):
     def test_board_modes_and_public_settlement(self):
         # Existing scored competitions retain their original one-round cooldown.
         with self.store.connect(write=True) as db:
+            db.execute("DELETE FROM collector_events WHERE event=?", (self.eventId,))
             db.execute("""UPDATE leagues SET rules=json_set(json_remove(rules,'$.exhaustAll'),
                           '$.cooldown',1) WHERE event=?""", (self.eventId,))
         pack, ids = self.award(four(0))

@@ -44,7 +44,6 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('popstate',()=>{
   if(!user?.character||!data)return;
   dismissedSeq=actionSeq;
-  if(location.hash.startsWith('#goblin-party=')){emporium.followInvitation();return}
   $('emporium')?.close();
   if(modal.open)modal.close();
   const views=viewRegistry();
@@ -56,10 +55,15 @@ window.addEventListener('popstate',()=>{
 });
 narrow.onchange=()=>{if($('book')){page=narrow.matches?page*2:Math.floor(page/2);binder()}};
 $('mode').textContent=demo?'Preview · Sample data':pilot?'Private pilot · Test cards only':'PvM TCG · Local server';
-run(async()=>{
-  const r=await fetch('/data/base-set.json');
+async function loadCatalogue(){
+  const r=await fetch('/data/base-set.json',{cache:'no-store'});
   if(!r.ok)throw Error('Catalogue unavailable');
-  cards=catalogue(await r.json());
+  const setJson=await r.json();
+  finishCatalogue=setJson.finishes||null;
+  cards=catalogue(setJson);
+}
+run(async()=>{
+  await loadCatalogue();
   if(demo){preview=await sample(cards);await refresh();return}
   const outcome=new URLSearchParams(location.search).get('discord');
   if(discordEnabled&&outcome){

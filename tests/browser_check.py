@@ -133,7 +133,10 @@ def check_spread(page, url, store, tmp):
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         return Math.round(performance.measure('spread','login-start').duration);
     }""")
-    assert len(set(requests)) == 18 and all(r.endswith("/thumb") for r in requests)
+    # Installed faces use content-hashed, immutable ?v= URLs.
+    paths = [r.split("?")[0] for r in requests]
+    assert len(set(paths)) == 18 and all(p.endswith("/thumb") for p in paths)
+    assert all("?v=" in r for r in requests)
     assert page.evaluate("document.querySelector('#book').getAnimations({subtree:true}).length") == 0
     print(f"PASS desktop 18 distinct Studio thumbnails, login to decoded spread {elapsed} ms at 4x CPU slowdown")
     page.click("#lite")
@@ -145,7 +148,7 @@ def check_spread(page, url, store, tmp):
             const start=performance.now();
             document.querySelector('[data-turn="'+(i%2?-1:1)+'"]').click();
             const images=[...document.querySelectorAll('#book .custom img')];
-            if(images.length!==9||!images[0].src.endsWith((i%2?'base-001':'base-010')+'/thumb'))
+            if(images.length!==9||!images[0].src.split('?')[0].endsWith((i%2?'base-001':'base-010')+'/thumb'))
               throw Error('Wrong page');
             if(document.querySelector('#book').getAnimations({subtree:true}).length)
               throw Error('Animated in low power');
@@ -155,7 +158,7 @@ def check_spread(page, url, store, tmp):
         }
         return times;
     }""")
-    assert all(r.endswith("/thumb") for r in requests)
+    assert all(r.split("?")[0].endswith("/thumb") for r in requests)
     page.locator("#book .slot").first.focus()
     page.keyboard.press("Enter")
     expect(page.locator("#flip .custom img")).to_have_count(2)
@@ -511,12 +514,16 @@ def check_pilot(browser,tmp):
                             sourceId="paired",occurredAt=paired["start"],receivedAt=paired["start"])
                 with patch("backend.discovery.reward",return_value=(["base-001"]*3, ["native"]*3)):
                     store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
-                for page in (lead,player):
+                for page, is_owner in ((lead, False), (player, True)):
                     page.reload()
                     expect(page.locator("#eventBar")).to_contain_text("Spotlight")
                     page.click('[data-nav="team"]')
                     expect(page.locator(".scopeHint")).to_contain_text("West · Paired · Credited on approval")
-                    expect(page.locator(".progress")).to_contain_text("1 / 260")
+                    if is_owner:
+                        expect(page.locator(".progress")).to_contain_text("0 / 260")
+                        expect(page.locator(".scopeHint")).to_contain_text("3 of your unopened team cards hidden (Team total: 1 / 260)")
+                    else:
+                        expect(page.locator(".progress")).to_contain_text("1 / 260")
                     fits(page)
                     page.click('[data-nav="personal"]')
                     page.click('[data-period="event"]')
@@ -533,6 +540,10 @@ def check_pilot(browser,tmp):
                 lead.locator("p",has_text="Tester").locator("button[data-role]").click()
                 expect(lead.locator("p",has_text="Tester").locator("button[data-role]")).to_have_text("Revoke")
                 player.click("#leagueOpen")
+                expect(player.locator("#toggleSpoilers")).to_be_visible()
+                player.once("dialog",lambda d:d.accept())
+                player.click("#toggleSpoilers")
+                expect(player.locator(".spoilerBox")).to_contain_text("Spoiler view active")
                 player.click("#teamForge")
                 for _ in range(3):
                     player.locator("[data-add]").first.click()
@@ -541,7 +552,8 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#detail")).to_contain_text("Added to the team binder")
                 player.click("#inspectForge")
                 expect(player.locator("#reward")).to_contain_text("1 owned")
-                print("PASS captain team reforge and inspection")
+                expect(player.locator(".variationsCount")).to_contain_text("Variations obtained: 1 /")
+                print("PASS captain spoiler toggle, team reforge, variation counter and inspection")
                 with TestClient(app,base_url=url+"/api/v1/") as setup:
                     scoped = dict(admin, **{"X-PvM-Event":paired["id"]})
                     pid = setup.get("me",headers=scoped).raise_for_status().json()["playerId"]
@@ -552,6 +564,10 @@ def check_pilot(browser,tmp):
                 with patch("backend.discovery.reward",return_value=(["base-002"]*3, ["native"]*3)):
                     store.accept(dict(drop,characterId=verified_character(store,"Organizer"),sourceId="payment"),
                                  evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                lead.click("#reloadLeague")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click("#toggleSpoilers")
+                expect(lead.locator(".spoilerBox")).to_contain_text("Spoiler view active")
                 player.click("#close")
                 player.click("#leagueOpen")
                 player.select_option("#want","base-002")
@@ -571,37 +587,11 @@ def check_pilot(browser,tmp):
                 player.click("#reloadLeague")
                 expect(player.locator("#detail")).to_contain_text("accepted")
                 expect(player.locator("#pool")).not_to_contain_text("Reforged")
-                print("PASS two captains exchange a team upgrade for a natural copy")
-                print("PASS paired credits before personal opening on two reloaded accounts")
                 draw = ["base-001","base-003","base-004","base-261"]
                 with patch("backend.discovery.reward",return_value=(draw, ["native"]*3+["joker"])):
                     store.accept(dict(drop,sourceId="wild"), evidence="fixture",rule="standard-v1",
                                  encounter_id="amascut")
-                player.click("#reloadLeague")
-                expect(player.locator("#pool button")).to_have_count(5)
-                for _ in range(5):
-                    player.locator("#pool button:enabled").first.click()
-                expect(player.locator("#evaluation")).to_contain_text("Five of a kind · +14 pts")
-                player.click("#playHand")
-                expect(player.locator("#clearHand")).to_be_visible()
-                with lead.expect_response("**/api/v1/league") as refreshed:
-                    lead.click("#reloadLeague")
-                blind = refreshed.value.json()
-                assert not blind["history"] and not blind["submissions"] and not blind["hand"]
-                expect(lead.locator("#detail")).not_to_contain_text("Five of a kind · +14 pts")
-            with patch("backend.events.now",return_value=paired["end"]):
-                lead.click("#reloadLeague")
-                lead.locator("summary",has_text="Played hands · 1").click()
-                expect(lead.locator("#detail")).to_contain_text("Five of a kind · +14 pts")
-                lead.locator("summary",has_text="Organiser controls").click()
-                lead.click("#settleHands")
-                expect(lead.locator("#settleHands")).not_to_be_visible()
                 player.click("#close")
-                player.click('[data-nav="scores"]')
-                player.click('[data-group="teams"]')
-                expect(player.locator(".competitionBoard")).to_contain_text("Positions only")
-                expect(player.locator(".scoreRow:not(.mine) strong")).to_have_text("Hidden")
-                print("PASS website visibility, blind submission, Joker scoring and public reveal")
                 player.click('[data-nav="packs"]')
                 # Refresh after the second award. Earlier pilot packs remain in the inbox.
                 player.click("#refresh")
@@ -663,21 +653,45 @@ def check_pilot(browser,tmp):
                 assert len(opens)==2,opens
                 player.click('#close')
                 print("PASS paired spread, duplicate inspection, spotlight sleeve, skip and local replay")
-                lead.click('#close')
-                lead.click('[data-nav="packs"]')
-                lead.click('main [data-emporium]')
-                lead.click('.geAdmin summary')
-                lead.click('.geInvite')
-                expect(lead.locator('.geParty')).to_be_visible()
-                invitation=lead.locator('.geAdmin code').inner_text()
-                assert invitation.startswith(url+'/#goblin-party=')
-                player.goto(invitation)
+                lead.locator("summary",has_text="Organiser controls").click()
+                lead.once("dialog",lambda d:d.accept("Grand Joker reveal"))
+                lead.click("#releaseJokers")
+                expect(lead.locator("#detail")).to_contain_text("Prismatic Jokers · Released")
+                player.click("#refresh")
+                expect(player.locator('main [data-emporium]')).to_contain_text("Union victory")
+                player.click('main [data-emporium]')
                 expect(shop.locator('.geParty')).to_be_visible()
                 expect(shop.locator('.geMethods')).to_have_count(0)
                 shop.locator('.geParty button').click()
                 expect(shop.locator('.geImpact h3')).to_contain_text('Management has caved')
                 fits(player)
-                print("PASS cosmetic shop, instant exit and organiser celebration link")
+                player.click('.geClose')
+                print("PASS cosmetic shop, instant exit and audited Joker release")
+                player.click("#leagueOpen")
+                expect(player.locator("#pool button")).to_have_count(5)
+                for _ in range(5):
+                    player.locator("#pool button:enabled").first.click()
+                expect(player.locator("#evaluation")).to_contain_text("Five of a kind · +14 pts")
+                player.click("#playHand")
+                expect(player.locator("#clearHand")).to_be_visible()
+                with lead.expect_response(lambda r: r.request.method == "GET" and r.url.split("?")[0].endswith("/api/v1/league")) as refreshed:
+                    lead.click("#reloadLeague")
+                blind = refreshed.value.json()
+                assert not blind["history"] and not blind["submissions"] and not blind["hand"]
+                expect(lead.locator("#detail")).not_to_contain_text("Five of a kind · +14 pts")
+            with patch("backend.events.now",return_value=paired["end"]):
+                lead.click("#reloadLeague")
+                lead.locator("summary",has_text="Played hands · 1").click()
+                expect(lead.locator("#detail")).to_contain_text("Five of a kind · +14 pts")
+                lead.locator("summary",has_text="Organiser controls").click()
+                lead.click("#settleHands")
+                expect(lead.locator("#settleHands")).not_to_be_visible()
+                player.click("#close")
+                player.click('[data-nav="scores"]')
+                player.click('[data-group="teams"]')
+                expect(player.locator(".competitionBoard")).to_contain_text("Positions only")
+                expect(player.locator(".scoreRow:not(.mine) strong")).to_have_text("Hidden")
+                print("PASS website visibility, blind submission, Joker scoring and public reveal")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:

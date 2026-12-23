@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from backend.team_cards import team_eligible
 from backend.draws import pack_design
-from backend import catalogue, paired
+from backend import catalogue, collector, finishes, paired
 
 
 MIGRATIONS = (
@@ -15,7 +15,7 @@ MIGRATIONS = (
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
     "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql", "013_league.sql", "014_reforge.sql",
     "015_team_moves.sql", "016_paired.sql", "017_team_actions.sql", "018_discovery.sql", "019_scoring.sql",
-    "020_exhaustion.sql",
+    "020_exhaustion.sql", "021_collector_experience.sql", "022_released_art.sql",
 )
 
 
@@ -31,10 +31,18 @@ class Collection:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if not 0 <= version <= len(MIGRATIONS):
                 raise RuntimeError(f"Unknown database version {version}")
+            # The collector preview shipped a different v19. Install missing
+            # scoring tables and the current creation trigger atomically, keeping
+            # existing collector events and their frozen league rules intact.
+            preview = version in (19, 20) and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='collector_events'").fetchone()
+            if preview and not db.execute("SELECT 1 FROM sqlite_master WHERE name='token_spends'").fetchone():
+                version = 18
             for index in range(version, len(MIGRATIONS)):
                 migration = Path(__file__).parent / "migrations" / MIGRATIONS[index]
                 # autocommit=True keeps the explicit BEGIN across executescript.
-                db.executescript(migration.read_text(encoding="utf-8"))
+                if not (preview and migration.name == "021_collector_experience.sql"):
+                    db.executescript(migration.read_text(encoding="utf-8"))
                 if MIGRATIONS[index] == "005_catalogue.sql":
                     catalogue.migrate(db)
                 db.execute(f"PRAGMA user_version={index + 1}")
@@ -162,12 +170,14 @@ class Collection:
                     VALUES(?,?,?,?,?,?,?)""",
                     [(uuid4().hex, pack_id, slot, design, player, now, player)
                      for slot, design in enumerate(designs)])
+                finishes.ensure_pack_finishes(db, pack_id, player, designs)
             receipt = self._pack(db, pack_id)
             copies = self._copies(db, "p.id=?", pack_id, history=True)
             # Only discovery draws guarantee a promoted fourth slot. Never infer
             # spotlight from today's rotation or expose private draw paths.
-            if len(copies) == 4 and db.execute(
-                    "SELECT 1 FROM discovery_draws WHERE pack=?", (pack_id,)).fetchone():
+            if len(copies) == 4 and (draw := db.execute(
+                    "SELECT event FROM discovery_draws WHERE pack=?", (pack_id,)).fetchone()):
+                receipt["eventId"] = draw[0]
                 receipt["spotlight"] = True
             return {"pack": receipt, "copies": copies}
 
@@ -176,11 +186,14 @@ class Collection:
         # A manual award has at most one claim per pack. The outer join preserves
         # tracker and test cards that have no human verifier.
         # Provenance follows the original collector, inventory follows the holder.
+        sealed_packs = collector.sealed_personal_packs(db)
         rows = db.execute(f"""
             SELECT c.copy_id AS id,c.packId,c.design_id AS designId,c.holder AS ownerId,
                    c.obtained_at AS obtainedAt,p.earnedAt,p.openedAt,d.kind,p.event,
                    dc.id AS submissionId,dc.reviewerName AS verifiedBy,dc.reviewedAt AS verifiedAt,
                    dc.item AS dropItem, f.recipe AS reforged,
+                   pf.finish_id AS finishId,pf.coverage AS finishCoverage,pf.pattern AS finishPattern,
+                   pf.full_art AS finishFullArt,pf.seed AS finishSeed,pf.rule_version AS finishVersion,
                    COALESCE(v.name,c.owner_id) AS collector,
                    (SELECT CASE WHEN dr.evidence='test-pack' THEN dr.source ELSE COALESCE(e.name,dr.encounter) END
                     FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
@@ -189,21 +202,65 @@ class Collection:
             FROM {"copy_history" if history else "held_cards"} c JOIN active_packs p ON p.id=c.packId
             LEFT JOIN reforges f ON f.output=c.copy_id
             LEFT JOIN drop_claims dc ON dc.packId=p.id
+            LEFT JOIN pack_finishes pf ON pf.pack=p.id AND pf.slot=c.slot
             JOIN players m ON m.id=c.holder JOIN card_designs d ON d.design_id=c.design_id
             LEFT JOIN characters ch ON ch.playerId=c.owner_id AND ch.id IN (SELECT characterId FROM verified_names)
             LEFT JOIN verified_names v ON v.characterId=ch.id
             WHERE {condition} ORDER BY c.sequence
         """, key if isinstance(key,tuple) else (key,))
-        return [{k:v for k,v in dict(row).items()
-                 if k not in ('reforged','submissionId','verifiedBy','verifiedAt','dropItem') or v is not None}
-                for row in rows]
+        result = []
+        for row in rows:
+            raw = dict(row)
+            finish = finishes.format_row(
+                raw.pop("finishId"), raw.pop("finishCoverage"), raw.pop("finishPattern"),
+                raw.pop("finishFullArt"), raw.pop("finishSeed"), raw.pop("finishVersion"),
+            )
+            item = {k: v for k, v in raw.items()
+                    if k not in ('reforged','submissionId','verifiedBy','verifiedAt','dropItem') or v is not None}
+            if finish is not None:
+                item["finish"] = finish
+            if item["packId"] in sealed_packs and item["kind"] == "joker":
+                item = collector.scrub_copy(item)
+            result.append(item)
+        return result
 
-    def binder(self, player, *, team=False,event=None):
+    def binder(self, player, *, team=False, event=None, spoilers=False):
         with self.connect() as db:
             condition = "m.teamId=(SELECT teamId FROM players WHERE id=?)" if team else "c.holder=?"
+            extra = {}
             if team and paired.enabled(db, event):
                 paired.inventory(db, self.path)
-                cards = paired.binder(db, event, player)
+                key = event["id"]
+                collector_mode = collector.enabled(db, key)
+                jokers_open = collector.jokers_released(db, key)
+                allow_spoilers = False
+                exhausted = {}
+                if collector_mode:
+                    from backend.league import exhausted_uids
+                    exhausted = exhausted_uids(db, event)
+                    if spoilers:
+                        allow_spoilers = bool(db.execute("""
+                            SELECT 1 FROM competition_admins WHERE playerId=?
+                            UNION ALL
+                            SELECT 1 FROM league_roles lr JOIN registrations r
+                                ON r.eventId=lr.event AND r.playerId=lr.player AND r.team=lr.team
+                            WHERE lr.event=? AND lr.player=? LIMIT 1
+                        """, (player, key, player)).fetchone())
+                cards, meta = paired.binder(
+                    db, event, player,
+                    hide_unopened=collector_mode and not allow_spoilers,
+                    conceal_jokers=not jokers_open,
+                    exhausted=exhausted,
+                )
+                if collector_mode:
+                    extra = dict(
+                        hiddenCount=meta["hiddenCount"],
+                        actualStandardDesigns=meta["actualStandardDesigns"],
+                        actualJokerDesigns=meta["actualJokerDesigns"],
+                        sealedJokers=sum(1 for c in cards if c.get("sealed")),
+                        jokersReleased=jokers_open,
+                        spoilers=allow_spoilers,
+                    )
             elif team and event and event.get("id"):
                 condition = """p.earnedAt>=? AND p.earnedAt<? AND c.holder IN (
                     SELECT r.playerId FROM registrations r JOIN registrations me ON r.eventId=me.eventId AND r.team=me.team
@@ -216,6 +273,11 @@ class Collection:
                     condition += " AND " + team_eligible(None)
                 cards = self._copies(db, condition, player)
             def distinct(kind):
-                return len({c["designId"] for c in cards if c["kind"] == kind})
-            return {"copies": cards, "standardDesigns": distinct("standard"),
-                    "jokerDesigns": distinct("joker")}
+                return len({c["designId"] for c in cards if c["kind"] == kind and not c.get("sealed")})
+            return {
+                "copies": cards,
+                "standardDesigns": distinct("standard"),
+                "jokerDesigns": distinct("joker"),
+                "variations": finishes.summarize_variations(db, cards, player=player, team=team),
+                **extra,
+            }

@@ -598,3 +598,47 @@ dialog:has(.spread){
 .dealing .veiled>.veilLight{--turn:inherit}
 .sleevePitch{position:absolute;inset:0 0 auto;aspect-ratio:3/4;display:grid;place-items:center;
   color:#fff1b1;font:800 clamp(13px,3vw,24px) var(--serif);text-shadow:0 0 12px #f7a622;pointer-events:none}
+
+/* Collector finishes, Bronze full-art chase, sealed matte-black Prismatic & pack spread */
+.card.fullArt:before{transform:scale(1.18);filter:saturate(1.15) contrast(1.06)}
+.card.fullArt:after{inset:1%;border-color:#ffd793b5;box-shadow:inset 0 0 14px #f59e0b55}
+.card.cov-reverse:after{box-shadow:inset 0 0 12px color-mix(in srgb,var(--edge) 45%,transparent)}
+.card.cov-full:after{border-width:1.5px;box-shadow:inset 0 0 16px color-mix(in srgb,var(--edge) 55%,transparent)}
+.card.exhaustedCard{filter:saturate(.72)}
+.finishBadge{display:inline-block;margin:2px auto 6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.3px;color:#ffe7ba;background:#1a2636;border:1px solid #eac38366}
+.variationsCount{margin:4px 0;font-size:13px;color:#c7d5e6}
+.variationsCount b{color:var(--gold)}
+.spoilerNote{color:#ebd29c}
+.spoilerBox{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:10px 0;border-radius:10px;background:#1f1c16;border:1px solid #a98246;font-size:13px;color:#f5e4c3}
+.spoilerBox .secondaryBtn,.suggestRow .secondaryBtn{margin-top:0;padding:7px 12px;font-size:12px}
+.suggestRow{margin:8px 0 4px}
+
+.card.sealedMonolith{background:radial-gradient(circle at 30% 18%,#1a1c26,#07080d 62%,#030407);border:1.5px solid #2b2738;box-shadow:inset 0 0 22px #000,0 4px 12px #000d;align-items:center}
+.card.sealedMonolith:before{display:none}
+.card.sealedMonolith:after{inset:3%;border:1px solid #c084fc29;background:linear-gradient(125deg,transparent 42%,#f472b61c 48%,#38bdf822 51%,#fde04718 54%,transparent 60%)}
+.sealedGlint{position:absolute;inset:0;background:radial-gradient(circle at 75% 20%,#c084fc18,transparent 45%),radial-gradient(circle at 22% 82%,#38bdf814,transparent 45%);pointer-events:none}
+.sealedGlyph{position:relative;z-index:1;font:20cqw/1 Georgia,serif;color:#a78bfa3b;text-shadow:0 0 12px #f472b629;padding:0!important}
+.sealedJokerView #flip .reverse{background:linear-gradient(135deg,#090a10,#151221,#07080c);border-color:#584475;color:#cbb5e8}
+.veilQuote{font-style:italic;color:#dfd4f4;max-width:34ch;margin:10px auto}
+.veilNotice{padding:9px 12px;border-radius:9px;background:#151222;border:1px solid #6b4e8e;color:#e6daf8}
+@media(prefers-reduced-motion:no-preference){
+  .veilSnap #flip .card{animation:veilRefuse .72s ease-out both}
+}
+@keyframes veilRefuse{
+  0%{transform:scale(.92);box-shadow:0 0 42px 8px #c084fc88}
+  28%{transform:translateX(-5px) rotate(-1.5deg);box-shadow:0 0 50px 10px #38bdf877}
+  52%{transform:translateX(5px) rotate(1.5deg)}
+  76%{transform:translateX(-2px)}
+  100%{transform:none;box-shadow:0 3px 10px #000d}
+}
+
+.packSpreadView{text-align:center}
+.packSpread{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:12px;margin:14px 0}
+.spreadCard{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px;border-radius:12px;background:#0e1825;border:1px solid #3c4d61;text-align:center;min-width:0}
+.spreadCard:hover{border-color:var(--gold);background:#142234}
+.spreadCard.spotlightSlot{border-color:color-mix(in srgb,var(--edge) 65%,#eac383)}
+.spreadCard.isSealed{background:#090a11;border-color:#4d3b69}
+.spreadPreview{display:block;position:relative;width:min(116px,100%);aspect-ratio:3/4;container-type:inline-size}
+.spreadCard strong{font-size:13px;color:var(--edge)}
+.spreadCard>span:not(.spreadPreview){font-size:12px;color:#dce6f2;overflow-wrap:anywhere}
+.spreadFinish{font-size:10px;letter-spacing:.6px;color:#d6be92}

@@ -11,9 +11,10 @@ function leagueGroups(league) {
     });
     const g = groups.get(key);
     g.total++;
+    if (c.sealed) { g.sealed=true; continue; }
     if (c.reforged) g.reforged++;
     const cooling = c.until && c.until >= league.round;
-    if (!c.reserved && (!league.scored || (!c.exhausted && !cooling))) {
+    if (!c.reserved && !c.exhausted && (!league.scored || !cooling)) {
       // Natural and reforged copies have different future reforge eligibility.
       const kind = c.reforged ? 'Reforged' : 'Natural';
       if (!g.trades.has(kind)) g.trades.set(kind, {id:c.id, count:0});
@@ -33,23 +34,25 @@ function leagueGroups(league) {
 }
 
 // Reuse the participant session and selected competition. The server owns all decisions.
-async function leaguePanel(state = null) {
+async function leaguePanel(state = null, spoilers = false) {
   const event = selectedEvent;
-  const league = state || await api('league');
+  const wantSpoilers = state ? !!state.spoilers : !!spoilers;
+  const league = state || await api('league' + (wantSpoilers ? '?spoilers=true' : ''));
   if (event !== selectedEvent || (busy && dismissedSeq === actionSeq)) return;
   const designs = new Map(cards.map(c => [c.id, c]));
   const name = id => {
+    if (id === SEALED_JOKER_ID) return 'Prismatic · Sealed wildcard';
     const card = designs.get(id);
     return card ? `${card.deck} ${card.rank}${card.symbol} · #${card.number}` : id;
   };
-  const hand = h => h ? esc((h.value?h.value+' pts · ':'') + h.label + ' · ' + h.designs.map(name).join(' / ')) : 'None';
+  const hand = h => h ? esc(((h.value??h.bandPoints)?(h.value??h.bandPoints)+' pts · ':'') + h.label + ' · ' + h.designs.map(name).join(' / ')) : 'None';
   const options = entries => entries.map(([id, label]) =>
     `<option value="${esc(id)}">${esc(label)}</option>`).join('');
   const canPlay = league.captain && league.round;
   const runCommand = (action, body = {}) => run(async () => {
     try {
       if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
-      const next = await api('league', {action, round: league.round || 0, ...body});
+      const next = await api('league', {action, round: league.round || 0, spoilers:!!league.spoilers, ...body});
       if (['accept','visibility','settle'].includes(action)) await refresh();
       await leaguePanel(next);
     } catch (error) {
@@ -80,7 +83,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     };
     return;
   }
-  const picked = [...(league.hand?.ids || [])];
+  const picked = (league.hand?.ids || []).filter(id=>league.cards.some(c=>c.id===id));
   const groups = leagueGroups(league);
   const available = groups.flatMap(g => [...g.trades].map(([kind, {id,count}]) =>
     ({id,design:g.design,label:name(g.design)+' · '+kind+' ×'+count+(league.dual?'':' · '+id.slice(-6))})));
@@ -89,8 +92,17 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     if (!league.scored) return true;
     const before = league.cards.map(c=>c.design);
     const after = league.cards.filter(c=>c.id!==id).map(c=>c.design).concat(incoming);
-    return confirm(`Trade ${name(league.cards.find(c=>c.id===id).design)} for ${name(incoming)}? Team binder at current holdings · ${binderValue(league,designs,before)} → ${binderValue(league,designs,after)} pts. Both teams spend one token on acceptance.`);
+    return confirm(`Trade ${name(league.cards.find(c=>c.id===id).design)} for ${name(incoming)}? ${league.hiddenCount?"Visible cards only":"Team binder at current holdings"} · ${binderValue(league,designs,before)} → ${binderValue(league,designs,after)} pts. Both teams spend one token on acceptance.`);
   };
+  const spoilerBanner = league.collector && (league.captain || league.admin) && (league.hiddenCount > 0 || league.spoilers)
+    ? `<div class="spoilerBox">
+        <span>${league.spoilers
+          ? 'Spoiler view active: showing your unopened personal pack pulls in the team pool. Sealed Jokers remain concealed.'
+          : `${league.hiddenCount} of your own unopened team ${league.hiddenCount===1?'card is':'cards are'} hidden to avoid pack spoilers.`}</span>
+        <button type="button" id="toggleSpoilers" class="secondaryBtn">${league.spoilers ? 'Hide my unopened cards' : 'Reveal team cards (spoilers)'}</button>
+      </div>`
+    : (league.collector && league.hiddenCount > 0
+      ? `<p class="spoilerNote">${league.hiddenCount} of your own unopened team ${league.hiddenCount===1?'card is':'cards are'} hidden until you open your personal packs.</p>` : '');
   const exchange = league.offers.slice().reverse().map(o => {
     const incoming = o.dst === league.team;
     const matches = available.filter(c => c.design === o.want);
@@ -113,12 +125,15 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       ${leagueHistory(league,name)}
       <h3>Blind poker</h3>
       <p>Five cards · lowest ordinary tier sets points. ${league.rules.exhaustAll?'Each team copy plays once per event. Spent copies keep binder points but cannot be traded or reforged.':'Played copies rest next round. Each Joker can play once.'} Edit until the deadline.</p>` :
+      league.collector ? '<h3>Collector preview · band scoring</h3><p>Settled copies are spent for this event.</p>' :
       league.dual ? '<p>Personal upgrades only affect your binder. Captains share team cards and trade tokens.</p><h3>Practice hand · unscored</h3><p>Submitted cards stay reserved until withdrawal or round close.</p>' : '<h3>Blind poker</h3>'}
     <p>Last played · ${hand(league.previous)}</p><p>Submitted · ${hand(league.hand)}</p>
     ${canPlay ? `<div class="slots" id="picks"></div>
       <p role="status" id="evaluation"></p>
       <button class="gold" id="playHand">Submit hand</button>
       ${league.hand ? '<button id="clearHand">Withdraw</button>' : ''}` : ''}
+    ${spoilerBanner}
+    ${league.suggestedHand ? `<p class="suggestRow"><button type="button" id="useSuggested" class="secondaryBtn">Suggested: ${esc(league.suggestedHand.label)} (${league.suggestedHand.value ?? league.suggestedHand.bandPoints} pts)</button></p>` : ''}
     <h3>Team cards · ${league.cards.length}</h3>
     <input id="findCard" aria-label="Filter cards" placeholder="Search material, rank or number">
     <div id="pool"></div>
@@ -131,10 +146,10 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       <p>Offers expire at round close. One token per team. ${league.scored?'Only your card is reserved. Both balances are checked when the trade is accepted.':'The offer holds your token and card until resolved.'} Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
       <label>Give<select id="give">${options(available.map(tradeOption))}</select></label>
-      <label>Request<select id="want">${options(cards.map(c=>[c.id,name(c.id)]))}</select></label>
+      <label>Request<select id="want">${options(cards.filter(c=>league.jokersReleased!==false || c.deck!=='Prismatic').map(c=>[c.id,name(c.id)]))}</select></label>
       <button id="sendOffer">Reserve and offer</button>` : ''}
     ${exchange || '<p>No offers yet.</p>'}
-    ${league.scored ? '' : league.dual ? '<p>See Hiscores for current binder standings.</p>' : `
+    ${league.scored ? '' : league.dual && !league.collector ? '<p>See Hiscores for current binder standings.</p>' : `
     <h3>Standings</h3>
     <table><thead><tr><th>Team</th><th>Poker</th><th>Unique</th><th>Total</th></tr></thead>
     <tbody>${league.standings.map(s=>`<tr><td>${esc(s.team)}</td><td>${s.poker}</td><td>${s.unique}</td><td>${s.total}</td></tr>`).join('')}</tbody></table>
@@ -170,10 +185,23 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     }
   };
   if ($('settleHands')) $('settleHands').onclick = () => runCommand('settle');
+  if ($('toggleSpoilers')) $('toggleSpoilers').onclick = () => {
+    if (!league.spoilers && !confirm('Reveal team copies from your unopened personal packs? This may spoil cards before you open them.')) return;
+    run(() => leaguePanel(null, !league.spoilers));
+  };
+  if ($('releaseJokers')) $('releaseJokers').onclick = () => {
+    const reason = prompt('Audit reason for releasing all sealed Prismatic Jokers in this event:', 'Official Joker reveal');
+    if (!reason || !reason.trim()) return;
+    run(async () => {
+      await api('events/' + encodeURIComponent(event) + '/release-jokers', {reason: reason.trim()});
+      await refresh();
+      await leaguePanel(null, !!league.spoilers);
+    });
+  };
   if ($('openForge')) $('openForge').onclick = () =>
     forgePanel(league.dual ? {...league, cards:league.personal} : league, event, designs, name);
   if ($('teamForge')) $('teamForge').onclick = () => forgePanel(league, event, designs, name, 'team');
-  $('reloadLeague').onclick = () => run(() => leaguePanel());
+  $('reloadLeague').onclick = () => run(() => leaguePanel(null, !!league.spoilers));
   detail.querySelectorAll('[data-role]').forEach(b => b.onclick = () =>
     runCommand('role', {player:b.dataset.role, grant:!league.roles[b.dataset.role]}));
   detail.querySelectorAll('[data-answer]').forEach(b => b.onclick = () => {
@@ -186,6 +214,10 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
   if ($('clearHand')) $('clearHand').onclick = () => runCommand('withdraw');
   if (canPlay) $('playHand').onclick = () => runCommand('submit', {ids:picked});
   const byId = new Map(league.cards.map(c => [c.id, c]));
+  if ($('useSuggested')) $('useSuggested').onclick = () => {
+    picked.splice(0, picked.length, ...league.suggestedHand.ids.filter(id => byId.has(id)));
+    update();
+  };
   const pool = $('pool');
   function filter() {
     const q = $('findCard').value.toLowerCase();
@@ -194,7 +226,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       const chosen = selected.has(g.design);
       const ready = g.ready - Number(picked.includes(g.next?.id));
       const label = [
-        name(g.design) + ' ×' + g.total, ready+' ready',
+        name(g.design) + ' ×' + g.total, g.sealed?'Sealed':ready+' ready',
         chosen && 'Selected', g.spent && g.spent+' exhausted',
         g.reserved && g.reserved+' reserved', g.cooling && g.cooling+' cooling',
         g.reforged && g.reforged+' Reforged', !league.dual && g.next?.id.slice(-6)
@@ -230,6 +262,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       if (revision !== current || !output.isConnected) return;
       output.textContent = league.scored ?
         `${result.material} ${result.label} · +${result.value} pts · ${league.rules.exhaustAll?'all five copies spent on settlement':'unavailable next round'+(result.tiers.includes(5)?' · Joker spent for event':'')}` :
+        league.collector ? `${result.band} ${result.label} · +${result.bandPoints} pts` :
         result.label + ' · ' + result.score.slice(1).join(' / ');
       $('playHand').disabled = false;
     } catch (error) { if (revision === current) output.textContent = error.message; }
@@ -240,6 +273,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
 function leagueControls(league) {
   const {visibility, day, changes, names, rules} = league;
   return `<div class="controlBox">
+    ${league.collector ? (league.jokersReleased ? 'Prismatic Jokers · Released' : '<button type="button" class="gold" id="releaseJokers">Release sealed Jokers</button>') : ''}
     <h3>Public leaderboard</h3>
     ${day>=9 && visibility.mode==='hidden'?'<p class="scoreNote">Day 9 reveal window. Reveal after the third hand closes to leave two public rounds.</p>':''}
     <label>What teams see<select id="boardMode">
@@ -278,7 +312,7 @@ function leagueHistory(league, name) {
 function binderValue(league, designs, ids) {
   const count = new Map();
   for (const id of new Set(ids)) {
-    const tier = designs.get(id).deck;
+    const tier = id === SEALED_JOKER_ID ? 'Prismatic' : designs.get(id).deck;
     count.set(tier,(count.get(tier)||0)+1);
   }
   const r=league.rules;

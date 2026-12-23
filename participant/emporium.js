@@ -16,34 +16,7 @@ const emporium=(()=>{
   ];
   const merchants=['Visa','Mastercard','PayPal','Apple Pay','Google Pay'];
   const victory='Management has caved. Take your fucking key.';
-  const celebrations=new Set();
-  const storageKey=id=>'pvm-goblin-party:'+id;
-  function released(event){
-    if(!event)return false;
-    if(event.jokersReleased||celebrations.has(event.id))return true;
-    try{return localStorage.getItem(storageKey(event.id))==='1'}catch{return false}
-  }
-  // An invitation only affects the joke in this browser. Never use it to
-  // authorise an action, reveal a card or claim anything from the server.
-  function celebrate(event){
-    celebrations.add(event.id);
-    for(const button of document.querySelectorAll('[data-party-id]')){
-      if(button.dataset.partyId===event.id)button.querySelector('span').textContent='Union victory';
-    }
-    try{localStorage.setItem(storageKey(event.id),'1')}catch{}
-  }
-  function followInvitation(){
-    if(!location.hash.startsWith('#goblin-party='))return;
-    const event=eventList.find(e=>e.dual&&location.hash==='#goblin-party='+encodeURIComponent(e.id));
-    if(!event)return;
-    history.replaceState(history.state,'',location.pathname+location.search);
-    celebrate(event);
-    const shop=$('emporium');
-    if(shop){
-      shop.addEventListener('close',()=>open(event),{once:true});
-      shop.close();
-    }else open(event);
-  }
+  function released(event){return !!event?.jokersReleased}
   function launch(event=activeEvent()){
     return `<button type="button" class="geLaunch" data-emporium data-party-id="${esc(event?.id||'')}">
       ✦ Goblin's Treasure Emporium™ <span>${released(event)?'Union victory':'Parody shop'}</span></button>`;
@@ -95,10 +68,6 @@ const emporium=(()=>{
             </div>`).join('')}</div>
           <div class="geMethods"><b>Fake checkout</b>${merchants.map(m=>buy(m,m)).join('')}</div>`}
         <div class="geFine">No refunds. No purchases. No fucking keys.</div>
-        ${event?.dual&&user?.eventOrganizer&&!preview?`<details class="geAdmin"><summary>Organiser · Joker release party</summary>
-          <p>${esc(event.name)} · Share this link when you release the Jokers. It switches the shop on each browser that opens it. It cannot release cards.</p>
-          <button type="button" class="geInvite">${won?'Show union party link':'Start cosmetic party and show link'}</button><code></code>
-        </details>`:''}
         ${demo?`<button class="gePreview" type="button">${won?'Back to shop':'Preview union victory'}</button>`:''}
       </div>
       <div class="geStage" hidden>
@@ -125,21 +94,6 @@ const emporium=(()=>{
     if(q('.gePreview'))q('.gePreview').onclick=()=>{
       dlg.addEventListener('close',()=>open(event,!won),{once:true});
       close();
-    };
-    if(q('.geInvite'))q('.geInvite').onclick=()=>{
-      if(!won){
-        celebrate(event);
-        dlg.addEventListener('close',()=>{
-          open(event);
-          const shop=$('emporium');
-          shop.querySelector('.geAdmin').open=true;
-          shop.querySelector('.geInvite').click();
-          shop.querySelector('code').scrollIntoView({block:'nearest'});
-        },{once:true});
-        close();
-        return;
-      }
-      q('.geAdmin code').textContent=location.origin+location.pathname+'#goblin-party='+encodeURIComponent(event.id);
     };
     if(!won){
       const start=Date.now();
@@ -179,5 +133,5 @@ const emporium=(()=>{
     for(const button of dlg.querySelectorAll('[data-gag]'))button.onclick=()=>gag(button);
     dlg.showModal();
   }
-  return {open,launch,followInvitation};
+  return {open,launch};
 })();
