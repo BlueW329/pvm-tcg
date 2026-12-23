@@ -79,8 +79,8 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
                 FROM team_inventory WHERE eventId=:id AND ownerId IS NOT NULL
             """, event).fetchall()
             pulls = db.execute("""
-                SELECT collector,ownerId AS team,title,material,kind,number,obtainedAt
-                FROM team_inventory WHERE eventId=? AND ownerId IS NOT NULL
+                SELECT collector,originTeam AS team,title,material,kind,number,obtainedAt
+                FROM team_inventory WHERE eventId=? AND ownerId IS NOT NULL AND reforged IS NULL
                 ORDER BY obtainedAt DESC,packId DESC,position DESC LIMIT 8
             """, (key,)).fetchall()
         else:

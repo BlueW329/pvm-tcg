@@ -1,12 +1,16 @@
 'use strict';
+function teamImpact(plan){
+  if(!plan)return '';
+  return `Undo ${plan.trades.length} team trades and ${plan.forges.length} team upgrades. Release ${plan.offers.length} offers and ${plan.hands.length} hands. Each undone trade refunds both teams.`;
+}
 function auditEntry(e){
   const trade=e.kind==='trade'||e.kind==='undo';
-  const label={move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
+  const label={forge:e.undone?'Team upgrade reversed':'Team upgrade',move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
   const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam||'Unassigned')+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
-  const cause=e.ban?'Ban #'+esc(e.ban):'Pack correction';
+  const cause=e.teamAction?'team correction':e.ban?'Ban #'+esc(e.ban):'Pack correction';
   const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
   const cardLines=e.cards.map((c,i)=>`<li>
-    ${trade?esc(i?e.second:e.first)+' offered ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} #${num(c.number)}
+    ${trade?esc(i?e.second:e.first)+' offered ':e.kind==='forge'?c.copyId===e.output?'Output · ':'Input · ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} #${num(c.number)}
     <br>Collected by ${esc(c.collector)} · ${c.revoked?'Award revoked':'Valid award'}
     <br><button type="button" data-trace="${esc(c.copyId)}">Trace this copy</button></li>`).join('');
   return `<details data-kind="${e.kind}"><summary><b>${label}${e.kind==='pack'?'':' #'+esc(e.ref)}</b> · ${parties}
@@ -28,7 +32,7 @@ async function auditPanel(event){
     <form id="auditSearch"><label>Player, card, reason or record ID<input name="q" maxlength="100" type="search"></label>
     <label>Activity<select name="kind"><option value="">All activity</option><option value="move">Team moves</option><option value="ban">Bans</option>
     <option value="pack">Reversed packs</option><option value="undo">Reversed trades</option>
-    <option value="trade">Kept trades</option></select></label><button class="gold">Search</button></form>
+    <option value="trade">Kept trades</option><option value="forge">Team upgrades</option></select></label><button class="gold">Search</button></form>
     <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
     <button id="auditMore" hidden>Show older records</button>
     <button id="auditBack">Back to competition admin</button></section>`,true);
@@ -106,12 +110,15 @@ async function manageTeams(){
     e.preventDefault();
     const p=selected(),toTeam=creating()?newTeam.value.trim():teams[destination.value]?.id;
     if(!p||!toTeam||!reason.value.trim())return;
-    if(!confirm('Move '+p.name+' from '+(p.teamId||'Unassigned')+' to '+toTeam+'?'))return;
+    const reasonText=reason.value.trim();
     run(async()=>{
       submit.disabled=true;
       try{
-        await api('competition/moves/'+encodeURIComponent(p.id),{
-          fromTeam:p.teamId,toTeam,create:creating(),version:p.version,reason:reason.value.trim(),
+        const path='competition/moves/'+encodeURIComponent(p.id);
+        const impact=event.dual?await api(path):undefined;
+        if(!confirm('Move '+p.name+' from '+(p.teamId||'Unassigned')+' to '+toTeam+'? '+teamImpact(impact)))return;
+        await api(path,{impact,
+          fromTeam:p.teamId,toTeam,create:creating(),version:p.version,reason:reasonText,
           start:event.start,end:event.end});
         await refresh();
         if(form.isConnected){
@@ -160,6 +167,7 @@ async function competitionPanel(){
         if(!impact.isConnected)return;
         impact.innerHTML=`<form><b>${esc(p.name)} · ${esc(p.teamId||'Unassigned')}</b>
           <p>${plan.packs} packs including ${plan.copies} opened cards${plan.teamCopies!=null?' · '+plan.teamCopies+' team cards':''} · ${plan.trades} trades to undo · ${plan.bonuses} bonus tokens</p>
+          <p>${esc(teamImpact(plan.impact))}</p>
           <p>Removes this player's results for the whole event, including late drops. Other dates and account access are preserved. No automatic undo.</p>
           <label>Reason for ban<input name="reason" required maxlength="500"></label>
           <button>Ban from this competition</button></form>`;
@@ -226,9 +234,12 @@ function reviewAwards(event=null){
         e.preventDefault();
         const reason=correction.elements.reason.value.trim();
         if(!reason){message.textContent='Enter a reason.';correction.elements.reason.focus();return}
-        if(!confirm('Reverse the award for '+row.collector+' earned '+utc(row.earnedAt)+'?'))return;
+
         run(async()=>{
-          await api('moderation/awards/'+encodeURIComponent(row.id)+'/reverse',{reason});
+          const path='moderation/awards/'+encodeURIComponent(row.id);
+          const impact=event?.dual?await api(path+'/impact'):undefined;
+          if(!confirm('Reverse the award for '+row.collector+' earned '+utc(row.earnedAt)+'? '+teamImpact(impact)))return;
+          await api(path+'/reverse',{reason,impact});
           correction.remove();
           await refresh();
           if(list.isConnected)await search();

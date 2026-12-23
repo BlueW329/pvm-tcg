@@ -2,7 +2,7 @@
 
 **Start with one verified drop and two independent packs.** Prove that a captain can change team inventory without touching the player's collection. Every competitive feature depends on knowing exactly which cards the team owns.
 
-This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stages 1–4 complete for rehearsal. Next up is stage 5, team trading and independent reforging.**
+This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stages 1–5 complete for rehearsal. Next up is stage 6, binder and hand scoring.**
 
 ## Dependency map
 
@@ -22,7 +22,7 @@ flowchart TD
     H --> I
 ```
 
-**First playable milestone:** stages 1–4 with manual approvals, fixed test odds and separate binders. Keep the existing shared-copy league available for comparison on separate rehearsal data. Enable competitive actions on the new inventory only after stage 5 passes.
+**First playable milestone:** stages 1–4 with manual approvals, fixed test odds and separate binders. Keep the existing shared-copy league available for comparison on separate rehearsal data. The [two-pack rehearsal guide](league-awards.md) covers team exchanges, independent upgrades and unscored hand reservations.
 
 ## Decisions that unblock work
 
@@ -35,8 +35,8 @@ The agreed direction is two databases, one personal pack and one team pack per q
 | 2 | Which roster receives a delayed award? | **Approved.** Use the drop's UTC earn time. Hold an unassigned player's team entitlement until first assignment. After a transfer, earlier drops stay personal only, even when approved later. | A late approval must never credit the new team for an old drop. |
 | 2 | How do existing events migrate? | **Approved.** Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
 | 3 | Can a bonus draw bypass a boss's ranks? | Keep ordinary and bonus draws in the encounter pool. Define Croesus separately. Resolve Ace, AoD and Amascut overlap before freezing a table. | An unrestricted bonus can remove the need to target bosses. |
-| 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Decide how to unwind counterpart payments and compensate affected teams before enabling trades. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
-| 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Last-copy protection remains open. | Trading, forging and hand submission must agree on available copies. |
+| 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Rehearsal policy returns valid payments and refunds one shared token per team per reversed trade. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
+| 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Last-copy protection is off for rehearsal. | Trading, forging and hand submission must agree on available copies. |
 | 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
 | 6 | How does a hand affect standings and the next legal hand? | Trial overlapping material bands for round ranking, with a small placement bonus added to binder points. Compare direct points in simulation. Define the floor, repeats, partial hands and ties explicitly. | A bonus for five of a kind does not by itself change which hands are legal next round. |
 | 7 | When is a result final? | Publish UTC submission, review and appeal cutoffs. Settle from a recorded snapshot after review. Require an audited correction to change a final result. | Decide how a late approval can affect a submitted hand before the first live round. |
@@ -71,7 +71,7 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 **Needs 4.** Adapt [league actions](../backend/league.py) and [reforging](../backend/reforge.py). First enforce one reservation per copy across pending hands, offers and recipes. Then enable exchanges, followed by single-generation upgrades. Record the original inputs, team and recipient for each operation. Apply the same correction rules to transfers, bans and verifier revocations.
 
-**Pass when** racing a trade against a reforge or submission succeeds at most once. Expiry refunds the reservation once. Move a contributor after a trade and reverse an ingredient after its output was traded. Check both teams, tokens and audit against the agreed examples. Personal copies remain unchanged by competitive actions.
+**Exit check passed.** The [team action tests](../backend/test_team_actions.py) race three competing actions, check shared tokens and expiry, move a contributor after a trade, and reverse a traded upgrade through its ingredient. They also cover bans, verifier revocations, independent personal cards and interrupted exchange recovery. The [browser rehearsal](../tests/browser_check.py) appoints a captain, upgrades team copies and exchanges the result between teams.
 
 ### 6 · Score binders and hands
 

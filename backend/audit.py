@@ -1,4 +1,5 @@
 """Read-only event history. Use the original ledgers, including reversed awards."""
+import json
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Response
@@ -17,6 +18,12 @@ WITH names AS (
     LEFT JOIN characters c ON c.playerId=p.id AND c.id IN (SELECT characterId FROM verified_names)
     LEFT JOIN verified_names v ON v.characterId=c.id
 ), entries(kind,ref,changed,created,actor,reason,a,b,x,y,ban,pack) AS (
+    SELECT CASE WHEN a.offer IS NULL THEN 'forge' WHEN a.undone IS NULL THEN 'trade' ELSE 'undo' END,
+           'team-'||a.id,coalesce(a.undone,a.created),a.created,a.moderator,a.reason,
+           a.actor,o.proposer,a.output,NULL,NULL,NULL
+    FROM team_actions a JOIN events ev ON ev.id=a.event LEFT JOIN team_offers o ON o.id=a.offer
+    WHERE ev.start=:start AND ev.end=:end
+    UNION ALL
     SELECT 'ban',id,created,created,actor,reason,playerId,NULL,NULL,NULL,id,NULL
     FROM competition_bans WHERE starts=:start AND ends=:end
     UNION ALL
@@ -44,7 +51,9 @@ LEFT JOIN names nm ON nm.id=e.actor
 LEFT JOIN team_moves m ON e.kind='move' AND e.ref=m.id
 LEFT JOIN event_moves em ON e.kind='assignment' AND e.ref=em.id
 WHERE ((:kind='move' AND e.kind='assignment') OR :kind='' OR e.kind=:kind) AND (
-    :q='' OR instr(lower(na.name),lower(:q)) OR instr(lower(nb.name),lower(:q))
+    EXISTS (SELECT 1 FROM team_actions z WHERE e.ref='team-'||z.id
+            AND (:trace IN (z.src,z.dst,z.output) OR :trace IN (SELECT value FROM json_each(z.inputs))))
+    OR :q='' OR instr(lower(na.name),lower(:q)) OR instr(lower(nb.name),lower(:q))
     OR instr(lower(nm.name),lower(:q)) OR instr(lower(e.reason),lower(:q))
     OR instr(lower(em.fromTeam),lower(:q)) OR instr(lower(em.toTeam),lower(:q)) OR instr(lower(m.fromTeam),lower(:q)) OR instr(lower(m.toTeam),lower(:q))
     OR :q IN (e.a,e.b,e.actor,e.x,e.y,e.pack,CAST(e.ref AS TEXT))
@@ -58,8 +67,8 @@ ORDER BY julianday(e.changed) DESC,e.changed DESC,e.kind,e.ref DESC LIMIT 26 OFF
 """
 
 
-def history(db, event, kind, query, offset):
-    rows = db.execute(HISTORY, dict(event,kind=kind,q=query.strip(),offset=offset)).fetchall()
+def history(db, event, kind, query, offset, original=""):
+    rows = db.execute(HISTORY, dict(event,kind=kind,q=query.strip(),trace=original,offset=offset)).fetchall()
     results = []
     for row in rows[:25]:
         entry = dict(row)
@@ -67,6 +76,23 @@ def history(db, event, kind, query, offset):
             entry["kind"]="move"
         entry["credits"] = []
         entry["cards"] = []
+        if str(entry["ref"]).startswith("team-"):
+            op = db.execute("SELECT * FROM team_actions WHERE id=?", (entry["ref"][5:],)).fetchone()
+            ids = json.loads(op["inputs"])
+            if op["output"]:
+                ids.append(op["output"])
+            entry.update(teamAction=True, first=op["src"],second=op["dst"],recipe=op["recipe"],
+                         output=op["output"],undone=op["undone"])
+            if op["undone"] and op["offer"]:
+                entry["credits"] = [op["src"],op["dst"]]
+            for uid in ids:
+                card = db.execute("""SELECT copyId,packId,contributor AS collectorId,
+                    collector,title,material,number,reversedAt IS NOT NULL AS revoked
+                    FROM team_inventory WHERE copyId=?""", (uid,)).fetchone()
+                if card:
+                    entry["cards"].append(dict(card))
+            results.append(entry)
+            continue
         if row["kind"] == "undo":
             recipients = db.execute("SELECT playerId FROM trade_credits WHERE tradeId=?", (row["ref"],))
             entry["credits"] = [row["first"] if p==row["a"] else row["second"] for p, in recipients]
@@ -90,15 +116,16 @@ def history(db, event, kind, query, offset):
 def install_audit(app, store, identify, event):
     @app.get("/api/v1/competition/audit")
     def audit(actor: str=Depends(identify), event=Depends(selected_event), q: str=Query("",max_length=100),
-              kind: Literal["","ban","pack","trade","undo","move"]="",
+              kind: Literal["","ban","pack","trade","undo","move","forge"]="",
               offset: int=Query(0,ge=0,le=2147483647)):
         with store.connect() as db:
             authorize(db,actor,event)
             dual = paired.enabled(db, event)
             if dual:
                 paired.inventory(db, store.path)
-                q = paired.personal_reference(db, event, q.strip())
-            result = history(db,event,kind,q,offset)
+                original = q.strip()
+                q = paired.personal_reference(db, event, original) or original
+            result = history(db,event,kind,q,offset,original if dual else q)
             if dual:
                 for entry in result["entries"]:
                     if entry["kind"] == "pack":
@@ -141,7 +168,7 @@ def install_audit(app, store, identify, event):
                 paired.inventory(db, store.path)
                 row = db.execute("""SELECT copyId,designId,title,number,material,slot,packId,
                     earnedAt,obtainedAt,contributor AS collectorId,collector,ownerId,ownerId AS owner,
-                    recordedEvent,eventId,eventName,reversedAt,personal AS personalPackId,0 AS restricted
+                    recordedEvent,eventId,eventName,reversedAt,personal AS personalPackId,consumedBy,reforged,1 AS teamCopy,0 AS restricted
                     FROM team_inventory WHERE eventId=? AND copyId=?""", (event["id"],copy_id)).fetchone()
             if not row:
                 raise HTTPException(404,"Card UID not found")
@@ -152,6 +179,9 @@ def install_audit(app, store, identify, event):
             if event and not event.get("id") and event["start"]<=row["earnedAt"]<event["end"]:
                 result["eventName"]=result["eventName"] or event["name"]
             inputs = list(db.execute("SELECT ingredient FROM forge_inputs WHERE output=?", (copy_id,)))
+            if result.get("teamCopy") and result["reforged"]:
+                result["ingredients"] = json.loads(db.execute("SELECT inputs FROM team_actions WHERE output=?",
+                                                              (copy_id,)).fetchone()[0])
             if inputs:
                 result["ingredients"] = [r[0] for r in inputs]
             consumed = db.execute("SELECT output FROM consumed_cards WHERE ingredient=?", (copy_id,)).fetchone()

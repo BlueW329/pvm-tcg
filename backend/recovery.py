@@ -28,7 +28,7 @@ def verify(path):
         required = {
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
-            "paired_events", "paired_awards", "frozen_draws",
+            "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
             "reforges", "forge_inputs", "consumed_cards", "copy_history",
             "leagues", "league_hands", "league_roles", "league_offers", "league_rewards",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
@@ -82,9 +82,9 @@ def verify(path):
                 SELECT 1 FROM forge_inputs i JOIN card_copies c ON c.copy_id=i.ingredient
                 JOIN card_copies o ON o.copy_id=i.output JOIN reforges f ON f.output=o.copy_id
                 JOIN card_designs d ON d.design_id=c.design_id JOIN card_designs z ON z.design_id=o.design_id
-                LEFT JOIN league_rewards l ON l.pack=c.packId
+                LEFT JOIN paired_awards a ON a.personal=c.packId LEFT JOIN league_rewards lr ON lr.pack=c.packId
                 JOIN league_rewards r ON r.pack=o.packId
-                WHERE l.event IS NOT r.event OR EXISTS(SELECT 1 FROM reforges WHERE output=i.ingredient)
+                WHERE coalesce(a.event,lr.event) IS NOT r.event OR EXISTS(SELECT 1 FROM reforges WHERE output=i.ingredient)
                    OR d.number>208 OR (d.number-1)/52+1<>(z.number-1)/52
                    OR (f.recipe='targeted' AND d.slot<>z.slot)
                    OR (EXISTS(SELECT 1 FROM award_reversals WHERE packId=c.packId)

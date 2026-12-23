@@ -249,7 +249,7 @@ def check_discord_and_ban(page, url):
     expect(page.locator("#movePlayer [name=player]")).to_contain_text("Team Lead · Unassigned")
     page.select_option("#movePlayer [name=player]",index=1)
     expect(page.locator("#signupAnswers")).to_contain_text("Tank")
-    expect(page.locator("#leagueOpen")).to_have_count(0)
+    expect(page.locator("#leagueOpen")).to_have_count(1)
     page.click("#close")
     print("PASS create event, registration, private JSON download and roster")
     replacement=page.context.browser.new_page()
@@ -508,7 +508,8 @@ def check_pilot(browser,tmp):
             with patch("backend.events.now",return_value=paired["start"]):
                 drop = dict(FIXTURE["drop"],characterId=verified_character(store,"Tester"),
                             sourceId="paired",occurredAt=paired["start"],receivedAt=paired["start"])
-                store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                with patch("backend.paired.draw",return_value=["base-001"]*3):
+                    store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
                 for page in (lead,player):
                     page.reload()
                     expect(page.locator("#eventBar")).to_contain_text("Spotlight")
@@ -521,6 +522,43 @@ def check_pilot(browser,tmp):
                     expect(page.locator(".progress")).to_contain_text("0 / 260")
                     page.click('[data-nav="packs"]')
                     expect(page.locator("#claimPilot")).to_have_count(0)
+                lead.click("#leagueOpen")
+                lead.locator("summary",has_text="Organiser controls").click()
+                lead.locator("p",has_text="Tester").locator("button[data-role]").click()
+                expect(lead.locator("#reloadLeague")).to_be_enabled()
+                player.click("#leagueOpen")
+                player.click("#teamForge")
+                for _ in range(3):
+                    player.locator("[data-add]").first.click()
+                player.once("dialog",lambda d:d.accept())
+                player.click("#commitForge")
+                expect(player.locator("#detail")).to_contain_text("Added to the team binder")
+                player.click("#inspectForge")
+                expect(player.locator("#reward")).to_contain_text("1 owned")
+                print("PASS captain team reforge and inspection")
+                with TestClient(app,base_url=url+"/api/v1/") as setup:
+                    scoped = dict(admin, **{"X-PvM-Event":paired["id"]})
+                    pid = setup.get("me",headers=scoped).raise_for_status().json()["playerId"]
+                    setup.post("competition/moves/"+pid,headers=scoped,json=dict(
+                        fromTeam="West",toTeam="East",version=1,create=True,reason="Second captain",
+                        start=paired["start"],end=paired["end"])).raise_for_status()
+                    setup.post("league",headers=scoped,json=dict(action="role",player=pid,grant=True)).raise_for_status()
+                with patch("backend.paired.draw",return_value=["base-002"]):
+                    store.accept(dict(drop,characterId=verified_character(store,"Organizer"),sourceId="payment"),
+                                 evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                player.click("#close")
+                player.click("#leagueOpen")
+                player.select_option("#want","base-002")
+                player.click("#sendOffer")
+                expect(player.locator("#detail")).to_contain_text("1 token available")
+                lead.click("#reloadLeague")
+                lead.click('[data-answer="accept"]')
+                expect(lead.locator("#detail")).to_contain_text("accepted")
+                expect(lead.locator("#pool")).to_contain_text("Reforged")
+                player.click("#reloadLeague")
+                expect(player.locator("#detail")).to_contain_text("accepted")
+                expect(player.locator("#pool")).not_to_contain_text("Reforged")
+                print("PASS two captains exchange a team upgrade for a natural copy")
                 print("PASS paired credits before personal opening on two reloaded accounts")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")

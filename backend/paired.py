@@ -2,7 +2,7 @@
 
 The approval, frozen draw and delivery flag commit in the personal database.
 Until delivery succeeds, readers exclude the entire flagged pair from team play.
-The team database has no independent spend operations until stage 5.
+A journal of team operations makes the separate ownership projection rebuildable.
 """
 import json
 from datetime import datetime
@@ -10,7 +10,7 @@ from pathlib import Path
 from secrets import SystemRandom
 from uuid import uuid4
 
-from backend import events
+from backend import events, team_actions
 from backend.draws import pack_design
 from backend.economy import encounter_reward
 
@@ -38,6 +38,8 @@ def attach(db, path, *, create=False):
         db.execute("""CREATE TABLE IF NOT EXISTS teamdb.copies(
             id TEXT PRIMARY KEY, pack TEXT NOT NULL REFERENCES receipts,
             slot INTEGER NOT NULL, design TEXT NOT NULL, UNIQUE(pack,slot))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS teamdb.positions(
+            event TEXT NOT NULL,uid TEXT PRIMARY KEY,holder TEXT,consumed TEXT)""")
         db.execute("CREATE INDEX IF NOT EXISTS teamdb.by_team ON receipts(event,team)")
 
 
@@ -82,6 +84,11 @@ def deliver(db, *, rebuild=False):
             [(f"{row['teamPack']}-{slot}", row["teamPack"], slot, design)
              for slot,design in enumerate(json.loads(row["designs"]))])
         db.execute("UPDATE paired_awards SET dirty=0 WHERE personal=?", (row["personal"],))
+    if rebuild or db.execute("SELECT 1 FROM pending_positions LIMIT 1").fetchone():
+        scope = "" if rebuild else " WHERE event IN (SELECT event FROM pending_positions)"
+        db.execute("DELETE FROM teamdb.positions" + scope)
+        db.execute("INSERT INTO teamdb.positions SELECT * FROM team_positions" + scope)
+        db.execute("DELETE FROM pending_positions")
     return len(rows)
 
 
@@ -90,6 +97,10 @@ def check(db):
     if db.execute("PRAGMA teamdb.integrity_check").fetchone()[0] != "ok" or db.execute(
             "PRAGMA teamdb.foreign_key_check").fetchone():
         raise ValueError("Team database integrity check failed")
+    if (db.execute("SELECT 1 FROM pending_positions").fetchone()
+            or db.execute("SELECT * FROM team_positions EXCEPT SELECT * FROM teamdb.positions LIMIT 1").fetchone()
+            or db.execute("SELECT * FROM teamdb.positions EXCEPT SELECT * FROM team_positions LIMIT 1").fetchone()):
+        raise ValueError("Team positions disagree with action history")
     if db.execute("""SELECT 1 FROM paired_awards a
         JOIN packs p ON p.id=a.personal
         LEFT JOIN award_reversals v ON v.packId=a.personal
@@ -104,6 +115,7 @@ def check(db):
         UNION ALL SELECT 1 FROM teamdb.receipts t LEFT JOIN paired_awards a ON a.teamPack=t.id
         WHERE a.personal IS NULL LIMIT 1""").fetchone():
         raise ValueError("Team inventory disagrees with paired awards")
+    team_actions.verify_history(db)
 
 
 def flush(db, path, *, startup=False):
@@ -111,7 +123,7 @@ def flush(db, path, *, startup=False):
     if not db.execute("SELECT 1 FROM paired_events LIMIT 1").fetchone():
         return 0
     startup = startup or not team_path(path).is_file()
-    if not startup and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 LIMIT 1").fetchone():
+    if not startup and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 UNION ALL SELECT 1 FROM pending_positions LIMIT 1").fetchone():
         return 0
     attach(db, path, create=True)
     db.execute("BEGIN IMMEDIATE")
@@ -125,7 +137,11 @@ def flush(db, path, *, startup=False):
 def inventory(db, path):
     """Expose the team ledger on a reader, retaining inactive copies for audit."""
     attach(db, path)
-    db.execute("""CREATE TEMP VIEW team_inventory AS
+    # Readers racing a delivery use the committed journal for positions.
+    # A missing delivery must never briefly empty every team's binder.
+    positions = ("team_positions" if db.execute("SELECT 1 FROM pending_positions LIMIT 1").fetchone()
+                 else "teamdb.positions")
+    db.execute(f"""CREATE TEMP VIEW team_inventory AS
         SELECT c.id AS copyId,c.design AS designId,c.slot AS position,t.id AS packId,
                t.personal,t.event AS eventId,t.contributor,t.approved AS obtainedAt,
                p.earnedAt,p.event AS recordedEvent,e.name AS eventName,
@@ -133,8 +149,10 @@ def inventory(db, path):
                d.title,d.number,d.material,d.slot,d.kind,x.reversedAt,
                CASE WHEN a.dirty=0 AND x.packId IS NULL AND t.reversedAt IS NULL
                          AND t.team=a.team AND t.team=r.team AND b.playerId IS NULL
-                    THEN t.team END AS ownerId
+                    THEN CASE WHEN pos.uid IS NULL THEN t.team ELSE pos.holder END END AS ownerId,
+               pos.consumed AS consumedBy,NULL AS reforged,t.team AS originTeam
         FROM teamdb.receipts t JOIN teamdb.copies c ON c.pack=t.id
+        LEFT JOIN {positions} pos ON pos.uid=c.id
         JOIN paired_awards a ON a.personal=t.personal AND a.teamPack=t.id AND a.event=t.event
         JOIN packs p ON p.id=a.personal JOIN events e ON e.id=t.event
         JOIN registrations r ON r.eventId=t.event AND r.playerId=t.contributor
@@ -142,7 +160,16 @@ def inventory(db, path):
         LEFT JOIN characters ch ON ch.playerId=t.contributor AND ch.id IN (SELECT characterId FROM verified_names)
         LEFT JOIN verified_names v ON v.characterId=ch.id
         LEFT JOIN award_reversals x ON x.packId=t.personal
-        LEFT JOIN competition_bans b ON b.playerId=t.contributor AND b.starts=e.start AND b.ends=e.end""")
+        LEFT JOIN competition_bans b ON b.playerId=t.contributor AND b.starts=e.start AND b.ends=e.end
+        UNION ALL
+        SELECT a.output,a.design,0,'forge/'||a.output,NULL,a.event,a.actor,a.created,a.created,e.name,e.name,
+               coalesce(v.name,a.actor),d.title,d.number,d.material,d.slot,d.kind,a.undone,
+               CASE WHEN a.undone IS NULL THEN pos.holder END,NULL,a.recipe,a.src
+        FROM team_actions a JOIN events e ON e.id=a.event
+        JOIN {positions} pos ON pos.uid=a.output JOIN card_designs d ON d.design_id=a.design
+        LEFT JOIN characters ch ON ch.playerId=a.actor AND ch.id IN (SELECT characterId FROM verified_names)
+        LEFT JOIN verified_names v ON v.characterId=ch.id
+        WHERE a.output IS NOT NULL""")
 
 
 def personal_reference(db, event, query):
@@ -150,7 +177,7 @@ def personal_reference(db, event, query):
     if query:
         row = db.execute("""SELECT personal FROM team_inventory
             WHERE eventId=? AND (copyId=? OR packId=?) LIMIT 1""", (event["id"], query, query)).fetchone()
-        if row:
+        if row and row[0]:
             return row[0]
     return query
 
@@ -158,7 +185,7 @@ def personal_reference(db, event, query):
 def binder(db, event, player):
     rows = db.execute("""
         SELECT c.copyId AS id,c.packId,c.designId,c.ownerId,c.obtainedAt,c.earnedAt,
-               c.obtainedAt AS openedAt,c.kind,c.recordedEvent AS event,c.collector,
+               c.obtainedAt AS openedAt,c.kind,c.recordedEvent AS event,c.collector,c.reforged,
                dc.id AS submissionId,dc.reviewerName AS verifiedBy,dc.reviewedAt AS verifiedAt,
                dc.item AS dropItem,
                (SELECT coalesce(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId

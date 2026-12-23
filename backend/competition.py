@@ -1,6 +1,7 @@
 """Operator-granted competition administration and internal one-for-one swap ledger."""
 from datetime import datetime, timezone
 
+from backend import team_actions
 from backend.team_cards import team_eligible
 from backend.events import selected_event, roster as event_roster, assign
 from backend.league import settle_before_correction
@@ -104,6 +105,7 @@ def authorize(db, actor, event):
 
 class Move(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    impact: dict | None = None
     fromTeam: str | None = Field(min_length=1)
     toTeam: str = Field(min_length=1)
     version: int = Field(ge=0)
@@ -144,6 +146,7 @@ def review(store, actor, player, event, reason=None, preview=None):
         result = dict(name=target["name"],teamId=target["teamId"],event=event,packs=len(packs),copies=len(copies),
                       trades=len(changes),bonuses=sum(len(r) for _,r in changes))
         if event.get("dual"):
+            result["impact"] = team_actions.impact(db,event,player=player)
             result["teamId"] = db.execute("SELECT team FROM registrations WHERE eventId=? AND playerId=?",
                                          (event["id"], player)).fetchone()[0]
             result["teamCopies"] = db.execute("""SELECT coalesce(sum(json_array_length(a.designs)),0)
@@ -155,6 +158,9 @@ def review(store, actor, player, event, reason=None, preview=None):
         if preview is not None and preview != result:
             raise HTTPException(409,"The impact changed. Select the participant again to review.")
         settle_before_correction(db, event, actor)
+        if event.get("dual"):
+            team_actions.correct(db,event,actor,"Ban: "+reason,result["impact"])
+            db.execute("DELETE FROM league_roles WHERE event=? AND player=?", (event["id"],player))
         now = utc()
         ban = db.execute("""
             INSERT INTO competition_bans(starts,ends,event,playerId,actor,reason,created)
@@ -188,6 +194,14 @@ def install_competition(app,store,identify,event):
             teams = db.execute("SELECT t.id,count(p.id) AS size FROM teams t LEFT JOIN players p ON p.teamId=t.id GROUP BY t.id ORDER BY t.id COLLATE NOCASE")
             return dict(event=event,players=list(map(dict,rows)),teams=list(map(dict,teams)))
 
+    @app.get("/api/v1/competition/moves/{player}")
+    def move_impact(player: str, actor: str=Depends(identify),event=Depends(selected_event)):
+        with store.connect() as db:
+            authorize(db,actor,event)
+            if not event.get("dual"):
+                raise HTTPException(404,"Select a two-pack event")
+            return team_actions.impact(db,event,player=player)
+
     @app.post("/api/v1/competition/moves/{player}")
     def move(player: str, body: Move, actor: str=Depends(identify),event=Depends(selected_event)):
         with store.connect(write=True) as db:
@@ -196,6 +210,11 @@ def install_competition(app,store,identify,event):
                 raise HTTPException(409,"Competition changed. Reload the roster.")
             if event.get("id") and not banned(db,player,event):
                 settle_before_correction(db, event, actor)
+                if event.get("dual"):
+                    effects = team_actions.impact(db,event,player=player)
+                    if body.impact is not None and body.impact != effects:
+                        raise HTTPException(409,"Team inventory changed. Review the move again.")
+                    team_actions.correct(db,event,actor,"Move: "+body.reason,effects)
                 result = assign(db,event,actor,player,body)
                 # A captain grant belongs to this stint on the old team.
                 db.execute("DELETE FROM league_roles WHERE event=? AND player=?", (event["id"], player))

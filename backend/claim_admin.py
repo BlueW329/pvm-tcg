@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from backend import events,evidence
+from backend import events,evidence,team_actions
 from backend.claims import scope,log,name,eligible
 from backend.league import settle_before_correction
 from backend.competition import authorize,banned,plan,unwind
@@ -79,6 +79,8 @@ def execute(store,event,actor,body):
             summary=dict(verifier=name(db,body.target),packs=len({r["id"] for r in rows}),cards=sum(bool(r["copy_id"]) for r in rows),
                          players=len({r["playerId"] for r in rows}),trades=len(changes),
                          compensation=sum(len(c[1]) for c in changes))
+            if event.get("dual"):
+                summary["impact"] = team_actions.impact(db,event,packs={r["id"] for r in rows})
         else:
             rows=deletion(db,event,body.limit)
             summary=dict(images=len(rows),submissions=len({r["claimId"] for r in rows}),
@@ -96,6 +98,8 @@ def execute(store,event,actor,body):
         stamp=events.now()
         if revoke:
             settle_before_correction(db, event, actor)
+            if event.get("dual"):
+                team_actions.correct(db,event,actor,"Verifier revocation: "+body.reason,summary["impact"])
             db.execute("DELETE FROM drop_verifiers WHERE eventId=? AND playerId=?",(event["id"],body.target))
             by_pack = {}
             for row in rows:

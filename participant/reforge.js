@@ -11,7 +11,9 @@ function forgeChoices(league, designs, recipe, tier, selected) {
     .sort((a,b) => counts.get(b.design) - counts.get(a.design) || a.design.localeCompare(b.design));
 }
 
-function forgePanel(league, event, designs, name) {
+function forgePanel(league, event, designs, name, inventory='personal') {
+  const team=inventory==='team';
+  const scope=team?'team':league.dual?'personal':'my';
   const tiers = decks.slice(0,4);
   const eligible = league.cards.filter(c => c.forgeable);
   const count = tier => eligible.filter(c => designs.get(c.design).deck === tier).length;
@@ -19,10 +21,10 @@ function forgePanel(league, event, designs, name) {
     || tiers.find(tier => count(tier) >= league.recipes.random) || tiers.find(count) || tiers[0];
   const label = c => name(c.design) + ' · ' + c.id.slice(-8);
   show(`<section class="review league forge">
-    <small>${esc(league.team)} · ROUND ${league.round}</small>
-    <h2>Reforge my cards</h2>
-    <p>Spend your own natural copies for one card of the next material.
-      Reforged cards can be played and traded, but never upgraded again.</p>
+    <small>${esc(league.team||'Personal')} · ROUND ${league.round}</small>
+    <h2>Reforge ${scope} cards</h2>
+    <p>Spend natural ${team?"team":"personal"} copies for one card of the next material.
+      ${league.dual&&!team?'Only your personal binder changes.':'The result can be traded.'} No second upgrade. You can spend the last copy of a design.</p>
     <label>Recipe<select id="forgeRecipe">
       <option value="targeted">${league.recipes.targeted} identical → same rank and suit</option>
       <option value="random">${league.recipes.random} of one material → random rank and suit</option>
@@ -81,9 +83,9 @@ function forgePanel(league, event, designs, name) {
   submit.onclick = () => run(async () => {
     if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
     const lines = selected.map(label).join('\n');
-    if (!confirm(`Permanently consume these ${selected.length} copies?\n\n${lines}\n\nReceive one ${result()}. This cannot be undone.`)) return;
+    if (!confirm(`Permanently consume these ${selected.length} ${scope} copies?\n\n${lines}\n\nReceive one ${result()}. This cannot be undone.`)) return;
     submit.disabled = true;
-    const next = await api('league', {action:'reforge', recipe:recipe.value,
+    const next = await api('league', {action:'reforge', inventory, recipe:recipe.value,
       round:league.round, ids:selected.map(c => c.id)});
     const receipt = next.receipt;
     let synced = true;
@@ -92,13 +94,13 @@ function forgePanel(league, event, designs, name) {
     show(`<section class="review league forge"><small>⚒ REFORGED</small>
       <h2>${esc(name(receipt.design))}</h2>
       <p>${esc(designs.get(receipt.design).name)} · Copy ${esc(receipt.id.slice(-8))}</p>
-      <p>${synced ? 'Added to your binder.' : 'Reforging succeeded. Refresh your binder to see the new card.'}
-        You can play or trade it. This copy has reached its final tier.</p>
+      <p>${synced ? team?'Added to the team binder.':'Added to your binder.' : 'Reforging succeeded. Refresh your binder to see the new card.'}
+        This copy has reached its final tier.</p>
       <button id="afterForge">Back to league</button>
       ${synced ? '<button class="gold" id="inspectForge">Inspect card</button>' : ''}</section>`);
     $('afterForge').onclick = () => run(() => leaguePanel(next));
     if ($('inspectForge')) $('inspectForge').onclick = () =>
-      inspect(designs.get(receipt.design), data.personal, false, receipt.id);
+      inspect(designs.get(receipt.design), team?data.team:data.personal, false, receipt.id);
   });
   render();
 }

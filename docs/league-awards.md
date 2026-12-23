@@ -8,7 +8,8 @@
 2. Add signup questions about availability and boss access. Under **Manage teams**, select a player to see their private answers and assign a team. Only competition admins can see the full roster responses.
 3. During the event, check the spotlight in the event bar. Submit a drop through **Drops** and have another authorised reviewer approve it. Practice pack claims are disabled for this mode.
 4. Check **Team binder** and team standings before opening the personal pack. Recent pulls show eligible team credits. Personal standings count opened cards. The team can see the matching designs before the player reveals them.
-5. In award review, search by either pack or copy ID. Reversal applies to the whole award. An inactive team copy remains available for audit. Trading, reforging and hand submission remain disabled in paired events.
+5. In award review, search by either pack or copy ID. Reversal applies to the whole award. An inactive team copy remains available for audit.
+6. Open **League → Organiser controls** to appoint captains after assigning teams. Use **League → Exchange** and **Reforge team cards** to rehearse with the pooled inventory. Each registered player can choose **Reforge my cards** independently.
 
 ## What an organiser should expect
 
@@ -26,11 +27,25 @@ A qualifying drop produces one frozen list of designs, including any duplicates.
 
 Use each player's full assignment history within the event. Compare the drop's earn time with the latest transfer, independent of approval and opening delays. For equal timestamps, use server order between the original award and move, matching the current transfer convention. Never change that order on retry. The fixture uses step positions to represent this order. A pre-move drop reported within the same timestamp precision as the transfer may be indistinguishable from a later one.
 
-Captains spend shared team tokens and reforge competitive copies. Players can independently reforge their own personal copies for fun. Neither action changes the other inventory. Stage 5 must still define how a correction or move affects already traded or consumed team copies.
+Captains spend shared team tokens and reforge competitive copies. Players can independently reforge their own personal copies for fun. Neither action changes the other inventory. The following correction policy applies during rehearsal.
+
+## Trading and upgrades in two-pack events
+
+- **Token budget.** Each team gets two shared tokens at event start and two more each 24 hours. Unspent tokens carry forward. The offer reserves the outgoing copy and one token. Acceptance exchanges the two specified copies and spends one token per team. Cancellation, rejection and expiry release the reservation once. An offer expires at the next 72-hour round boundary or event end, whichever comes first.
+- **Captains.** Any current captain can manage their team’s offers. Removing a grant cancels the departing captain’s open offers and practice hand. A captain who changes teams needs a new grant. Completed exchanges belong to the team.
+- **Upgrades.** Spend three identical natural copies to keep rank and suit, or five natural copies of one material for a random face. Both recipes move up one tier. Bronze through Rune are eligible. A team can trade or reserve a reforged copy. Neither inventory can upgrade it again. Last copies are spendable in this rehearsal. The confirmation lists all selected inputs.
+- **Reservations.** A submitted practice hand reserves its physical copies until replacement, withdrawal or round close. The hand preview uses the existing experimental evaluator. Practice hands award no points. Only one of an offer, a hand or an upgrade can claim the same available copy. The server validates current ownership and reservations inside the write transaction.
+- **Corrections.** A move removes the contributor’s earlier competitive copies. An invalid award removes both sets of copies. Follow affected team copies through later actions in order. Undo each affected exchange, return valid payments and refund one token to each team. Undo a dependent upgrade, release surviving ingredients and unwind any later exchange of its output. Release affected offers and hands. Independent actions stand. The same rules apply to bans and bulk revocations of verifier approvals. Review the impact in the confirmation and inspect team trades and upgrades in **Competition audit**.
+
+For example, Red upgrades three matching cards and trades the output for Blue’s Dragon. If an ingredient is revoked, Blue gets the Dragon back, Red keeps the two valid ingredients and both teams recover their tokens. If the contributor simply moves, their earlier personal cards and valid personal upgrades stay with them.
+
+These token amounts and correction rules are rehearsal defaults. The material bands, binder points, poker scoring and final settlement remain later roadmap work.
 
 ## How to verify
 
 Run `python -m unittest backend.test_league_awards`. Each step's expected result is the next step's starting state. The four lists hold pending personal pack IDs, opened personal copy IDs, Red copy IDs and Blue copy IDs. For example, drop d1 awards two copies of the same design. Red receives t1/0 and t1/1 while p1 is still unopened. Opening p1 reveals p1/0 and p1/1. Neither ID is shared with Red.
+
+Run `python -m unittest backend.test_team_actions` for exchanges, concurrent reservations, shared budgets, upgrades, corrections and recovery.
 
 Run `python -m unittest backend.test_paired` for the persistent timeline, concurrent approval and opening, failure between writes, restart and restore checks.
 
@@ -38,7 +53,7 @@ Run `python -m unittest backend.test_paired` for the persistent timeline, concur
 
 Schema 16 adds an immutable draw record and a pending delivery flag to the personal database. Approval commits these together with the original pack. Team receipts and separate physical copies live in the adjacent `.teams` SQLite database. Unassigned and retired receipts never count as playable holdings. A reversal preserves the receipt. Each write retries pending deliveries, and restarting the server reconciles the team store. Pending work makes the pilot health check return 503. Check the original submission after a timeout before trying again.
 
-Back up before upgrading. Keep both database files private. The backup and restore commands publish the primary file and its `.teams` companion for paired events. The companion is built from the same frozen approvals, assignments and corrections as the main snapshot. Run `verify-db` to check both. Evidence and registration files still need their own backups. Before enabling independent trades and spending in stage 5, extend recovery to preserve those future operations too.
+Back up before upgrading. Keep both database files private. The backup and restore commands publish the primary file and its `.teams` companion for paired events. The companion is built from the same frozen approvals, assignments and corrections as the main snapshot. Run `verify-db` to check both. Evidence and registration files still need their own backups. Schema 17 records offers and team actions in the primary transaction and mirrors the resulting ownership and consumed cards in the team database. Existing two-pack events gain the rehearsal controls on upgrade. Shared-copy events keep their original league. Verification replays active spends and compares the resulting balances against the stored positions. Restart after interrupted delivery to reconcile pending work. Schedule `python -m backend.settle_league /path/to/rehearsal.sqlite` to persist expiry during quiet periods. Viewing the league projects expiry without writing.
 
 ## Website filter available now
 

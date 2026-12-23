@@ -49,11 +49,11 @@ Captains trade for the team using shared tokens. Consider distributing more toke
 
 Aim for about 10% natural Dragon completion toward the end, with 10–25% as the range to explore before trading. Dragon duplicates are mainly trade goods. Track natural pulls, reforges and trades separately. Record both raw completion and completion after reforging without trades.
 
-**Design decision for the next implementation.** Each qualifying drop awards two packs, one personal and one competitive. Store individual and team ownership in separate databases. Captains trade and reforge team cards while personal souvenirs remain intact. The playable prototype still shares physical copies between views.
+**Two-pack rehearsal.** Each qualifying drop awards two packs, one personal and one competitive. Store individual and team ownership in separate databases. Captains trade and reforge team cards while personal souvenirs remain intact. Older shared-copy events retain their original inventory model.
 
 Give both packs the same source drop reference and distinct identities. Each database should recognise a retry, so a failed second award can be repaired without duplicating the first. Trace both awards during corrections, backup and restore. At 1,400 qualifying drops per team, the team economy receives 1,400 packs and members collectively receive another 1,400 personal packs.
 
-The [approved award rules](league-awards.md) mirror one draw across independent packs. Credit the team automatically. Only the player opens the personal pack. Captains reforge competitive copies and players reforge personal copies independently. Preserve the transfer rule. Earlier cards remain personal only, even after a return move. The new team receives only later qualifying acquisitions. Resolve what happens when a contributed team copy has already been spent or traded before a move.
+The [approved award rules](league-awards.md) mirror one draw across independent packs. Credit the team automatically. Only the player opens the personal pack. Captains reforge competitive copies and players reforge personal copies independently. Preserve the transfer rule. Earlier cards remain personal only, even after a return move. The new team receives only later qualifying acquisitions. The [rehearsal correction policy](league-awards.md) unwinds dependent actions and returns valid payments.
 
 Retain single-generation reforging. Matching inputs are expected to be scarce. Test that assumption separately for identical designs and mixed designs of one material in the pooled team inventory. Keeping one natural copy of each spent design is an optional binder safeguard.
 

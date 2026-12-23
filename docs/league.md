@@ -1,5 +1,7 @@
 # Experimental team league
 
+This page describes the shared-copy rehearsal. For new two-pack competitions, see [captain controls, shared tokens and independent upgrades](league-awards.md).
+
 See the [proposed binder scoring, encounter rewards and poker changes](league-design.md) for the next design iteration.
 
 This branch is for a rehearsal using a separate database. Starting the branch migrates the database to schema 15. Keep a backup before trying it. Older servers reject newer schemas. League play is off until enabled separately for a web event.

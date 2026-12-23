@@ -10,7 +10,8 @@ from backend.league import play
 def settle(store):
     with store.connect(write=True) as db:
         keys = db.execute("""SELECT DISTINCT event FROM league_hands WHERE points IS NULL
-            UNION SELECT event FROM league_offers WHERE status='open'""").fetchall()
+            UNION SELECT event FROM league_offers WHERE status='open'
+            UNION SELECT event FROM team_offers WHERE status='open'""").fetchall()
         if not keys:
             return 0
         admin = db.execute("SELECT playerId FROM competition_admins LIMIT 1").fetchone()

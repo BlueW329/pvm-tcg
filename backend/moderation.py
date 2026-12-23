@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import paired
+from backend import paired, team_actions
 from backend.accounts import normalize
 from backend.events import selected_event
 from backend.league import settle_before_correction
@@ -57,6 +57,7 @@ def award_scope(team,event):
 
 
 class Correction(BaseModel):
+    impact: dict | None = None
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, strict=True)
     reason: str = Field(min_length=1, max_length=500)
 
@@ -107,6 +108,14 @@ def install_moderation(app, store, identify, event=None):
                     results[-1]["teamCopies"] = list(map(dict, team_cards))
             return results
 
+    @app.get('/api/v1/moderation/awards/{pack_id}/impact')
+    def impact(pack_id: str, player: str = Depends(identify),event=Depends(selected_event)):
+        with store.connect() as db:
+            authorize(db,player,event)
+            if not event.get("dual"):
+                raise HTTPException(404,"Select a two-pack event")
+            return team_actions.impact(db,event,packs=[pack_id])
+
     @app.post('/api/v1/moderation/awards/{pack_id}/reverse')
     def reverse(pack_id: str, body: Correction, player: str = Depends(identify),event=Depends(selected_event)):
         # Serialize with opening and role changes. Never trust a client-supplied team or actor.
@@ -118,6 +127,11 @@ def install_moderation(app, store, identify, event=None):
             if not pack:
                 raise HTTPException(404, "Award not found")
             settle_before_correction(db, event, player)
+            if event and event.get("dual"):
+                effects = team_actions.impact(db,event,packs=[pack_id])
+                if body.impact is not None and body.impact != effects:
+                    raise HTTPException(409,"Team inventory changed. Review the award again.")
+                team_actions.correct(db,event,player,"Award "+pack_id+": "+body.reason,effects)
             now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
             result = db.execute("""
                 INSERT INTO award_reversals(packId,actor,teamId,reversedAt,reason)

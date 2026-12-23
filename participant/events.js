@@ -8,7 +8,7 @@ function eventBar(){
   bar.hidden=false;
   bar.innerHTML=`<button id="eventsOpen">Events</button>
     ${active&&!active.banned?'<button id="dropsOpen">Drops</button>':''}
-    ${active&&!active.banned&&!active.dual?'<button id="leagueOpen">League</button>':''}
+    ${active&&!active.banned&&(!active.dual||active.submitted||user.eventOrganizer)?'<button id="leagueOpen">League</button>':''}
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
     ${active?.spotlight?'<span>Spotlight · '+esc(active.spotlight.join(' + '))+'</span>':''}
     ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
@@ -75,7 +75,7 @@ function createEvent(){
       <option value="dual">Two packs · automatic team credit</option>
       <option value="legacy">Shared copies · league rehearsal</option>
     </select></label>
-    <p>Two-pack events use experimental boss rewards. Players open their own copies. Trading, reforging and hands are unavailable. This choice is permanent.</p>
+    <p>Two-pack events use experimental boss rewards. Players open their own copies. Captains trade and reforge team cards. Hand reservations are unscored. This choice is permanent.</p>
     <label>Registration questions (optional)<textarea name="questions" rows="4" placeholder="One question per line"></textarea></label>
     <p>Each line adds a required text answer. Leave blank for one-click confirmation.</p>
     <button class="gold">Publish competition</button></form>

@@ -57,10 +57,11 @@ async function leaguePanel(state = null) {
       </article>`;
   }).join('');
   show(`<section class="review league">${title}
-    <p>${esc(league.team || 'Organiser')} · ${league.round ? 'Round '+league.round+' closes '+utc(league.deadline) : 'Outside play window'}
+    <p>${esc(league.team || (league.registered?'Awaiting team':'Organiser'))} · ${league.round ? 'Round '+league.round+' closes '+utc(league.deadline) : 'Outside play window'}
     <button id="reloadLeague">Refresh</button></p>
-    ${league.round && league.team ? '<button id="openForge" class="gold">⚒ Reforge my cards</button>' : ''}
-    <h3>Blind poker</h3>
+    ${league.round && (league.team || league.registered) ? '<button id="openForge" class="gold">⚒ Reforge my cards</button>' : ''}
+    ${canPlay && league.dual ? '<button id="teamForge" class="gold">⚒ Reforge team cards</button>' : ''}
+    ${league.dual ? '<p>Personal upgrades only affect your binder. Captains share team cards and trade tokens.</p><h3>Practice hand · unscored</h3><p>Submitted cards stay reserved until withdrawal or round close.</p>' : '<h3>Blind poker</h3>'}
     <p>Last played · ${hand(league.previous)}</p><p>Submitted · ${hand(league.hand)}</p>
     ${canPlay ? `<div class="slots" id="picks"></div>
       <p role="status" id="evaluation"></p>
@@ -69,25 +70,28 @@ async function leaguePanel(state = null) {
     <h3>Team cards · ${league.cards.length}</h3>
     <input id="findCard" aria-label="Filter cards" placeholder="Search material, rank or number">
     <div id="pool"></div>
-    <h3>Exchange · ${league.tokens} tokens available</h3>
+    <h3>Exchange · ${league.tokens} ${league.tokens===1?'token':'tokens'} available</h3>
     ${canPlay && available.length && league.teams.length > 1 ? `
-      <p>Offers expire at round close. One token per team. Cooldowns follow each copy. Requested designs may be fulfilled with a reforged copy.</p>
+      <p>Offers expire at round close. One token per team. The offer holds your token and card until resolved. Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
       <label>Give<select id="give">${options(available.map(own))}</select></label>
       <label>Request<select id="want">${options(cards.map(c=>[c.id,name(c.id)]))}</select></label>
       <button id="sendOffer">Reserve and offer</button>` : ''}
     ${exchange || '<p>No offers yet.</p>'}
+    ${league.dual ? '<p>See Hiscores for current binder standings.</p>' : `
     <h3>Standings</h3>
     <table><thead><tr><th>Team</th><th>Poker</th><th>Unique</th><th>Total</th></tr></thead>
     <tbody>${league.standings.map(s=>`<tr><td>${esc(s.team)}</td><td>${s.poker}</td><td>${s.unique}</td><td>${s.total}</td></tr>`).join('')}</tbody></table>
-    <details><summary>Round history</summary>${league.history.map(h=>`<p>R${h.round} · ${esc(h.team)} +${h.points}<br>${hand(h)}</p>`).join('')}</details>
+    <details><summary>Round history</summary>${league.history.map(h=>`<p>R${h.round} · ${esc(h.team)} +${h.points}<br>${hand(h)}</p>`).join('')}</details>`}
     <details><summary>Event rules</summary><pre>${esc(JSON.stringify(league.rules,null,2))}</pre></details>
     ${league.admin ? `<details><summary>Organiser controls</summary>
       ${Object.entries(league.roster).map(([id,t])=>`<p>${esc(t)} · ${esc(league.names[id] || id)}
       <button data-role="${esc(id)}">${league.roles[id]?'Revoke':'Appoint captain'}</button></p>`).join('')}
       ${Object.entries(league.submissions).map(([team,h])=>`<p>${esc(team)} · ${hand(h)}</p>`).join('')}</details>` : ''}
     </section>`);
-  if ($('openForge')) $('openForge').onclick = () => forgePanel(league, event, designs, name);
+  if ($('openForge')) $('openForge').onclick = () =>
+    forgePanel(league.dual ? {...league, cards:league.personal} : league, event, designs, name);
+  if ($('teamForge')) $('teamForge').onclick = () => forgePanel(league, event, designs, name, 'team');
   $('reloadLeague').onclick = () => run(() => leaguePanel());
   detail.querySelectorAll('[data-role]').forEach(b => b.onclick = () =>
     runCommand('role', {player:b.dataset.role, grant:!league.roles[b.dataset.role]}));

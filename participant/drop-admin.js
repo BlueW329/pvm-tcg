@@ -71,7 +71,7 @@ async function batchPreview(body,eventName,root=detail){
   if(!current())return;
   if(!res.count)return dropAdmin(0,'No eligible records remain.',root);
   const impact=del?`Permanently delete ${s.images} original screenshots and their previews from ${s.submissions} submissions (${(s.bytes/1048576).toFixed(1)} MiB of originals). This cannot be undone. Cards, decisions and hashes remain. Copies in separate backups are unaffected.`:
-    `Revoke ${s.packs} awards verified by ${s.verifier}, including ${s.cards} opened cards across ${s.players} collectors. Undo ${s.trades} trades and issue ${s.compensation} compensation credits. This removes their verifier grant. Admin permissions are unchanged. This cannot be undone.`;
+    `Revoke ${s.packs} awards verified by ${s.verifier}, including ${s.cards} opened cards across ${s.players} collectors. Undo ${s.trades} trades and issue ${s.compensation} compensation credits. ${teamImpact(s.impact)} This removes their verifier grant. Admin permissions are unchanged. This cannot be undone.`;
   dropScreen(del?'Delete original evidence?':'Revoke verified awards?',`
     <p>${esc(eventName)}</p><p class="alert">${esc(impact)}</p>
     <button id="cancelBatch">Cancel and go back</button>

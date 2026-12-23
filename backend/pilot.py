@@ -45,8 +45,9 @@ def configured_app(directory):
                 if db.execute("SELECT 1 FROM paired_events LIMIT 1").fetchone():
                     paired.attach(db,store.path)
                     db.execute("SELECT 1 FROM teamdb.receipts t JOIN teamdb.copies c ON c.pack=t.id LIMIT 1")
+                    db.execute("SELECT 1 FROM teamdb.positions LIMIT 1")
                 if (db.execute("SELECT COUNT(*) FROM card_designs").fetchone()[0]==280
-                        and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 LIMIT 1").fetchone()):
+                        and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 UNION ALL SELECT 1 FROM pending_positions LIMIT 1").fetchone()):
                     return {"ready":True}
         except (sqlite3.Error, ValueError):
             pass
