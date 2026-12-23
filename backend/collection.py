@@ -162,8 +162,14 @@ class Collection:
                     VALUES(?,?,?,?,?,?,?)""",
                     [(uuid4().hex, pack_id, slot, design, player, now, player)
                      for slot, design in enumerate(designs)])
-            return {"pack": self._pack(db, pack_id),
-                    "copies": self._copies(db, "p.id=?", pack_id, history=True)}
+            receipt = self._pack(db, pack_id)
+            copies = self._copies(db, "p.id=?", pack_id, history=True)
+            # Only discovery draws guarantee a promoted fourth slot. Never infer
+            # spotlight from today's rotation or expose private draw paths.
+            if len(copies) == 4 and db.execute(
+                    "SELECT 1 FROM discovery_draws WHERE pack=?", (pack_id,)).fetchone():
+                receipt["spotlight"] = True
+            return {"pack": receipt, "copies": copies}
 
     @staticmethod
     def _copies(db, condition, key, *, history=False):

@@ -213,8 +213,8 @@ td,th{padding:12px 5px}
 #flip .reverse:before{content:'';position:absolute;inset:6%;border:1px solid #c09d64;outline:1px solid #927441;outline-offset:4px}
 #reward{position:relative}
 #close{z-index:5}
-.sealed .result,.sealed h2,.sealed .info,.sealed #flip .card{visibility:hidden}
-.sealed:before{content:'✦   BASE SET   ✦';position:absolute;inset:25px 0 auto;color:var(--gold);letter-spacing:3px;font-size:12px}
+.sealed .result,#reward.sealed h2,.sealed .info,.sealed #flip .card{visibility:hidden}
+#reward.sealed:before{content:'✦   BASE SET   ✦';position:absolute;inset:25px 0 auto;color:var(--gold);letter-spacing:3px;font-size:12px}
 .sealed #flip{outline:none}
 .sealed #flip:focus-visible{outline:2px solid #ffdc92;outline-offset:6px;border-radius:6%}
 .sealed #flip .reverse{transform:none;box-shadow:0 0 32px var(--edge)}
@@ -443,3 +443,85 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
 .league .scoreNote strong { color:var(--gold) }
 .league .historyCards { display:flex; flex-wrap:wrap; gap:5px }
 .league .historyCards span { padding:5px; background:#283140; border-radius:5px; font-size:12px }
+
+/* Pack theatre. The resting state is also the low-power and reduced-motion view. */
+dialog:has(.spread){
+  border-color:#967950;
+  background:radial-gradient(ellipse at 50% 45%,#203958,#101c30 54%,#080f1c);
+  box-shadow:0 28px 90px #000b,inset 0 0 0 5px #0e1624,inset 0 0 0 6px #ceaa6538;
+}
+.spread{--edge:var(--gold);overflow:clip;margin:-10px;padding:12px 0}
+.spread>small,.pullLabel b{font:700 11px/1.5 system-ui;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}
+.spread h2{margin:5px 16px 0;font:700 clamp(20px,4vw,30px)/1.2 var(--serif);overflow-wrap:anywhere}
+.dealTable{position:relative;isolation:isolate;padding:36px 12px 20px}
+.dealTable:before,.dealTable:after{content:'';position:absolute;inset:0;pointer-events:none;z-index:-1}
+.dealTable:before{
+  background:repeating-conic-gradient(from 6deg,#ffda8b10 0deg,transparent 4deg 12deg);
+  mask-image:radial-gradient(ellipse,black,transparent 72%);
+}
+.dealTable:after{
+  background:radial-gradient(circle,#fff6cf 0 1px,transparent 1.5px) 5px 3px/83px 57px,
+    radial-gradient(circle,#95cef9 0 1px,transparent 1.6px) 25px 6px/127px 103px;
+  opacity:.32;mask-image:linear-gradient(transparent,black 15% 85%,transparent)
+}
+.dealTable .foil{position:absolute;inset:0;margin:auto;width:min(42%,165px,32vh);transform:none}
+.pulls{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 2%}
+.pull{position:relative;width:23.5%;max-width:215px;flex:none;padding:0;align-self:start;border-radius:6px}
+.pull:disabled{opacity:1}
+.pullFrame{position:relative;display:block;aspect-ratio:3/4;perspective:850px;container-type:inline-size}
+.pullFrame .card,.pullBack,.blackSleeve{backface-visibility:hidden;inset:1%;border-radius:6%}
+.pullFrame .card{box-shadow:0 5px 14px #0009,0 0 13px color-mix(in srgb,var(--edge) 32%,transparent)}
+.pull:hover:enabled .card{--shine:55%;outline:1px solid var(--edge)}
+.pullBack,.blackSleeve{position:absolute}
+.pullBack{display:grid;place-items:center;transform:rotateY(180deg);border:3px double #ddbc80;
+  background:radial-gradient(ellipse,#26608188,transparent 68%),repeating-linear-gradient(45deg,#0d192d 0 5px,#1a2e45 6px 7px);
+  box-shadow:inset 0 0 0 5px #101e30,inset 0 0 0 6px #9f8149,0 5px 12px #0008;color:#ffe4a0}
+.pullBack .crest{width:53%;font-size:38cqw}
+.pullLabel{display:block;color:var(--edge);font-size:clamp(12px,2.4vw,15px);font-weight:650;margin-top:8px}
+.pullLabel b{position:absolute;inset:-22px 0 auto;letter-spacing:.09em}
+.promoted .pullBack,.promoted .card{outline:2px solid #ffdc8d;outline-offset:3px;box-shadow:0 0 26px #e9a44388}
+.blackSleeve{background:linear-gradient(125deg,#0c0d10,#030406 72%) padding-box,
+  linear-gradient(125deg,#33354a,#afdbe3,#cf94cf,#282333 36%,#151824 76%,#739598) border-box;
+  border:1px solid transparent;box-shadow:0 6px 22px #000}
+.blackSleeve:after{content:'';position:absolute;inset:0;background:linear-gradient(118deg,transparent 13%,#9afaff09 20%,#ffaaf509 23%,transparent 31%)}
+.spreadResult{color:#c0ccdb;font-size:14px;max-width:46ch;margin:0 auto 15px}
+.spread:has(.veiled) .spreadResult{font:italic 16px/1.4 Georgia,serif;color:#e5d6ef}
+.spreadActions{position:relative;display:flex;align-items:center;gap:10px;justify-content:center;flex-wrap:wrap;min-height:44px}
+.spreadActions button:not(.gold){min-height:44px;padding:6px 10px;color:var(--gold);text-decoration:underline;text-underline-offset:4px}
+.dealing .spreadResult{visibility:hidden}
+.dealing .spreadActions button:not(#skipDeal){display:none}
+@media(max-width:620px){
+  .pull{width:45%;max-width:min(36vw,22dvh)}
+  .pulls{gap:30px 6%}
+  .dealTable{padding:18px 4px 14px}
+  .pullLabel b{font-size:10px;inset:-20px 0 auto}
+  .spread>small{font-size:10px;letter-spacing:.1em}
+}
+@media(prefers-reduced-motion:no-preference){
+  .dealing .pull{animation:dealOut .63s var(--deal) cubic-bezier(.16,.76,.35,1) both}
+  .dealing .pullBack{animation:turnback .65s var(--turn) both}
+  .dealing .card{animation:turnface .65s var(--turn) both,halo .95s calc(var(--turn) + .21s)}
+  .dealing .card:after{animation:shine .75s calc(var(--turn) + .28s) both}
+  .dealing .pullLabel{animation:invite .32s calc(var(--turn) + .45s) both}
+  .dealing .pull:last-child .pullLabel{animation-delay:calc(var(--turn) + .85s)}
+  .dealing .sparks{display:block;position:absolute;inset:0;pointer-events:none}
+  .dealing .sparks i{animation-delay:calc(var(--turn) + .3s);background:var(--edge)}
+  .dealing .promoted .pullFrame{animation:ascend 1.25s calc(var(--turn) - .55s) both}
+  .dealing .veiled .pullBack{animation:denied .72s var(--turn) both}
+  .dealing .blackSleeve{animation:fallDark .72s var(--turn) both}
+  .dealing .veiled .sparks{animation:fallDark .3s calc(var(--turn) + .35s) reverse both}
+  .dealing .veiled .sparks i{animation-delay:var(--turn);background:#bbffff}
+}
+@keyframes dealOut{
+  from{opacity:0;transform:translateX(var(--offset)) scale(.63) rotate(-12deg)}
+  30%{opacity:1}80%{transform:translateY(-4%) rotate(2deg)}to{opacity:1;transform:none}
+}
+@keyframes ascend{
+  0%,100%{transform:none}
+  52%{transform:translateY(-5%) scale(1.05);filter:drop-shadow(0 0 12px var(--edge)) brightness(1.4)}
+}
+@keyframes denied{
+  from{transform:none}47%{transform:rotateY(79deg);filter:brightness(2)}
+  58%{transform:rotateY(62deg)}75%{transform:rotateY(90deg)}to{transform:rotateY(180deg)}
+}
+@keyframes fallDark{0%,74%{opacity:0}75%,100%{opacity:1}}

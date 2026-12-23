@@ -6,6 +6,19 @@ function packFoil(subtitle='BASE SET'){
     <span class="pouch"><span class="crest">✦</span>PvM TCG<small>${esc(subtitle)}</small></span>
     <span class="seal"></span><span class="seam"></span></span>`;
 }
+function packSparks(sparkCount){
+  const particles=document.createElement('span');
+  particles.className='sparks';
+  particles.setAttribute('aria-hidden','true');
+
+  for(let i=0;i<sparkCount;i++){
+    const spark=document.createElement('i');
+    spark.style.setProperty('--angle',Math.round(i*(360/sparkCount))+'deg');
+    spark.style.setProperty('--radius',(52+(i*19)%38)+'cqw');
+    particles.append(spark);
+  }
+  return particles;
+}
 function stageReveal(flip,c){
   if(!motion())return;
   const scene=$('reward');
@@ -19,16 +32,7 @@ function stageReveal(flip,c){
   flip.insertAdjacentHTML('beforeend',packFoil());
   const prompt=$('reveal');
   prompt.hidden=false;
-  const particles=document.createElement('span');
-  particles.className='sparks';
-  particles.setAttribute('aria-hidden','true');
-  const sparkCount=c.deck==='Prismatic'?32:c.deck==='Dragon'?26:20;
-  for(let i=0;i<sparkCount;i++){
-    const spark=document.createElement('i');
-    spark.style.setProperty('--angle',Math.round(i*(360/sparkCount))+'deg');
-    spark.style.setProperty('--radius',(52+(i*19)%38)+'cqw');
-    particles.append(spark);
-  }
+  const particles=packSparks(c.deck==='Prismatic'?32:c.deck==='Dragon'?26:20);
   flip.append(particles);
   function reveal(skip){
     if(!scene.classList.contains('sealed'))return;
@@ -52,15 +56,7 @@ async function openPackAndInspect(pack){
   const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
   await refresh();
   if(result.copies.length>1){
-    const rewards=result.copies.map(copy=>cards.find(card=>card.id===copy.designId));
-    show(`<section class="review"><small>PACK OPENED</small><h2>${rewards.length} cards</h2>
-      ${rewards.map((c,i)=>`<p><button data-reward="${i}">${esc(c.deck)} · ${esc(c.rank)}${esc(c.symbol)} · ${esc(c.name)}</button></p>`).join('')}
-      ${data.packs.length?'<button id="openNext" class="gold">Open next pack</button>':''}</section>`);
-    detail.querySelectorAll('[data-reward]').forEach(button=>button.onclick=()=>{
-      const i=button.dataset.reward;
-      inspect(rewards[i],data.personal,true,result.copies[i].id);
-    });
-    if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
+    showSpread(result);
     return;
   }
   const c=cards.find(x=>x.id===result.copies[0].designId);
@@ -117,4 +113,80 @@ function packs(){
       await openPackAndInspect(pack);
     }finally{btn.disabled=false;btn.textContent='Open pack'}
   }));
+}
+
+// A replay or a return from inspection reuses this receipt without another open.
+function showSpread(result,animate=motion(),focusIndex=0){
+  const {copies,pack}=result;
+  const rewards=copies.map(copy=>cards.find(c=>c.id===copy.designId));
+  const spotlight=pack.spotlight===true;
+  const veil=spotlight&&rewards[3]?.deck==='Prismatic';
+  const deal=rewards.map((c,i)=>{
+    const special=spotlight&&i===3, black=special&&veil;
+    const turn=1650+Math.min(i,5)*340+(special?590:0);
+    const tier=black?'Prismatic':c.deck;
+    const label=black?'Sealed':c.rank+c.symbol+' · '+tier;
+    return `<button class="pull ${tier}${special?' promoted':''}${black?' veiled':''}"
+        data-reward="${i}" style="--deal:${1000+Math.min(i,5)*85}ms;--turn:${turn}ms;--offset:${(rewards.length-1-2*i)*54}%"
+        ${black?'disabled':''}>
+      <span class="pullFrame">
+        <span class="pullBack" aria-hidden="true"><span class="crest">✦</span></span>
+        ${black?'<span class="blackSleeve"></span>':art(c,1,'front')}
+      </span>
+      <span class="pullLabel">${special?'<b>✦ Spotlight</b>':''}${esc(label)}</span>
+    </button>`;
+  }).join('');
+  show(`<section class="spread${animate?' dealing sealed':''}">
+    <small>✦ &nbsp; ${spotlight?'Spotlight pack':'Pack opened'} &nbsp; ✦</small>
+    <h2>${esc(pack.encounter||copies[0].source||'Base set')}</h2>
+    <div class="dealTable">
+      <div class="pulls" ${animate?'inert':''}>${deal}</div>
+      ${animate?packFoil(spotlight?'SPOTLIGHT':'BASE SET'):''}
+    </div>
+    <div class="spreadResult" role="status">${veil?'Something stirs beyond the veil. It does not yet deem you worthy of an audience.':'Choose a card to inspect it.'}</div>
+    <div class="spreadActions">
+      ${animate?'<button id="skipDeal">Skip animation</button>':''}
+      ${data.packs.length?`<button id="openNext" class="gold">Open next pack (${data.packs.length})</button>`:'<button class="gold" id="finishDeal">Done</button>'}
+      <button id="replayDeal">Replay</button>
+    </div></section>`,true);
+  const scene=detail.querySelector('.spread');
+  if(!scene)return;
+  const pulls=[...scene.querySelectorAll('[data-reward]')];
+  pulls.forEach((button,i)=>{
+    if(animate)button.querySelector('.pullFrame').append(packSparks(i===3&&spotlight?28:12));
+    if(button.disabled)return;
+    button.onclick=()=>{
+      inspect(rewards[i],data.personal,true,copies[i].id,true);
+      const back=document.createElement('button');
+      back.textContent='← Back to pack';
+      back.id='backToPack';
+      back.onclick=()=>showSpread(result,false,i);
+      detail.querySelector('.revealActions').prepend(back);
+      $('flip')?.focus({preventScroll:true});
+    };
+  });
+  if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
+  if($('finishDeal'))$('finishDeal').onclick=()=>modal.close();
+  $('replayDeal').hidden=!motion();
+  $('replayDeal').onclick=()=>showSpread(result);
+  const focusCard=()=>pulls[focusIndex].focus({preventScroll:true});
+  if(!animate){focusCard();return}
+  const skip=$('skipDeal');
+  function finish(){
+    if(!scene.isConnected||!scene.classList.contains('dealing'))return;
+    const refocus=document.activeElement===skip;
+    scene.classList.remove('dealing','sealed');
+    scene.querySelector('.pulls').inert=false;
+    scene.querySelectorAll('.foil,.sparks').forEach(el=>el.remove());
+    $('replayDeal').hidden=!motion();
+    skip.remove();
+    if(refocus)focusCard();
+  }
+  skip.onclick=finish;
+  skip.focus({preventScroll:true});
+  // Cancel also handles a change to reduced motion during the reveal.
+  const last=pulls.at(-1).querySelector('.pullLabel');
+  const animation=last.getAnimations()[0];
+  if(animation)animation.finished.then(finish,finish);
+  else finish();
 }

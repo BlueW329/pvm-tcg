@@ -42,7 +42,7 @@ function inspectorPanel(){
     if(uid)inspectUID($('copyResult'),uid);
   };
 }
-function inspect(c,copies,reveal=false,uid=null){
+function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
   const remaining=data?.packs?.length||0;
@@ -81,7 +81,7 @@ function inspect(c,copies,reveal=false,uid=null){
     select(index>=0?index:reveal?found.length-1:0);
     rows.forEach((b,i)=>b.onclick=()=>select(i));
   }
-  if(reveal&&flip)stageReveal(flip,c);
+  if(reveal&&flip&&!fromSpread)stageReveal(flip,c);
   if(reveal){
     $('find').onclick=()=>{
       if(eventOnly&&!personalCopies().get(c.id)?.some(copy=>copy.id===uid))eventOnly=false;

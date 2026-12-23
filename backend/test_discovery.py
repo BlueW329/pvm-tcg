@@ -100,7 +100,10 @@ class Awards(TestCase):
         self.clock.return_value = "2090-01-02T12:00:00Z"
         for ts, tier in [(when, 1), (self.event["start"], 5)]:
             pack = self.earn(occurredAt=ts)
-            copies = self.store.open_pack(self.pid, pack)["copies"]
+            opened = self.store.open_pack(self.pid, pack)
+            self.assertTrue(opened["pack"]["spotlight"])
+            self.assertEqual(opened, self.store.open_pack(self.pid, pack))
+            copies = opened["copies"]
             self.assertEqual(len(copies), 4)
             self.assertEqual(FACES[copies[3]["designId"]][2], tier)
         self.assertEqual([a["revision"] for a in self.audit()], [1,0])

@@ -602,6 +602,36 @@ def check_pilot(browser,tmp):
                 expect(player.locator(".competitionBoard")).to_contain_text("Positions only")
                 expect(player.locator(".scoreRow:not(.mine) strong")).to_have_text("Hidden")
                 print("PASS website visibility, blind submission, Joker scoring and public reveal")
+                player.click('[data-nav="packs"]')
+                # Refresh after the second award. Earlier pilot packs remain in the inbox.
+                player.click("#refresh")
+                expect(player.locator('[data-open]')).to_have_count(10)
+                opens=[]
+                player.on("request",lambda req: opens.append(req.url) if req.url.endswith("/open") else None)
+                player.locator('[data-open]').nth(-2).click()
+                expect(player.locator('.spread .card')).to_have_count(3)
+                expect(player.locator('#skipDeal')).to_have_count(0)
+                player.click('[data-reward="1"]')
+                index=player.locator('.history [data-copy]').count()-2
+                expect(player.locator('.history [aria-pressed=true]')).to_have_attribute("data-copy",str(index))
+                player.click('#backToPack')
+                fits(player)
+                player.click('#close')
+                player.emulate_media(reduced_motion="no-preference")
+                player.locator('[data-open]').last.click()
+                expect(player.locator('.dealing .pullBack')).to_have_count(4)
+                player.click('#skipDeal')
+                expect(player.locator('.promoted .blackSleeve')).to_be_visible()
+                expect(player.locator('.promoted .card')).to_have_count(0)
+                expect(player.locator('.spread .card')).to_have_count(3)
+                fits(player)
+                player.click('#replayDeal')
+                expect(player.locator('#skipDeal')).to_be_visible()
+                expect(player.locator('#openNext')).to_be_visible(timeout=7500)
+                expect(player.locator('.spreadResult')).to_contain_text("beyond the veil")
+                assert len(opens)==2,opens
+                player.click('#close')
+                print("PASS paired spread, duplicate inspection, spotlight sleeve, skip and local replay")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:
