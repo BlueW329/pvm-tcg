@@ -16,7 +16,13 @@ Start with the [delivery plan](docs/roadmap.md) and [one-drop example](tests/fix
 
 ## Participant website
 
-Follow the [server setup](backend/README.md) and open [PvM TCG](http://127.0.0.1:8001/) for the account-backed site. Configure Discord and sign in and verify a simulated character using the operator command. For a quick tour without accounts, visit [the sample binder](http://127.0.0.1:8001/participant/index.html). Its five practice packs and leaderboard are isolated from the database.
+Follow the [server setup](backend/README.md) and open [PvM TCG](http://127.0.0.1:8001/) for the account-backed site. Configure Discord and sign in and verify a simulated character using the operator command. For a quick tour without accounts, visit [the practice event](http://127.0.0.1:8001/participant/index.html). It saves simulated play in your browser and never calls the account API. Open **Guide** for a tour. The pilot keeps this demo route disabled.
+
+1. Approve the sample in **Drops**. Open the first spotlight pack in **Packs** and tap the sealed sleeve. Inspect any ordinary card to see its finish.
+2. In **League**, try a trade, reforge a set or submit a suggested hand. Organiser controls can end a practice round, publish scores and release Jokers. Return to the Emporium after release.
+3. Switch between **All events** and **This event** in My binder. Previously opened single-card practice rewards stay in the older collection.
+
+The demo uses scripted rewards and one simulated incoming offer. Outgoing offers can be cancelled or expire at round end. Use the account-backed site for registration, screenshot review, live trading, private reward settings and moderation.
 
 Switch decks, drag horizontally, swipe, use arrow keys or tap the page buttons. Select a card to inspect it and tap again to flip. A narrow viewport shows one nine-pocket sheet. A wide viewport shows two. Low power and reduced motion skip the animated turn. Profile → Reset preview restores the practice packs.
 

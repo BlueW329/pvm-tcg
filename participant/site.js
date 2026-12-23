@@ -54,7 +54,7 @@ window.addEventListener('popstate',()=>{
   suppressHash=false;
 });
 narrow.onchange=()=>{if($('book')){page=narrow.matches?page*2:Math.floor(page/2);binder()}};
-$('mode').textContent=demo?'Preview · Sample data':pilot?'Private pilot · Test cards only':'PvM TCG · Local server';
+$('mode').textContent=demo?'Practice event · Saved in this browser':pilot?'Private pilot · Test cards only':'PvM TCG · Local server';
 async function loadCatalogue(){
   const r=await fetch('/data/base-set.json',{cache:'no-store'});
   if(!r.ok)throw Error('Catalogue unavailable');
@@ -64,7 +64,7 @@ async function loadCatalogue(){
 }
 run(async()=>{
   await loadCatalogue();
-  if(demo){preview=await sample(cards);await refresh();return}
+  if(demo){preview=practiceEvent(cards,await sample(cards));await refresh();return}
   const outcome=new URLSearchParams(location.search).get('discord');
   if(discordEnabled&&outcome){
     history.replaceState(null,'',location.pathname+location.hash);

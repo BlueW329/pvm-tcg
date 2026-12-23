@@ -58,6 +58,7 @@ function activeStatusNode(){
   return root.querySelector('#reviewStatus');
 }
 async function api(path,body,blob=false){
+  if(demo)return preview.command(path,body);
   // Let fetch supply the multipart boundary for screenshots. Download private
   // images through this same helper so session and event headers travel with them.
   const multipart=body instanceof FormData;
@@ -176,6 +177,7 @@ async function draw(){
 // Do not call run() inside dropsMain(): refresh() already holds the busy lock,
 // so re-entering run() would silently skip loading and leave the placeholder stuck.
 async function dropsMain(){
+  if(demo)return practiceDrops();
   if(!hasDropsTab()){go('personal');return}
   main.innerHTML=heading()+`<div id="dropsWorkspace" class="panel workspacePanel"><p>Loading event drops…</p></div>`;
   const host=$('dropsWorkspace');
@@ -200,7 +202,11 @@ async function refresh(existingUser=null,options={}){
   const firstLoad=!data;
   if(demo){
     data=preview.snapshot();
-    dropBadge=0;
+    eventList=[data.scores.event];
+    selectedEvent=eventList[0].id;
+    if(firstLoad&&Object.hasOwn(viewRegistry(),location.hash.slice(1)))section=location.hash.slice(1);
+    dropBadge=data.approved?0:1;
+    practiceBar();
   }else{
     await loadEvents();
     const hiscorePath=section==='scores'?'hiscores':'hiscores?background=true';

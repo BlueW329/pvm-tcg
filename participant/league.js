@@ -61,7 +61,7 @@ async function leaguePanel(state = null, spoilers = false) {
     }
   });
   const title = `<small>EXPERIMENTAL · ${esc(eventList.find(e => e.id === event)?.name)}</small>
-    <h2>Team league</h2><p id="leagueMessage" role="alert"></p>`;
+    <h2>Team league</h2>${demo?'<p>Practice only · Use organiser controls to end a round, reveal scores or release the Jokers. Try the incoming offer below. Outgoing offers expire at round end.</p>':''}<p id="leagueMessage" role="alert"></p>`;
   if (!league.enabled) {
     show(`<section class="review league">${title}${league.admin ? `
       <p>Enable once for this event. Only new qualifying rewards enter the league.
@@ -121,7 +121,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     ${canPlay && league.dual ? '<button id="teamForge" class="gold">⚒ Reforge team cards</button>' : ''}
     ${league.scored ? `
       ${league.admin?'<details><summary>Organiser controls</summary>'+leagueControls(league)+'</details>':''}
-      ${competitiveBoard(league.standings,league.visibility,league.admin)}
+      ${competitiveBoard(league.standings,league.visibility,league.admin&&!demo)}
       ${leagueHistory(league,name)}
       <h3>Blind poker</h3>
       <p>Five cards · lowest ordinary tier sets points. ${league.rules.exhaustAll?'Each team copy plays once per event. Spent copies keep binder points but cannot be traded or reforged.':'Played copies rest next round. Each Joker can play once.'} Edit until the deadline.</p>` :
@@ -160,7 +160,7 @@ Full binders · ${league.rules.bonuses.join(' / ')}
 First Joker · +${league.rules.joker}
 
 Bronze hands · high card through royal flush score 1–10. Five of a kind scores 14. Add 4 per tier above Bronze. One Joker maximum.` : esc(JSON.stringify(league.rules,null,2))}</pre></details>
-    ${league.admin ? `<details><summary>${league.scored?"Captain assignments":"Organiser controls"}</summary>
+    ${league.admin && !demo ? `<details><summary>${league.scored?"Captain assignments":"Organiser controls"}</summary>
       ${Object.entries(league.roster).map(([id,t])=>`<p>${esc(t)} · ${esc(league.names[id] || id)}
       <button data-role="${esc(id)}">${league.roles[id]?'Revoke':'Appoint captain'}</button></p>`).join('')}
       ${Object.entries(league.submissions).map(([team,h])=>`<p>${esc(team)} · ${hand(h)}</p>`).join('')}</details>` : ''}
@@ -190,7 +190,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     run(() => leaguePanel(null, !league.spoilers));
   };
   if ($('releaseJokers')) $('releaseJokers').onclick = () => {
-    const reason = prompt('Audit reason for releasing all sealed Prismatic Jokers in this event:', 'Official Joker reveal');
+    const reason = demo ? (confirm('Release the practice Jokers and celebrate in the Emporium?')?'Preview':null) : prompt('Audit reason for releasing all sealed Prismatic Jokers in this event:', 'Official Joker reveal');
     if (!reason || !reason.trim()) return;
     run(async () => {
       await api('events/' + encodeURIComponent(event) + '/release-jokers', {reason: reason.trim()});
@@ -283,7 +283,7 @@ function leagueControls(league) {
     <label><input id="showBreakdown" type="checkbox" ${visibility.breakdown?'checked':''}> Include breakdowns with full scores</label>
     <p>Teams always see their own points. Settled hands are public in every mode.</p>
     <button id="applyBoard">Apply visibility</button>
-    <button id="settleHands">Settle closed rounds</button>
+    ${demo ? (league.round?'<button id="settleHands">End practice round</button>':'Practice complete') : `<button id="settleHands">Settle closed rounds</button>
     <details><summary>Schedule reward changes</summary>
       <p>Load the private settings already prepared on the server. Use a future UTC time within this event. Earlier drops keep their odds.</p>
       <form id="scheduleOdds">
@@ -292,7 +292,7 @@ function leagueControls(league) {
         <button>Schedule changes</button>
         <p id="revisionResult" role="status"></p>
       </form>
-    </details>
+    </details>`}
     <details><summary>Visibility log · ${changes.length}</summary>${changes.map(c=>
       `<p>${utc(c.created)} · ${esc(names[c.actor]||c.actor)} · ${esc(c.mode)}${c.breakdown?' + breakdown':''}</p>`).join('')}</details>
     <p>Fixed for this event · ${rules.tokens} tokens daily, cap ${rules.cap}, refunds last ${rules.refundHours}h. ${rules.exhaustAll?'All played copies exhaust for the event.':'One round of cooldown. Each Joker plays once.'}</p>

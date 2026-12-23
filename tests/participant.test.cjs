@@ -10,7 +10,7 @@ vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 const MODULES=[
   'model.js','finishes.js','navigation.js','binder.js','inspect.js','goblin-art.js','emporium.js','packs.js',
-  'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','site.js'
+  'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','preview.js','site.js'
 ];
 test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
   const html=file('index.html');
@@ -336,4 +336,68 @@ test('sealed Jokers count once in trade projections and cannot be offered or pla
   assert.equal(group.ready,0);
   assert.equal(group.trades.size,0);
   assert.equal(context.binderValue(event,new Map(),event.cards.map(c=>c.design)),5);
+});
+
+async function eventFixture(){
+  const env={...scope};
+  vm.runInNewContext("const decks=['Bronze','Steel','Mithril','Rune','Dragon','Prismatic'];"+file('finishes.js')+file('league.js')+file('preview.js'),env);
+  return env.practiceEvent(cards,await scope.sample(cards));
+}
+test('practice approvals credit separate copies, preserve spoilers and reveal without rerolling',async()=>{
+  storage.clear();
+  const demo=await eventFixture();
+  const before=demo.snapshot();
+  assert.equal(before.teamMeta.hiddenCount,11);
+  demo.approve();
+  demo.approve();
+  assert.equal(demo.snapshot().teamMeta.hiddenCount,14);
+  const approved=demo.snapshot();
+  assert.equal(approved.scores.teams.find(r=>r.mine).total,before.scores.teams.find(r=>r.mine).total+9);
+  const inbox=approved.packs;
+  assert.deepEqual([...inbox.map(p=>p.count)],[4,3,4,3]);
+  const all=demo.command('league?spoilers=true');
+  const sealed=all.cards.find(c=>c.sealed);
+  assert.equal(sealed.design,'joker-sealed');
+  const result=demo.open(inbox[0].id);
+  assert.ok(result.pack.spotlight);
+  assert.equal(result.copies[3].sealed,true);
+  assert.deepEqual(demo.open(inbox[0].id),result);
+  const opened=demo.snapshot();
+  assert.equal(opened.personal.length,before.personal.length+4);
+  assert.equal(opened.team.length,before.team.length+4);
+  assert.equal(opened.scores.teams.find(r=>r.mine).total,approved.scores.teams.find(r=>r.mine).total);
+  assert.notEqual(opened.team.at(-1).id,opened.personal.at(-1).id);
+  demo.command('events/practice/release-jokers',{});
+  const restored=await eventFixture();
+  assert.equal(restored.snapshot().personal.at(-1).designId,'base-261');
+  assert.equal(restored.snapshot().personal.at(-1).id,result.copies[3].id);
+  const {suggestedHand}=restored.command('league');
+  assert.equal(suggestedHand.value,14);
+  restored.command('league',{action:'submit',ids:suggestedHand.ids});
+  const settled=restored.command('league',{action:'settle'});
+  assert.equal(settled.cards.filter(c=>c.exhausted).length,5);
+  assert.equal(settled.history[0].points,14);
+  assert.throws(()=>restored.command('league',{action:'submit',ids:suggestedHand.ids}));
+  assert.ok(!restored.snapshot().personal.some(c=>c.exhausted));
+  assert.throws(()=>restored.command('competition/admin'));
+});
+test('practice reforge, trade and score reveal stay in their own inventories',async()=>{
+  storage.clear();
+  const demo=await eventFixture();
+  const initial=demo.command('league');
+  const set=list=>list.filter(c=>c.design==='base-005').map(c=>c.id);
+  const personal=demo.command('league',{action:'reforge',inventory:'personal',recipe:'targeted',ids:set(initial.personal)});
+  assert.equal(personal.receipt.design,'base-057');
+  assert.equal(set(personal.cards).length,3);
+  assert.equal(set(personal.personal).length,0);
+  const payment=set(personal.cards)[0];
+  const traded=demo.command('league',{action:'accept',offer:1,ids:[payment]});
+  assert.equal(traded.tokens,2);
+  assert.equal(set(traded.cards).length,2);
+  assert.equal(traded.standings.find(r=>!r.mine).total,null);
+  demo.command('league',{action:'visibility',mode:'full',breakdown:true});
+  assert.equal(demo.snapshot().scores.teams.find(r=>!r.mine).total,105);
+  demo.reset();
+  assert.equal(demo.command('league').tokens,3);
+  assert.equal(demo.snapshot().scores.visibility.mode,'hidden');
 });

@@ -87,7 +87,8 @@ function packs(){
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
-    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil(p.encounter||'BASE SET')}
+    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil(p.spotlight?'✦ SPOTLIGHT':p.encounter||'BASE SET')}
+    ${p.count?`<small>${p.count} cards${p.spotlight?' · Boosted fourth card':''}</small>`:''}
     ${packOriginLabel(p)}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');

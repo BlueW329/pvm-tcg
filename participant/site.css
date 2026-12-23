@@ -114,7 +114,9 @@ dialog::backdrop{background:#03060dd9;backdrop-filter:blur(3px)}
 .secondaryBtn:hover:enabled{border-color:var(--gold);background:#1a2b40}
 .revealActions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:6px}
 .packs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:18px}
-.packOrigin{display:block;color:#ffe6b8;font-size:15px;margin:10px 0 2px;overflow-wrap:anywhere}
+.packs article{display:flex;flex-direction:column;align-items:center;min-width:0}
+.packs article [data-open]{margin-top:auto}
+.packOrigin{display:block;max-width:100%;color:#ffe6b8;font-size:15px;margin:10px 0 2px;overflow-wrap:anywhere}
 .packVerifier{display:block;color:#9ab2c9;letter-spacing:.4px;font-size:12px;font-weight:500;margin-bottom:-4px}
 .empty{font-size:58px;color:var(--gold)}
 p{color:#becada;font-size:14px}
@@ -642,3 +644,20 @@ dialog:has(.spread){
 .spreadCard strong{font-size:13px;color:var(--edge)}
 .spreadCard>span:not(.spreadPreview){font-size:12px;color:#dce6f2;overflow-wrap:anywhere}
 .spreadFinish{font-size:10px;letter-spacing:.6px;color:#d6be92}
+
+/* The practice event uses the same compact header as the account-backed site. */
+html[data-mode="demo"] #eventBar:not([hidden]){
+  flex-wrap:wrap;padding:12px 4%;gap:10px;
+  background:linear-gradient(100deg,#111d2b,#211d33 56%,#111d2b);
+  border-block:1px solid #73603e;
+}
+.practiceIdentity{display:grid;gap:2px}
+.practiceIdentity small{color:var(--gold);letter-spacing:.13em;font-size:10px}
+.practiceIdentity strong{font:700 17px var(--serif)}
+.practiceSpot{color:#dfc5ff;padding:0 12px}
+@media(max-width:720px){
+  html[data-mode="demo"] #eventBar .practiceSpot{order:3;flex:0 0 100%;text-align:center;font-size:12px}
+  .practiceIdentity{flex:1 1 124px}
+  .practiceIdentity strong{font-size:14px}
+  .practiceIdentity small{font-size:9px}
+}

@@ -699,6 +699,59 @@ def check_pilot(browser,tmp):
             thread.join(timeout=5)
 
 
+def check_practice(page, url):
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("request", lambda r: errors.append(r.url) if "/api/v1/" in r.url else None)
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.goto(url + "/participant/index.html")
+    page.click('[data-period="event"]')
+    expect(page.locator(".scopeHint")).to_contain_text("Winter Clan League")
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    page.click('[data-nav="drops"]')
+    page.click("#practiceClaim")
+    expect(page.locator("#practiceClaim")).to_have_text("View packs")
+    page.click("#practiceClaim")
+    expect(page.locator("[data-open]")).to_have_count(4)
+    page.locator("[data-open]").first.click()
+    expect(page.locator(".blackSleeve")).to_be_visible()
+    page.click('[data-reward="0"]')
+    expect(page.locator("#finishBadge")).to_contain_text("Full Art")
+    page.click("#backToPack")
+    expect(page.locator(".blackSleeve")).to_be_visible()
+    page.click("#close")
+    page.reload()
+    expect(page.locator("[data-open]")).to_have_count(3)
+    page.click("#leagueOpen")
+    page.click("#toggleSpoilers")
+    expect(page.locator(".spoilerBox")).to_contain_text("Spoiler view active")
+    page.locator("summary",has_text="Organiser controls").click()
+    page.click("#releaseJokers")
+    expect(page.locator("#detail")).to_contain_text("Prismatic Jokers · Released")
+    page.click("#useSuggested")
+    expect(page.locator("#evaluation")).to_contain_text("Five of a kind")
+    page.click("#playHand")
+    expect(page.locator("#clearHand")).to_be_visible()
+    page.locator("summary",has_text="Organiser controls").click()
+    page.click("#settleHands")
+    expect(page.locator("#pool")).to_contain_text("exhausted")
+    page.click("#close")
+    page.click('main [data-emporium]')
+    expect(page.locator(".geParty")).to_be_visible()
+    page.click(".geClose")
+    page.click("#profile")
+    page.click("#exit")
+    expect(page.locator("#practiceGuide")).to_be_enabled()
+    page.click('[data-nav="packs"]')
+    expect(page.locator("[data-open]")).to_have_count(3)
+    expect(page.locator("main [data-emporium]")).to_contain_text("Parody shop")
+    assert not errors, errors
+    page.close()
+    print("PASS isolated practice event, spotlight, league, union, reset and mobile layout")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         store = Collection(Path(tmp) / "browser.sqlite")
@@ -731,6 +784,7 @@ def main():
         thread.start()
         try:
             browser = pw.chromium.launch(channel="chrome")
+            check_practice(browser.new_page(), url)
             check(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]))
             check_spread(browser.new_page(), "http://127.0.0.1:" + str(sock.getsockname()[1]), store, tmp)
             hero = pack["playerId"]
