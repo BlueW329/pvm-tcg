@@ -234,6 +234,7 @@ def check_discord_and_ban(page, url):
     page.fill("#newEvent [name=start]","2090-01-01T11:00")
     page.fill("#newEvent [name=end]","2090-01-04T11:00")
     expect(page.locator("#newEvent [name=inventory]")).to_have_value("dual")
+    expect(page.locator("#newEvent [name=tokenCap]")).to_have_value("12")
     page.fill("#newEvent textarea","Which role?")
     page.click("#newEvent button")
     page.click("[data-register]")
@@ -524,8 +525,13 @@ def check_pilot(browser,tmp):
                     expect(page.locator("#claimPilot")).to_have_count(0)
                 lead.click("#leagueOpen")
                 lead.locator("summary",has_text="Organiser controls").click()
+                lead.select_option("#boardMode","positions")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click("#applyBoard")
+                expect(lead.locator(".competitionBoard")).to_contain_text("Positions only")
+                lead.locator("summary",has_text="Captain assignments").click()
                 lead.locator("p",has_text="Tester").locator("button[data-role]").click()
-                expect(lead.locator("#reloadLeague")).to_be_enabled()
+                expect(lead.locator("p",has_text="Tester").locator("button[data-role]")).to_have_text("Revoke")
                 player.click("#leagueOpen")
                 player.click("#teamForge")
                 for _ in range(3):
@@ -549,9 +555,12 @@ def check_pilot(browser,tmp):
                 player.click("#close")
                 player.click("#leagueOpen")
                 player.select_option("#want","base-002")
+                player.once("dialog",lambda d:d.accept())
                 player.click("#sendOffer")
-                expect(player.locator("#detail")).to_contain_text("1 token available")
+                expect(player.locator("#detail")).to_contain_text("3 tokens available")
+                expect(player.locator('[data-answer="cancel"]')).to_be_visible()
                 lead.click("#reloadLeague")
+                lead.once("dialog",lambda d:d.accept())
                 lead.click('[data-answer="accept"]')
                 expect(lead.locator("#detail")).to_contain_text("accepted")
                 expect(lead.locator("#pool")).to_contain_text("Reforged")
@@ -560,6 +569,35 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#pool")).not_to_contain_text("Reforged")
                 print("PASS two captains exchange a team upgrade for a natural copy")
                 print("PASS paired credits before personal opening on two reloaded accounts")
+                draw = ["base-001","base-003","base-004","base-261"]
+                with patch("backend.discovery.reward",return_value=(draw, ["native"]*3+["joker"])):
+                    store.accept(dict(drop,sourceId="wild"), evidence="fixture",rule="standard-v1",
+                                 encounter_id="amascut")
+                player.click("#reloadLeague")
+                expect(player.locator("#pool button")).to_have_count(5)
+                for _ in range(5):
+                    player.locator("#pool button:enabled").first.click()
+                expect(player.locator("#evaluation")).to_contain_text("Five of a kind · +14 pts")
+                player.click("#playHand")
+                expect(player.locator("#clearHand")).to_be_visible()
+                with lead.expect_response("**/api/v1/league") as refreshed:
+                    lead.click("#reloadLeague")
+                blind = refreshed.value.json()
+                assert not blind["history"] and not blind["submissions"] and not blind["hand"]
+                expect(lead.locator("#detail")).not_to_contain_text("Five of a kind · +14 pts")
+            with patch("backend.events.now",return_value=paired["end"]):
+                lead.click("#reloadLeague")
+                lead.locator("summary",has_text="Played hands · 1").click()
+                expect(lead.locator("#detail")).to_contain_text("Five of a kind · +14 pts")
+                lead.locator("summary",has_text="Organiser controls").click()
+                lead.click("#settleHands")
+                expect(lead.locator("#settleHands")).not_to_be_visible()
+                player.click("#close")
+                player.click('[data-nav="scores"]')
+                player.click('[data-group="teams"]')
+                expect(player.locator(".competitionBoard")).to_contain_text("Positions only")
+                expect(player.locator(".scoreRow:not(.mine) strong")).to_have_text("Hidden")
+                print("PASS website visibility, blind submission, Joker scoring and public reveal")
             assert not errors,errors
             print("PASS private pilot signup, admin assignment, 320–1280px layout, reduced motion, claim, open, both binders, correction")
         finally:

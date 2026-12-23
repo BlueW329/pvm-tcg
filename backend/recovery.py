@@ -28,7 +28,7 @@ def verify(path):
         required = {
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
-            "discovery_draws", "discovery_revisions", "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
+            "board_changes", "token_spends", "discovery_draws", "discovery_revisions", "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
             "reforges", "forge_inputs", "consumed_cards", "copy_history",
             "leagues", "league_hands", "league_roles", "league_offers", "league_rewards",
             "held_cards", "live_swaps", "team_moves", "events", "registrations", "recovery_requests", "login_changes", "event_moves", "event_teams",
@@ -100,6 +100,14 @@ def verify(path):
                    OR (l.pack IS NOT NULL AND p.openedAt IS NOT NULL AND
                        (c.slot<0 OR json_extract(l.designs,'$['||c.slot||']') IS NOT c.design_id
                         OR json_array_length(l.designs)<>(SELECT count(*) FROM card_copies WHERE packId=p.id)))""",
+            "Invalid trade token ledger": """
+                SELECT 1 FROM team_actions a JOIN leagues l ON l.event=a.event
+                WHERE json_extract(l.rules,'$.scoring')='league-v1' AND a.offer IS NOT NULL AND (
+                    (SELECT count(*) FROM token_spends s WHERE s.action=a.id AND s.team IN (a.src,a.dst))<>2
+                    OR EXISTS (SELECT 1 FROM token_spends s JOIN team_actions prior ON prior.id=s.refund
+                        WHERE s.action=a.id AND (prior.event<>a.event OR prior.undone IS NULL
+                          OR prior.undone>a.created OR prior.id>=a.id OR prior.offer IS NULL
+                          OR s.team NOT IN (prior.src,prior.dst))))""",
             "Invalid discovery receipt": """
                 SELECT 1 FROM paired_awards a JOIN paired_events e ON a.event=e.event
                 JOIN packs p ON p.id=a.personal

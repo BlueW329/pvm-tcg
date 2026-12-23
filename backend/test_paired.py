@@ -115,6 +115,8 @@ class Paired(unittest.TestCase):
     def use_legacy_settings(self):
         from backend.economy import encounter_rules
         with self.store.connect(write=True) as db:
+            db.execute("UPDATE leagues SET rules=? WHERE event=?",
+                       (json.dumps(dict(hours=72,tokens=2)), self.eventId))
             db.execute("UPDATE paired_events SET rules=? WHERE event=?",
                        (json.dumps(encounter_rules()), self.eventId))
 

@@ -14,7 +14,7 @@ MIGRATIONS = (
     "001_collection.sql", "002_pack_earned_at.sql", "003_accounts.sql",
     "004_draw_seeds.sql", "005_catalogue.sql", "006_moderation.sql", "007_fixture_sync.sql",
     "008_discord.sql", "009_competition.sql", "010_ownership.sql", "011_events.sql", "012_evidence.sql", "013_league.sql", "014_reforge.sql",
-    "015_team_moves.sql", "016_paired.sql", "017_team_actions.sql", "018_discovery.sql",
+    "015_team_moves.sql", "016_paired.sql", "017_team_actions.sql", "018_discovery.sql", "019_scoring.sql",
 )
 
 

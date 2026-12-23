@@ -75,17 +75,27 @@ function createEvent(){
       <option value="dual">Two packs · automatic team credit</option>
       <option value="legacy">Shared copies · league rehearsal</option>
     </select></label>
-    <p>Two-pack events use experimental boss rewards. Players open their own copies. Captains trade and reforge team cards. Hand reservations are unscored. This choice is permanent.</p>
+    <fieldset id="tradeSettings"><legend>Team trading</legend>
+      <label>Tokens per day<input type="number" required name="dailyTokens" min="1" max="15" value="3"></label>
+      <label>Ordinary token cap<input type="number" required name="tokenCap" min="1" max="100" value="12"></label>
+      <label>Recovery lifetime in hours<input type="number" required name="refundHours" min="1" max="720" value="72"></label>
+      <p>Fixed at publication. Captains share one balance. Each side pays one token when the trade completes.</p>
+      <p>Binder points and 72-hour hands count. Each Joker can play once. Scores start hidden. Use League → Organiser controls to reveal them.</p>
+    </fieldset>
     <label>Registration questions (optional)<textarea name="questions" rows="4" placeholder="One question per line"></textarea></label>
     <p>Each line adds a required text answer. Leave blank for one-click confirmation.</p>
     <button class="gold">Publish competition</button></form>
     <p id="reviewStatus" role="status"></p></section>`);
+  $('newEvent').elements.inventory.onchange=e=>{
+    $('tradeSettings').disabled=$('tradeSettings').hidden=e.target.value!=='dual';
+  };
   $('newEvent').onsubmit=e=>{
     e.preventDefault();
     const f=new FormData(e.target),date=k=>f.get(k)+':00Z';
     run(async()=>{
       const created=await api('events',{name:f.get('title'),closes:date('closes'),start:date('start'),end:date('end'),
-        dual:f.get('inventory')==='dual',questions:f.get('questions').split('\n').map(s=>s.trim()).filter(Boolean)});
+        ...(f.get('inventory')==='dual'?{dual:true,dailyTokens:Number(f.get('dailyTokens')),
+          tokenCap:Number(f.get('tokenCap')),refundHours:Number(f.get('refundHours'))}:{dual:false}),questions:f.get('questions').split('\n').map(s=>s.trim()).filter(Boolean)});
       selectedEvent=created.id;
       await refresh();await eventsPanel();
     });

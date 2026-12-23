@@ -29,17 +29,45 @@ Use each player's full assignment history within the event. Compare the drop's e
 
 Captains spend shared team tokens and reforge competitive copies. Players can independently reforge their own personal copies for fun. Neither action changes the other inventory. The following correction policy applies during rehearsal.
 
-## Trading and upgrades in two-pack events
+## Scored two-pack events
 
-- **Token budget.** Each team gets two shared tokens at event start and two more each 24 hours. Unspent tokens carry forward. The offer reserves the outgoing copy and one token. Acceptance exchanges the two specified copies and spends one token per team. Cancellation, rejection and expiry release the reservation once. An offer expires at the next 72-hour round boundary or event end, whichever comes first.
-- **Captains.** Any current captain can manage their team’s offers. Removing a grant cancels the departing captain’s open offers and practice hand. A captain who changes teams needs a new grant. Completed exchanges belong to the team.
-- **Upgrades.** Spend three identical natural copies to keep rank and suit, or five natural copies of one material for a random face. Both recipes move up one tier. Bronze through Rune are eligible. A team can trade or reserve a reforged copy. Neither inventory can upgrade it again. Last copies are spendable in this rehearsal. The confirmation lists all selected inputs.
-- **Reservations.** A submitted practice hand reserves its physical copies until replacement, withdrawal or round close. The hand preview uses the existing experimental evaluator. Practice hands award no points. Only one of an offer, a hand or an upgrade can claim the same available copy. The server validates current ownership and reservations inside the write transaction.
+Schema 19 enables Phase 6 for newly published two-pack events. Earlier paired competitions keep their practice hands and original token rules. Shared-copy leagues keep their own rules. Use **Events → Create competition → Two packs** and check the team trading settings before publishing. The website records these settings for the whole event.
+
+### Scoring and visibility
+
+The team score is the current binder value plus the sum of settled hand points. Each distinct material, rank and suit scores once. A duplicate keeps a slot filled if the first copy leaves. Traded and reforged cards count for their current holder. Losing a last copy immediately removes the slot and any affected completion bonus. Reacquiring it restores that value only once.
+
+| Material | Points per slot | Bonus at 52 slots | Royal flush | Five of a kind |
+| --- | ---: | ---: | ---: | ---: |
+| Bronze | 3 | 5 | 10 | 14 |
+| Steel | 4 | 8 | 14 | 18 |
+| Mithril | 5 | 12 | 18 | 22 |
+| Rune | 7 | 16 | 22 | 26 |
+| Dragon | 9 | 25 | 26 | 30 |
+
+Holding any number of Jokers adds five points total, including spent copies. Resolve ties by binder points including bonuses, distinct Dragon slots, distinct Rune slots and best single hand points, in that order. Teams still tied share a place.
+
+**League → Organiser controls** changes visibility on both League and Hiscores. The default hides ranks and totals in alphabetical order. Positions only shows ranks. Full scores publishes totals and can include material and poker breakdowns. Teams always see their own points. Administrators can inspect the complete board and the visibility log. Reveals are manual. In a 14-day competition, reveal at the end of day 9 after round three closes to leave two public rounds. Played hands are public after every deadline even when standings are hidden. Personal hiscores and recent pulls remain available.
+
+### Play and settlement
+
+Appoint captains under **League → Captain assignments**. Each team can edit or withdraw one blind five-card submission until its deadline. Pick distinct physical cards with distinct rank and suit combinations. At most one Joker can substitute a missing face or join all four suits of a rank to make five of a kind. Bronze high card, pair, two pair, three of a kind, straight, flush, full house, four of a kind, straight flush and royal flush score 1–10 respectively. Five of a kind scores 14. Add four points per material level above Bronze using the weakest ordinary card. There is no permanent floor, repeat penalty or placement multiplier.
+
+Rounds last 72 hours from event start, with a shortened final round when needed. Unplayed rounds earn zero. Submitted copies stay reserved. After settlement ordinary copies sit out the next round and a played Joker stays exhausted for the event. During these restrictions the copies retain binder points and cannot be played, traded or reforged. Other copies of the same design remain usable.
+
+Viewing the board projects closed rounds without taking the writer lock. **Settle closed rounds**, the scheduler and subsequent league writes persist results. Repeating settlement is safe. A correction that removes a card from an affected hand releases a pending submission or voids settled points, retaining the played cards in history. Event-end score freezing, appeals and final export are separate stage 7 work.
+
+### Trading and upgrades
+
+- **Token budget.** Teams start with three ordinary tokens and gain three per 24 hours from event start up to twelve by default. Offers reserve only the offered card and expire at round end. Acceptance checks both balances and spends one token from each team in the same transaction. An unfunded offer can be retried while still open.
+- **Recovery tokens.** Each reversed exchange returns one token per side outside the cap. Each credit expires independently after 72 hours by default. The earliest expiry is spent first. There is no player-initiated undo or automatic deadline extension.
+- **Captains.** Any current captain can manage their team’s offers. Removing a grant cancels the departing captain’s open offers and pending hand. A captain who changes teams needs a new grant. Completed exchanges belong to the team.
+- **Upgrades.** Spend three identical natural copies to keep rank and suit, or five natural copies of one material for a random face. Both recipes move up one tier. Bronze through Rune are eligible. A team can trade or reserve a reforged copy. Neither inventory can upgrade it again. The team confirmation shows the score impact and requires explicit approval to spend a last copy. Personal upgrades leave the team score unchanged.
 - **Corrections.** A move removes the contributor’s earlier competitive copies. An invalid award removes both sets of copies. Follow affected team copies through later actions in order. Undo each affected exchange, return valid payments and refund one token to each team. Undo a dependent upgrade, release surviving ingredients and unwind any later exchange of its output. Release affected offers and hands. Independent actions stand. The same rules apply to bans and bulk revocations of verifier approvals. Review the impact in the confirmation and inspect team trades and upgrades in **Competition audit**.
 
 For example, Red upgrades three matching cards and trades the output for Blue’s Dragon. If an ingredient is revoked, Blue gets the Dragon back, Red keeps the two valid ingredients and both teams recover their tokens. If the contributor simply moves, their earlier personal cards and valid personal upgrades stay with them.
 
-These token amounts and correction rules are rehearsal defaults. The material bands, binder points, poker scoring and final settlement remain later roadmap work.
+Run `python -m unittest backend.test_scoring` to exercise the scored event rules, including competing acceptances, refund expiry and blind hand settlement.
 
 ## How to verify
 
@@ -86,7 +114,7 @@ The [settings schema and draw engine](../backend/discovery.py) use these convent
 
 ### Schedule a change
 
-Edit a copy of the active private file, validate with the simulator, then atomically replace the configured file. Editing it alone only affects future events. An authenticated competition administrator can schedule the new snapshot for one existing discovery event with `POST /api/v1/events/{id}/reward-revisions` and a JSON body such as this one.
+Edit a copy of the active private file, validate with the simulator, then atomically replace the configured file. Editing it alone only affects future events. In a scored event, use **League → Organiser controls → Schedule reward changes** to apply the server file at a future UTC time. An authenticated competition administrator can also schedule the new snapshot for one existing discovery event with `POST /api/v1/events/{id}/reward-revisions` and a JSON body such as this one.
 
 ```json
 {"effective":"2090-01-03T12:00:00Z","reason":"Rehearsal adjustment after day two"}

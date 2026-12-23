@@ -41,11 +41,7 @@ Use the same rules for all teams. Record each adjustment with its author, reason
 
 ## Poker and Jokers
 
-The lowest ordinary card sets the material for the whole hand. Four Dragon cards and one Steel card score within the Steel range. Poker strength determines where the hand falls within its range. Adjacent ranges overlap so a strong lower-tier hand can beat a weak higher-tier hand. Illustrative bands are Bronze 2–25, Steel 15–45 and Mithril 30–55. Rune and Dragon remain open. Decide whether the result feeds placement or adds points directly.
-
-Allow at most one Prismatic Joker per hand. Four cards of one rank plus the Joker can make five of a kind. If the weakest ordinary card is Bronze, this is a Bronze five of a kind. A possible bonus is double the standard points for that tier. Define the base and test its effect before adopting it. The Joker does not promote the hand to Prismatic. Target about half of teams naturally finding at least one Joker over the event.
-
-The existing permanent floor compares poker strength, and its repeat check compares every sorted material, including the Joker. Changing points alone would leave the old restrictions in place. Test a legal follow-up after an early Bronze five of a kind. Decide separately how playing a card affects future use and binder credit.
+See [Phase 6 scoring](league-awards.md#scoring-and-visibility) for the full points table and reveal controls. The lowest ordinary material sets the scoring band. Bronze five of a kind scores 14, equal to a Steel royal flush. A settled Joker remains in the binder and cannot play again. Target about half of teams naturally finding at least one Joker over the event.
 
 ## Ownership, trades and reforging
 
@@ -70,11 +66,11 @@ Use an encounter-scoped dropdown menu of qualifying items on the drop submission
 - **Drop item dropdown on submit.** Populate the claim form's item field from an encounter-filtered dropdown of qualifying drops (matching `discovery` item eligibility at upload time) rather than free-text input, avoiding unapprovable pending claims.
 - **Multi-card pack reveal (graphics pass).** When revisiting card graphics and the Studio overhaul, replace the plain-text multi-card list in `participant/packs.js` with a visual 3- and 4-card foil reveal and face-down card-flip spread, highlighting the promoted fourth spotlight slot.
 - **Paired `.teams` database stress & recovery testing.** Rehearse and stress-test the two-file `.sqlite` + `.sqlite.teams` setup (`ATTACH DATABASE`, `dirty` flags, `pending_positions`, `503` health states during pending flushes, and paired backup/restore), and evaluate whether consolidating `team_receipts` and `team_copies` into tables inside the single primary SQLite database simplifies atomic commits and ops.
-- **Stage 6 scoring & retiring legacy reward engines.** Finish Stage 6 (tier-weighted binder scoring and scored 72-hour hands), then prune or archive superseded reward paths (`standard-v1`, early shared-copy `013_league` / `if dual:` branching, and `encounters-v1/v2`) before the Studio rewrite.
+- **Retiring legacy reward engines.** After verifying Stage 6 on the host, evaluate how to archive superseded reward paths (`standard-v1`, early shared-copy `013_league` / `if dual:` branching, and `encounters-v1/v2`) before the Studio rewrite.
 
 ## Historical reference calculations
 
-These earlier single-roll examples assume uniform draws. Recalculate for three ordinary draws plus eligible fourth cards before using them to tune the next rehearsal. The [bingo simulation](bingo-simulation.md) uses encounter-specific odds and documents the current rehearsal settings. Scoring remains open.
+These earlier single-roll examples assume uniform draws. Recalculate for three ordinary draws plus eligible fourth cards before using them to tune the next rehearsal. The [bingo simulation](bingo-simulation.md) uses encounter-specific odds and documents the current rehearsal settings. New events use Phase 6 scoring.
 
 - **Dragon supply.** With 1,400 independent drops, at most one Dragon per drop and 52 equally likely designs, expected filled fraction is `1 − (1 − p/52)^1400`. The two targets imply the following averages. Restricted boss pools, uneven farming and spotlights change these numbers.
 
@@ -86,6 +82,6 @@ These earlier single-roll examples assume uniform draws. Recalculate for three o
   At the low end a 15-team event averages about four spare Dragons in total. Extra tokens cannot create stock. Concentrating drops on selected ranks creates more duplicates but may leave every team missing the same cards. Test complementary boss specialisation and cross-material trades. Check whether three identical Rune cards or five mixed Rune cards make forging the main source of Dragons.
 
 - **Joker supply.** For 50% of teams to find at least one, independent equal-probability rolls require `1 − 0.5^(1/n)` per eligible roll. That is about 0.0495% for 1,400 rolls or 0.494% for 140. Measure the share of teams that find one by activity and boss preference. Trading changes final ownership.
-- **Poker leverage.** Fifteen teams under current placement scoring give first place 15 points and last place 1 when everyone submits. Five rounds allow a 70-point swing. Compare actual top-team binder gaps with poker point gaps before fixing the weights. A small percentage of total points can still determine most winners.
+- **Poker leverage.** Fifteen teams under legacy placement scoring give first place 15 points and last place 1 when everyone submits. Five rounds allow a 70-point swing. Compare actual top-team binder gaps with poker point gaps before fixing the weights. A small percentage of total points can still determine most winners.
 - **Late pulls.** Measure how many packs on days 10–14 add a slot, enable a legal upgrade, satisfy a real trade request or improve a playable hand. Count a pack once even if it helps in several ways. Break this down by boss and by personal versus team value. A scarce Dragon binder alone says little about an ordinary Bronze pull.
 - **Rehearsal.** Compare casual, AFK-heavy, coordinated spotlight and high-end teams. Track ties, teams unable to submit after a strong hand, unique slots gained per trade, unfilled offers, and winners with and without poker. Include uneven participation and a missed spotlight day.

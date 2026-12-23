@@ -45,29 +45,36 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             "SELECT 1 FROM competition_bans WHERE playerId=? AND starts=? AND ends=?",
             (player, ban_start, ban_end)
         ).fetchone())
-        scope = "?1" if key else None
+        params = dict(event=key, start=start_bound, end=end_bound, player=player,
+                      ban_start=ban_start, ban_end=ban_end)
+        scope = ":event" if key else None
         dual = paired.enabled(db, event)
         eligible = "0" if dual else team_eligible(scope, "h")
         rows = db.execute(f"""
-            SELECT m.id, CASE WHEN ? IS NULL THEN m.teamId ELSE r.team END AS teamId,
+            SELECT m.id, CASE WHEN :event IS NULL THEN m.teamId ELSE r.team END AS teamId,
                    COALESCE(v.name, m.id) AS name,
                    c.design_id AS designId, c.eligible, d.kind, d.material, d.slot
-            FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
+            FROM players m LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=:event
             LEFT JOIN characters ch ON ch.playerId=m.id
             LEFT JOIN verified_names v ON v.characterId=ch.id
             LEFT JOIN (SELECT h.holder,h.design_id,{eligible} AS eligible FROM held_cards h
-                       JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=? AND p.earnedAt<?) c
+                       JOIN active_packs p ON p.id=h.packId WHERE p.earnedAt>=:start AND p.earnedAt<:end) c
                    ON c.holder=m.id
             LEFT JOIN card_designs d ON d.design_id=c.design_id
-            WHERE (? IS NULL OR r.playerId IS NOT NULL) AND (v.name IS NOT NULL OR m.id=?) AND NOT EXISTS (
-                SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+            WHERE (:event IS NULL OR r.playerId IS NOT NULL) AND (v.name IS NOT NULL OR m.id=:player) AND NOT EXISTS (
+                SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=:ban_start AND b.ends=:ban_end
             )
-        """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
+        """, params).fetchall()
 
+        board = None
+        if dual and db.execute("""SELECT 1 FROM leagues WHERE event=?
+                AND json_extract(rules,'$.scoring')='league-v1'""",(key,)).fetchone():
+            from backend.league import play
+            board = play(db, event, player, board_only=True)
         team_rows = rows
         if dual:
             paired.inventory(db, store.path)
-            team_rows = db.execute("""
+            team_rows = [] if board else db.execute("""
                 SELECT DISTINCT r.team AS teamId,NULL AS designId,NULL AS kind,NULL AS material,
                                 NULL AS slot,0 AS eligible
                 FROM registrations r
@@ -87,23 +94,23 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
             pulls = db.execute(f"""
                 SELECT COALESCE(v.name, m.id) AS collector,
                        CASE WHEN NOT {team_eligible(scope, "h", collector=True)} THEN NULL
-                            WHEN ?1 IS NULL THEN m.teamId ELSE r.team END AS team,
+                            WHEN :event IS NULL THEN m.teamId ELSE r.team END AS team,
                        d.title, d.material, d.kind, d.number, h.obtained_at AS obtainedAt
                 FROM held_cards h
                 JOIN active_packs p ON p.id=h.packId
                 JOIN card_designs d ON d.design_id=h.design_id
                 JOIN players m ON m.id=h.owner_id
-                LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=?
+                LEFT JOIN registrations r ON r.playerId=m.id AND r.eventId=:event
                 LEFT JOIN characters ch ON ch.playerId=m.id
                 LEFT JOIN verified_names v ON v.characterId=ch.id
-                WHERE p.earnedAt>=? AND p.earnedAt<?
-                  AND (? IS NULL OR r.playerId IS NOT NULL)
-                  AND (v.name IS NOT NULL OR m.id=?)
+                WHERE p.earnedAt>=:start AND p.earnedAt<:end
+                  AND (:event IS NULL OR r.playerId IS NOT NULL)
+                  AND (v.name IS NOT NULL OR m.id=:player)
                   AND NOT EXISTS (
-                      SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=? AND b.ends=?
+                      SELECT 1 FROM competition_bans b WHERE b.playerId=m.id AND b.starts=:ban_start AND b.ends=:ban_end
                   )
                 ORDER BY h.obtained_at DESC, h.sequence DESC LIMIT 8
-            """, (key, key, start_bound, end_bound, key, player, ban_start, ban_end)).fetchall()
+            """, params).fetchall()
 
         viewers = []
         if track_viewer or include_viewers:
@@ -177,7 +184,9 @@ def standings(store, player, event, *, track_viewer=False, include_viewers=False
     return dict(
         event=event,
         players=rank("id", "name", player),
-        teams=rank("teamId", "teamId", team),
+        teams=board["standings"] if board else rank("teamId", "teamId", team),
+        visibility=board["visibility"] if board else None,
+        organiser=bool(board and board["admin"]),
         recentPulls=[dict(p) for p in pulls],
         viewers=viewers,
     )

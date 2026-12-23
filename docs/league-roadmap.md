@@ -2,7 +2,7 @@
 
 **Start with one verified drop and two independent packs.** Prove that a captain can change team inventory without touching the player's collection. Every competitive feature depends on knowing exactly which cards the team owns.
 
-This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stages 1–5 complete for rehearsal. Next up is stage 6, binder and hand scoring.**
+This plan covers the [two-week league design](league-design.md). The [collection MVP](roadmap.md) documents the shared-copy baseline. The [playable rehearsal](league.md) already has signups, manual approvals, transfers, trades, reforging, poker and settlement. Reuse those flows while replacing their shared ownership assumptions. **Stages 1–6 complete for rehearsal. Next up is stage 7, event closure and final standings.**
 
 ## Dependency map
 
@@ -22,7 +22,7 @@ flowchart TD
     H --> I
 ```
 
-**First playable milestone:** stages 1–4 with manual approvals, fixed test odds and separate binders. Keep the existing shared-copy league available for comparison on separate rehearsal data. The [two-pack rehearsal guide](league-awards.md) covers team exchanges, independent upgrades and unscored hand reservations.
+**First playable milestone:** stages 1–4 with manual approvals, fixed test odds and separate binders. Keep the existing shared-copy league available for comparison on separate rehearsal data. The [two-pack rehearsal guide](league-awards.md) covers team exchanges, independent upgrades and scored hands.
 
 ## Decisions that unblock work
 
@@ -36,9 +36,9 @@ The agreed direction is two databases, one personal pack and one team pack per q
 | 2 | How do existing events migrate? | **Approved.** Start new rules on a fresh event. Preserve existing receipts and keep old events readable under their original rules. | Avoid retroactive duplicate packs, rerolls and changes to prior results. |
 | 3 | Can a bonus draw bypass a boss's ranks? | New events use three ordinary slots and one promoted spotlight slot. Explicit private settings govern exceptions. | An unrestricted bonus can remove the need to target bosses. |
 | 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Rehearsal policy returns valid payments and refunds one shared token per team per reversed trade. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
-| 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Last-copy protection is off for rehearsal. | Trading, forging and hand submission must agree on available copies. |
+| 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Spending a last team copy requires explicit confirmation. | Trading, forging and hand submission must agree on available copies. |
 | 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
-| 6 | How does a hand affect standings and the next legal hand? | Trial overlapping material bands for round ranking, with a small placement bonus added to binder points. Compare direct points in simulation. Define the floor, repeats, partial hands and ties explicitly. | A bonus for five of a kind does not by itself change which hands are legal next round. |
+| 6 | How does a hand affect standings and the next legal hand? | Add settled hand points directly. Use five cards, overlapping bands, one round of cooldown and single-use Jokers. | A bonus for five of a kind does not by itself change which hands are legal next round. |
 | 7 | When is a result final? | Publish UTC submission, review and appeal cutoffs. Settle from a recorded snapshot after review. Require an audited correction to change a final result. | Decide how a late approval can affect a submitted hand before the first live round. |
 
 ## Build stages and exit tests
@@ -75,9 +75,7 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 ### 6 · Score binders and hands
 
-**Needs 5, including the reward rules from 3.** Build binder scoring first, then one hand evaluator shared by preview, submission and simulation. The lowest ordinary material selects the band. Support one Joker and five of a kind. Show the player the score, cost and next-round restriction before confirmation. If testing completion bonuses, specify whether each milestone fires once and which future draws it affects.
-
-**Pass when** a strong Bronze hand can beat a weak Steel hand. A Bronze five of a kind has a documented legal follow-up. Preview and actual scoring agree. A traded slot cannot repeatedly trigger a completion bonus. Recalculate standings from recorded actions and get identical totals.
+**Implemented for new two-pack competitions.** See the [scoring and visibility guide](league-awards.md#scoring-and-visibility). The [scoring module](../backend/scoring.py) serves preview, submission and discovery simulation. Binder points follow current ownership. The [tests](../backend/test_scoring.py) cover overlapping tiers, one-use Jokers, cooldowns, corrections, refunds and manual reveals. Browser checks cover public settlement and the captain workflow.
 
 ### 7 · Settle rounds and close the event
 

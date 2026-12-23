@@ -9,7 +9,7 @@ async function leaguePanel(state = null) {
     const card = designs.get(id);
     return card ? `${card.deck} ${card.rank}${card.symbol} · #${card.number}` : id;
   };
-  const hand = h => h ? esc(h.label + ' · ' + h.designs.map(name).join(' / ')) : 'None';
+  const hand = h => h ? esc((h.value?h.value+' pts · ':'') + h.label + ' · ' + h.designs.map(name).join(' / ')) : 'None';
   const options = entries => entries.map(([id, label]) =>
     `<option value="${esc(id)}">${esc(label)}</option>`).join('');
   const canPlay = league.captain && league.round;
@@ -17,7 +17,7 @@ async function leaguePanel(state = null) {
     try {
       if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
       const next = await api('league', {action, round: league.round || 0, ...body});
-      if (action === 'accept') await refresh();
+      if (['accept','visibility','settle'].includes(action)) await refresh();
       await leaguePanel(next);
     } catch (error) {
       if ($('leagueMessage')) $('leagueMessage').textContent = error.message;
@@ -31,7 +31,12 @@ async function leaguePanel(state = null) {
       <p>Enable once for this event. Only new qualifying rewards enter the league.
       Captains can exchange team members’ cards. Review the rules with players first.</p>
       <p>Each boss row sets rank, card count, minimum tier (0–4), five material weights and bonus Joker probability. An optional sixth value multiplies the card count.</p>
-      <textarea aria-label="League rules" rows="14" id="leagueRules">${esc(JSON.stringify(league.rules,null,2))}</textarea>
+      <textarea aria-label="League rules" rows="14" id="leagueRules">${league.scored ? `Bronze → Dragon
+Slot points · ${league.rules.weights.join(' / ')}
+Full binders · ${league.rules.bonuses.join(' / ')}
+First Joker · +${league.rules.joker}
+
+Bronze hands · high card through royal flush score 1–10. Five of a kind scores 14. Add 4 per tier above Bronze. One Joker maximum.` : esc(JSON.stringify(league.rules,null,2))}</textarea>
       <button class="gold" id="enableLeague">Enable and freeze rules</button>` :
       'The organiser has not enabled league play.'}</section>`);
     if ($('enableLeague')) $('enableLeague').onclick = () => {
@@ -43,7 +48,13 @@ async function leaguePanel(state = null) {
     return;
   }
   const picked = [...(league.hand?.ids || [])];
-  const available = league.cards.filter(c => !c.reserved);
+  const available = league.cards.filter(c => !c.reserved && (!league.scored || (!c.exhausted && c.until < league.round)));
+  const confirmTrade = (id,incoming) => {
+    if (!league.scored) return true;
+    const before = league.cards.map(c=>c.design);
+    const after = league.cards.filter(c=>c.id!==id).map(c=>c.design).concat(incoming);
+    return confirm(`Trade ${name(league.cards.find(c=>c.id===id).design)} for ${name(incoming)}? Team binder at current holdings · ${binderValue(league,designs,before)} → ${binderValue(league,designs,after)} pts. Both teams spend one token on acceptance.`);
+  };
   const own = c => [c.id, name(c.design) + (c.reforged ? ' · ⚒ Reforged' : '') + ' · ' + c.id.slice(-6)];
   const exchange = league.offers.slice().reverse().map(o => {
     const incoming = o.dst === league.team;
@@ -61,7 +72,13 @@ async function leaguePanel(state = null) {
     <button id="reloadLeague">Refresh</button></p>
     ${league.round && (league.team || league.registered) ? '<button id="openForge" class="gold">⚒ Reforge my cards</button>' : ''}
     ${canPlay && league.dual ? '<button id="teamForge" class="gold">⚒ Reforge team cards</button>' : ''}
-    ${league.dual ? '<p>Personal upgrades only affect your binder. Captains share team cards and trade tokens.</p><h3>Practice hand · unscored</h3><p>Submitted cards stay reserved until withdrawal or round close.</p>' : '<h3>Blind poker</h3>'}
+    ${league.scored ? `
+      ${league.admin?'<details><summary>Organiser controls</summary>'+leagueControls(league)+'</details>':''}
+      ${competitiveBoard(league.standings,league.visibility,league.admin)}
+      ${leagueHistory(league,name)}
+      <h3>Blind poker</h3>
+      <p>Five cards · lowest ordinary tier sets points. Played copies rest next round. Each Joker can play once. Edit until the deadline.</p>` :
+      league.dual ? '<p>Personal upgrades only affect your binder. Captains share team cards and trade tokens.</p><h3>Practice hand · unscored</h3><p>Submitted cards stay reserved until withdrawal or round close.</p>' : '<h3>Blind poker</h3>'}
     <p>Last played · ${hand(league.previous)}</p><p>Submitted · ${hand(league.hand)}</p>
     ${canPlay ? `<div class="slots" id="picks"></div>
       <p role="status" id="evaluation"></p>
@@ -71,24 +88,53 @@ async function leaguePanel(state = null) {
     <input id="findCard" aria-label="Filter cards" placeholder="Search material, rank or number">
     <div id="pool"></div>
     <h3>Exchange · ${league.tokens} ${league.tokens===1?'token':'tokens'} available</h3>
+    ${league.scored ? `<div class="scoreNote"><strong>${league.wallet.ordinary} / ${league.rules.cap}</strong> ordinary · +${league.rules.tokens} daily
+      ${league.wallet.nextRefill?`<br><small>Next refill · ${utc(league.wallet.nextRefill)}</small>`:''}
+      <br>${league.wallet.expires.length} recovery · spent first
+      ${league.wallet.expires.map(t=>`<br><small>1 expires ${utc(t)}</small>`).join('')}</div>`:''}
     ${canPlay && available.length && league.teams.length > 1 ? `
-      <p>Offers expire at round close. One token per team. The offer holds your token and card until resolved. Requested designs may be fulfilled with a reforged copy.</p>
+      <p>Offers expire at round close. One token per team. ${league.scored?'Only your card is reserved. Both balances are checked when the trade is accepted.':'The offer holds your token and card until resolved.'} Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
       <label>Give<select id="give">${options(available.map(own))}</select></label>
       <label>Request<select id="want">${options(cards.map(c=>[c.id,name(c.id)]))}</select></label>
       <button id="sendOffer">Reserve and offer</button>` : ''}
     ${exchange || '<p>No offers yet.</p>'}
-    ${league.dual ? '<p>See Hiscores for current binder standings.</p>' : `
+    ${league.scored ? '' : league.dual ? '<p>See Hiscores for current binder standings.</p>' : `
     <h3>Standings</h3>
     <table><thead><tr><th>Team</th><th>Poker</th><th>Unique</th><th>Total</th></tr></thead>
     <tbody>${league.standings.map(s=>`<tr><td>${esc(s.team)}</td><td>${s.poker}</td><td>${s.unique}</td><td>${s.total}</td></tr>`).join('')}</tbody></table>
     <details><summary>Round history</summary>${league.history.map(h=>`<p>R${h.round} · ${esc(h.team)} +${h.points}<br>${hand(h)}</p>`).join('')}</details>`}
-    <details><summary>Event rules</summary><pre>${esc(JSON.stringify(league.rules,null,2))}</pre></details>
-    ${league.admin ? `<details><summary>Organiser controls</summary>
+    <details><summary>Event rules</summary><pre>${league.scored ? `Bronze → Dragon
+Slot points · ${league.rules.weights.join(' / ')}
+Full binders · ${league.rules.bonuses.join(' / ')}
+First Joker · +${league.rules.joker}
+
+Bronze hands · high card through royal flush score 1–10. Five of a kind scores 14. Add 4 per tier above Bronze. One Joker maximum.` : esc(JSON.stringify(league.rules,null,2))}</pre></details>
+    ${league.admin ? `<details><summary>${league.scored?"Captain assignments":"Organiser controls"}</summary>
       ${Object.entries(league.roster).map(([id,t])=>`<p>${esc(t)} · ${esc(league.names[id] || id)}
       <button data-role="${esc(id)}">${league.roles[id]?'Revoke':'Appoint captain'}</button></p>`).join('')}
       ${Object.entries(league.submissions).map(([team,h])=>`<p>${esc(team)} · ${hand(h)}</p>`).join('')}</details>` : ''}
     </section>`);
+  if ($('scheduleOdds')) $('scheduleOdds').onsubmit=e=>{
+    e.preventDefault();
+    const f=new FormData(e.target);
+    run(async()=>{
+      if (event!==selectedEvent) throw Error('Competition changed. Reopen the league.');
+      const out=$('revisionResult');
+      try {
+        const revision=await api('events/'+event+'/reward-revisions',{
+          effective:f.get('effective')+':00Z',reason:f.get('reason')});
+        out.textContent='Revision '+revision.revision+' scheduled for '+utc(revision.effective);
+      } catch (error) { out.textContent=error.message; }
+    });
+  };
+  if ($('applyBoard')) $('applyBoard').onclick = () => {
+    const mode=$('boardMode').value;
+    if (confirm('Change leaderboard visibility to '+mode+' for all players?')) {
+      runCommand('visibility',{mode,breakdown:$('showBreakdown').checked});
+    }
+  };
+  if ($('settleHands')) $('settleHands').onclick = () => runCommand('settle');
   if ($('openForge')) $('openForge').onclick = () =>
     forgePanel(league.dual ? {...league, cards:league.personal} : league, event, designs, name);
   if ($('teamForge')) $('teamForge').onclick = () => forgePanel(league, event, designs, name, 'team');
@@ -97,9 +143,10 @@ async function leaguePanel(state = null) {
     runCommand('role', {player:b.dataset.role, grant:!league.roles[b.dataset.role]}));
   detail.querySelectorAll('[data-answer]').forEach(b => b.onclick = () => {
     const id = Number(b.dataset.id);
+    if (b.dataset.answer==='accept' && !confirmTrade($('return'+id).value,league.offers.find(o=>o.id===id).design)) return;
     runCommand(b.dataset.answer, {offer:id, ids:b.dataset.answer==='accept'?[$('return'+id).value]:[]});
   });
-  if ($('sendOffer')) $('sendOffer').onclick = () => runCommand('offer',
+  if ($('sendOffer')) $('sendOffer').onclick = () => confirmTrade($('give').value,$('want').value) && runCommand('offer',
     {target:$('recipient').value, ids:[$('give').value], want:$('want').value});
   if ($('clearHand')) $('clearHand').onclick = () => runCommand('withdraw');
   if (canPlay) $('playHand').onclick = () => runCommand('submit', {ids:picked});
@@ -109,7 +156,7 @@ async function leaguePanel(state = null) {
     const q = $('findCard').value.toLowerCase();
     const matches = league.cards.filter(c => own(c)[1].toLowerCase().includes(q));
     pool.innerHTML = matches.map(c => {
-      const reason = picked.includes(c.id) ? 'Selected' : c.until >= league.round && c.until ? 'Cooling through R'+c.until :
+      const reason = c.exhausted ? 'Joker spent' : picked.includes(c.id) ? 'Selected' : c.until >= league.round && c.until ? 'Cooling through R'+c.until :
         c.reserved && !league.hand?.ids.includes(c.id) ? 'Reserved' : '';
       return `<button data-copy="${esc(c.id)}" ${!canPlay || reason || picked.length===5?'disabled':''}>${esc(own(c)[1])} ${reason}</button>`;
     }).join('') || '<p>No matching cards.</p>';
@@ -131,13 +178,70 @@ async function leaguePanel(state = null) {
     const output = $('evaluation');
     $('playHand').disabled = true;
     output.textContent = picked.length ? 'Checking…' : 'Choose up to five team cards.';
+    if (league.scored && picked.length<5) {
+      output.textContent = 'Select '+(5-picked.length)+' more · five cards required';
+      return;
+    }
     if (!picked.length) return;
     try {
       const result = await api('league', {action:'preview', ids:picked, round:league.round});
       if (revision !== current || !output.isConnected) return;
-      output.textContent = result.label + ' · ' + result.score.slice(1).join(' / ');
+      output.textContent = league.scored ?
+        `${result.material} ${result.label} · +${result.value} pts · unavailable next round${result.tiers.includes(5)?' · Joker spent for event':''}` :
+        result.label + ' · ' + result.score.slice(1).join(' / ');
       $('playHand').disabled = false;
     } catch (error) { if (revision === current) output.textContent = error.message; }
   }
   await update();
+}
+
+function leagueControls(league) {
+  const {visibility, day, changes, names, rules} = league;
+  return `<div class="controlBox">
+    <h3>Public leaderboard</h3>
+    ${day>=9 && visibility.mode==='hidden'?'<p class="scoreNote">Day 9 reveal window. Reveal after the third hand closes to leave two public rounds.</p>':''}
+    <label>What teams see<select id="boardMode">
+      ${[['hidden','Hidden · alphabetical'],['positions','Positions only'],['full','Full scores']].map(([value,label])=>
+        `<option value="${value}" ${value===visibility.mode?'selected':''}>${label}</option>`).join('')}
+    </select></label>
+    <label><input id="showBreakdown" type="checkbox" ${visibility.breakdown?'checked':''}> Include breakdowns with full scores</label>
+    <p>Teams always see their own points. Settled hands are public in every mode.</p>
+    <button id="applyBoard">Apply visibility</button>
+    <button id="settleHands">Settle closed rounds</button>
+    <details><summary>Schedule reward changes</summary>
+      <p>Load the private settings already prepared on the server. Use a future UTC time within this event. Earlier drops keep their odds.</p>
+      <form id="scheduleOdds">
+        <label>Effective time (UTC)<input type="datetime-local" name="effective" required></label>
+        <label>Reason<input name="reason" maxlength="500" required></label>
+        <button>Schedule changes</button>
+        <p id="revisionResult" role="status"></p>
+      </form>
+    </details>
+    <details><summary>Visibility log · ${changes.length}</summary>${changes.map(c=>
+      `<p>${utc(c.created)} · ${esc(names[c.actor]||c.actor)} · ${esc(c.mode)}${c.breakdown?' + breakdown':''}</p>`).join('')}</details>
+    <p>Fixed for this event · ${rules.tokens} tokens daily, cap ${rules.cap}, refunds last ${rules.refundHours}h. One round of cooldown. Each Joker plays once.</p>
+    </div>`;
+}
+
+function leagueHistory(league, name) {
+  return `<details><summary>Played hands · ${league.history.length}</summary>
+    ${league.history.slice().reverse().map(h=>`<article>
+      <b>Round ${h.round} · ${esc(h.team)}</b>
+      <p>${esc(h.material)} ${esc(h.label)} · ${h.points?'+'+h.points+' pts':'Voided'}</p>
+      <div class="historyCards">${h.designs.map(id=>`<span>${esc(name(id))}</span>`).join('')}</div>
+    </article>`).join('')||'<p>Hands appear when each round closes.</p>'}</details>`;
+}
+
+// Recalculate from distinct designs so losing the last copy includes a lost completion bonus.
+function binderValue(league, designs, ids) {
+  const count = new Map();
+  for (const id of new Set(ids)) {
+    const tier = designs.get(id).deck;
+    count.set(tier,(count.get(tier)||0)+1);
+  }
+  const r=league.rules;
+  return ['Bronze','Steel','Mithril','Rune','Dragon'].reduce((sum,t,i)=>{
+    const n=count.get(t)||0;
+    return sum+n*r.weights[i]+(n===52?r.bonuses[i]:0);
+  },count.has('Prismatic')?r.joker:0);
 }

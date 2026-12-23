@@ -50,6 +50,9 @@ class Input(BaseModel):
 
 class Competition(Input):
     dual: bool = False
+    dailyTokens: int = Field(default=3, ge=1, le=15)
+    tokenCap: int = Field(default=12, ge=1, le=100)
+    refundHours: int = Field(default=72, ge=1, le=720)
     name: str = Field(min_length=1,max_length=80)
     start: str
     end: str
@@ -148,12 +151,17 @@ def install_events(app,store,identify,legacy,directory=None):
             db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
                        (key,body.name,body.closes,body.start,body.end,json.dumps(fields),actor,now()))
             if body.dual:
+                if body.dailyTokens > body.tokenCap:
+                    raise HTTPException(422, "Daily tokens cannot exceed the cap")
                 from backend.discovery import initial
                 try:
                     settings = initial()
                 except (OSError, ValueError):
                     raise HTTPException(503, "Reward configuration unavailable") from None
                 db.execute("INSERT INTO paired_events VALUES(?,?)", (key, json.dumps(settings)))
+                db.execute("""UPDATE leagues SET rules=json_set(rules,
+                    '$.tokens',?,'$.cap',?,'$.refundHours',?) WHERE event=?""",
+                    (body.dailyTokens,body.tokenCap,body.refundHours,key))
             return lookup(db,key)
 
     @app.post("/api/v1/events/{key}/reward-revisions", status_code=201)

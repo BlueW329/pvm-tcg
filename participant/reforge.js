@@ -76,6 +76,15 @@ function forgePanel(league, event, designs, name, inventory='personal') {
     $('forgePreview').textContent = !selected.length && recipe.value === 'targeted'
       ? 'Choose a set to preview the upgrade.' : 'You will receive one ' + result() + '.';
     submit.disabled = selected.length !== need;
+    if (team && league.scored && !submit.disabled) {
+      const remaining=league.cards.filter(c=>!selected.includes(c)).map(c=>c.design);
+      const lost=new Set(selected.map(c=>c.design).filter(d=>!remaining.includes(d)));
+      const tier=tiers.indexOf(source.value)+1;
+      const outputs=cards.filter(c=>c.deck===decks[tier] && (recipe.value==='random'||name(c.id)===result()));
+      const after=outputs.map(c=>binderValue(league,designs,[...remaining,c.id]));
+      const before=binderValue(league,designs,league.cards.map(c=>c.design));
+      $('forgePreview').textContent += ` Binder · ${before} → ${Math.min(...after)}–${Math.max(...after)} pts. ${lost.size} last copies spent.`;
+    }
   }
   search.oninput = render;
   recipe.onchange = source.onchange = () => { selected = []; search.value = ''; render(); };
@@ -83,10 +92,13 @@ function forgePanel(league, event, designs, name, inventory='personal') {
   submit.onclick = () => run(async () => {
     if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
     const lines = selected.map(label).join('\n');
-    if (!confirm(`Permanently consume these ${selected.length} ${scope} copies?\n\n${lines}\n\nReceive one ${result()}. This cannot be undone.`)) return;
+    const allowLast = team && league.scored && selected.some(c=>
+      !league.cards.some(other=>other.design===c.design && !selected.includes(other)));
+    const warning = allowLast ? 'Spend the LAST team copy of a design? '+$('forgePreview').textContent+'\n' : '';
+    if (!confirm(`${warning}Permanently consume these ${selected.length} ${scope} copies?\n\n${lines}\n\nReceive one ${result()}. This cannot be undone.`)) return;
     submit.disabled = true;
     const next = await api('league', {action:'reforge', inventory, recipe:recipe.value,
-      round:league.round, ids:selected.map(c => c.id)});
+      round:league.round, allowLast:!!allowLast, ids:selected.map(c => c.id)});
     const receipt = next.receipt;
     let synced = true;
     try { await refresh(); } catch { synced = false; }

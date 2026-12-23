@@ -77,8 +77,9 @@ def impact(db, event, *, packs=(), player=None):
     for row in db.execute("SELECT * FROM team_offers WHERE event=? AND status='open' ORDER BY id", (key,)):
         if row["offered"] in touched or row["proposer"] == player or row["dst"] == empty:
             result["offers"].append(row["id"])
-    for row in db.execute("SELECT * FROM league_hands WHERE event=? AND points IS NULL", (key,)):
-        if row["actor"] == player or not touched.isdisjoint(json.loads(row["hand"])["ids"]):
+    for row in db.execute("SELECT * FROM league_hands WHERE event=? AND points IS NOT 0", (key,)):
+        if ((row["points"] is None and row["actor"] == player)
+                or not touched.isdisjoint(json.loads(row["hand"])["ids"])):
             result["hands"].append([row["round"],row["team"]])
     return result
 
@@ -92,6 +93,9 @@ def correct(db, event, actor, reason, changes):
     for kind, status in (("trades","reversed"),("offers","expired")):
         db.executemany("UPDATE team_offers SET status=? WHERE event=? AND id=?",
                        [(status,key,x) for x in changes[kind]])
+    # Void independently of the scheduler. Keep settled slots for cooldown and audit.
+    db.executemany("UPDATE league_hands SET points=0 WHERE event=? AND round=? AND team=? AND points IS NOT NULL",
+                   [(key,n,team) for n,team in changes["hands"]])
     db.executemany("DELETE FROM league_hands WHERE event=? AND round=? AND team=? AND points IS NULL",
                    [(key,n,team) for n,team in changes["hands"]])
 

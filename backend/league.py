@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Response, Request
 from pydantic import Field
 
 from backend.team_cards import team_eligible
-from backend import events, paired, team_actions
+from backend import events, paired, scoring, team_actions
 from backend.reforge import RECIPES, reforge
 from backend.economy import DEFAULTS, FACES, evaluate, placements, reward, validate
 
@@ -27,7 +27,10 @@ def issue(db, pack, row, encounter):
 
 
 class Command(events.Input):
-    action: Literal["reforge", "enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject"]
+    action: Literal["reforge", "enable", "role", "preview", "submit", "withdraw", "offer", "accept", "cancel", "reject", "visibility", "settle"]
+    mode: Literal["hidden", "positions", "full"] = "hidden"
+    breakdown: bool = False
+    allowLast: bool = False
     inventory: Literal["personal", "team"] = "personal"
     recipe: Literal["targeted", "random"] | None = None
     rules: dict | None = None
@@ -59,7 +62,7 @@ def persist_settlement(db, invalid, scores, expired):
 
 def settle_before_correction(db, event, actor):
     """Freeze closed rounds against the pre-change roster and active cards."""
-    if not event or not event.get("id") or event.get("dual"):
+    if not event or not event.get("id"):
         return
     if db.execute("""SELECT 1 FROM league_hands WHERE event=? AND points IS NULL
                      UNION ALL SELECT 1 FROM league_offers WHERE event=? AND status='open'
@@ -67,7 +70,7 @@ def settle_before_correction(db, event, actor):
         play(db, event, actor, settle=True)
 
 
-def play(db, event, actor, cmd=None, *, settle=False):
+def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
     key = event["id"]
     now = events.now()
     action = cmd.action if cmd else "view"
@@ -75,7 +78,7 @@ def play(db, event, actor, cmd=None, *, settle=False):
     dual = paired.enabled(db, event)
     if dual:
         require(action != "enable", "Two-pack rules are fixed at creation")
-        require(not cmd or now < event["end"], "Event ended")
+        require(not cmd or action in ("visibility","settle") or now < event["end"], "Event ended")
     if action in ("enable", "role"):
         events.organizer(db, actor)
     if action == "enable":
@@ -88,6 +91,13 @@ def play(db, event, actor, cmd=None, *, settle=False):
         require(not cmd, "League disabled")
         return dict(enabled=False, admin=admin, rules=DEFAULTS if admin else None)
     rules = json.loads(row[0])
+    scored = dual and rules.get("scoring") == "league-v1"
+    if action in ("visibility", "settle"):
+        events.organizer(db, actor)
+        require(scored, "Select a scored competition")
+        if action == "visibility":
+            db.execute("INSERT INTO board_changes(event,actor,created,mode,breakdown) VALUES(?,?,?,?,?)",
+                       (key,actor,now,cmd.mode,cmd.breakdown))
     roster = {r["playerId"]: r["team"] for r in db.execute("""
         SELECT r.* FROM registrations r WHERE eventId=? AND team IS NOT NULL AND NOT EXISTS
         (SELECT 1 FROM competition_bans b WHERE b.playerId=r.playerId AND starts=? AND ends=?)""",
@@ -95,7 +105,7 @@ def play(db, event, actor, cmd=None, *, settle=False):
     mine = roster.get(actor)
     registered = dual and bool(db.execute("SELECT 1 FROM registrations WHERE eventId=? AND playerId=?",
                                          (key,actor)).fetchone())
-    require(mine or admin or registered, "Join an event team first", 403)
+    require(board_only or mine or admin or registered, "Join an event team first", 403)
     if action == "role":
         # Settle outstanding hands before modifying a captain's grant.
         play(db, event, actor, settle=True)
@@ -128,6 +138,7 @@ def play(db, event, actor, cmd=None, *, settle=False):
     # Project overdue rounds even when the scheduler hasn't run yet. Reads and
     # commands use the same history, cooldowns and available cards.
     history, previous, cooldown, pending = [], {}, {}, {}
+    exhausted = set()
     points = Counter()
     invalid, scores, expired = [], [], []
     rows = db.execute("SELECT * FROM league_hands WHERE event=? ORDER BY round,team", (key,))
@@ -136,7 +147,7 @@ def play(db, event, actor, cmd=None, *, settle=False):
         for row in group:
             team = row["team"]
             hand = json.loads(row["hand"])
-            if dual and (not live or number != current):
+            if dual and not scored and (not live or number != current):
                 # Stage 5 reserves a rehearsal hand only. No scoring yet.
                 invalid.append((key,number,team))
                 continue
@@ -152,15 +163,34 @@ def play(db, event, actor, cmd=None, *, settle=False):
                 unscored[team] = hand
             hands[team] = hand
         if unscored:
-            for team, score in placements(unscored, len(teams), rules["points"]).items():
+            awards = ({t:h["value"] for t,h in unscored.items()} if scored
+                      else placements(unscored, len(teams), rules["points"]))
+            for team, score in awards.items():
                 results[team] = score
                 scores.append((score, key, number, team))
         for team, hand in hands.items():
             history.append(dict(team=team, round=number, points=results[team], **hand))
             points[team] += results[team]
             previous[team] = hand
-            for uid in hand["ids"]:
-                cooldown[uid] = number + rules["cooldown"]
+            for uid, design in zip(hand["ids"], hand["designs"], strict=True):
+                if scored and FACES[design][2] == 5:
+                    exhausted.add(uid)
+                else:
+                    cooldown[uid] = number + rules["cooldown"]
+
+    if scored:
+        collection = {t:set() for t in teams}
+        for design, owner in inventory.values():
+            if owner in collection:
+                collection[owner].add(design)
+        display = scoring.visibility(db, key)
+        standings = scoring.board(collection, points, history, mine, admin, display)
+        if board_only:
+            return dict(standings=standings, visibility=display, admin=admin)
+        wallet, payment = scoring.wallet(db, key, mine, start, end, clock, rules)
+
+    def playable(uid):
+        return uid not in exhausted and cooldown.get(uid, 0) < current
 
     reserved = {uid for hand in pending.values() for uid in hand["ids"]}
     used, offers = Counter(), []
@@ -175,8 +205,9 @@ def play(db, event, actor, cmd=None, *, settle=False):
                 offer["status"] = "expired"
             else:
                 reserved.add(x)
-                used[src] += 1
-        if r["status"] == "accepted":
+                if not scored:
+                    used[src] += 1
+        if not scored and r["status"] == "accepted":
             used.update([src, dst])
         if admin or mine in (src, dst):
             offers.append(offer)
@@ -198,12 +229,16 @@ def play(db, event, actor, cmd=None, *, settle=False):
     eligible = {uid: design for uid, (design, owner) in inventory.items()
                 if live and owner == (mine if dual else actor) and uid not in forged and uid not in reserved
                 and cooldown.get(uid, 0) < current and FACES[design][2] < 4}
-    if action not in ("view", "enable", "role"):
+    if action not in ("view", "enable", "role", "visibility", "settle"):
         require(live and current == cmd.round, "Round changed or closed. Refresh.")
         if action == "reforge":
             require(mine or registered, "Register first", 403)
             if dual and cmd.inventory == "team":
                 require(actor in roles, "Captain required", 403)
+                if scored and not cmd.allowLast:
+                    remaining = {design for uid,(design,owner) in inventory.items()
+                                 if owner == mine and uid not in cmd.ids}
+                    require(remaining == collection[mine], "Confirm spending the last team copy first")
                 receipt = team_actions.forge(db,key,actor,mine,now,cmd.recipe,cmd.ids,eligible)
             else:
                 require(cmd.inventory == "personal", "Shared-copy league")
@@ -216,9 +251,11 @@ def play(db, event, actor, cmd=None, *, settle=False):
             else:
                 prior = pending.get(mine, {}).get("ids", [])
                 require(len(set(cmd.ids)) == len(cmd.ids) and all(
-                    owned(mine, uid) and cooldown.get(uid, 0) < current and
+                    owned(mine, uid) and playable(uid) and
                     (uid not in reserved or uid in prior) for uid in cmd.ids), "Unavailable card")
-                hand = evaluate([inventory[uid][0] for uid in cmd.ids], previous.get(mine), DEFAULTS if dual else rules)
+                designs = [inventory[uid][0] for uid in cmd.ids]
+                hand = (scoring.hand(designs) if scored else
+                        evaluate(designs, previous.get(mine), DEFAULTS if dual else rules))
                 if action == "preview":
                     return hand
                 db.execute("INSERT OR REPLACE INTO league_hands VALUES(?,?,?,?,?,NULL)",
@@ -227,8 +264,9 @@ def play(db, event, actor, cmd=None, *, settle=False):
             require(cmd.target in teams and cmd.target != mine and cmd.want in FACES, "Invalid destination")
             require(len(cmd.ids) == 1 and owned(mine, cmd.ids[0]) and cmd.ids[0] not in reserved,
                     "Choose an unreserved card")
-            require(used[mine] < accrued, "No tokens left")
+            require(scored or used[mine] < accrued, "No tokens left")
             x = cmd.ids[0]
+            require(not scored or playable(x), "Card is cooling or exhausted")
             if dual:
                 db.execute("""INSERT INTO team_offers(event,src,dst,proposer,want,offered,design,expires,created)
                     VALUES(?,?,?,?,?,?,?,?,?)""", (key,mine,cmd.target,actor,cmd.want,x,inventory[x][0],deadline,now))
@@ -241,14 +279,23 @@ def play(db, event, actor, cmd=None, *, settle=False):
             require(offer and mine == offer["src" if action == "cancel" else "dst"], "Offer unavailable")
             swap = None
             if action == "accept":
-                require(used[mine] < accrued, "No tokens left")
+                if scored:
+                    source, source_payment = scoring.wallet(db, key, offer["src"], start, end, clock, rules)
+                    require(min(wallet["total"], source["total"]) > 0, "Both teams need a trade token")
+                    require(playable(offer["offered"]) and len(cmd.ids) == 1 and playable(cmd.ids[0]),
+                            "Card is cooling or exhausted")
+                else:
+                    require(used[mine] < accrued, "No tokens left")
                 require(len(cmd.ids) == 1 and owned(mine, cmd.ids[0]) and cmd.ids[0] not in reserved
                         and inventory[cmd.ids[0]][0] == offer["want"], "Select the requested card")
                 y = cmd.ids[0]
                 if dual:
-                    db.execute("""INSERT INTO team_actions(event,actor,created,src,dst,offer,inputs)
+                    exchange = db.execute("""INSERT INTO team_actions(event,actor,created,src,dst,offer,inputs)
                         VALUES(?,?,?,?,?,?,?)""",(key,actor,now,offer["src"],mine,cmd.offer,
-                                                   json.dumps([offer["offered"],y])))
+                                                   json.dumps([offer["offered"],y]))).lastrowid
+                    if scored:
+                        db.executemany("INSERT INTO token_spends(action,team,refund) VALUES(?,?,?)",
+                                       [(exchange,mine,payment),(exchange,offer["src"],source_payment)])
                 else:
                     swap = db.execute("""INSERT INTO trade_swaps(starts,ends,a,b,x,y,created)
                         VALUES(?,?,?,?,?,?,?)""", (event["start"], event["end"], offer["owner"],
@@ -261,7 +308,8 @@ def play(db, event, actor, cmd=None, *, settle=False):
                            (state, swap, actor, cmd.offer))
         return play(db, event, actor)
 
-    collection = {t: set() for t in teams}
+    if not scored:
+        collection = {t: set() for t in teams}
     cards = []
     for uid, (design, player) in inventory.items():
         team = player if dual else roster[player]
@@ -269,22 +317,31 @@ def play(db, event, actor, cmd=None, *, settle=False):
             continue
         collection[team].add(design)
         if team == mine:
-            cards.append(dict(id=uid, design=design, reserved=uid in reserved, until=cooldown.get(uid, 0),
+            cards.append(dict(id=uid, design=design, reserved=uid in reserved, exhausted=uid in exhausted, until=cooldown.get(uid, 0),
                               forgeable=uid in eligible, reforged=forged.get(uid), mine=player == actor))
-    standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
-                      total=points[t] + rules.get("collectionPoints",0) * len(collection[t])) for t in teams]
+    if not scored:
+        standings = [dict(team=t, poker=points[t], unique=len(collection[t]),
+                          total=points[t] + rules.get("collectionPoints",0) * len(collection[t])) for t in teams]
+        standings.sort(key=lambda s: -s["total"])
+    else:
+        rules = dict(rules, weights=scoring.WEIGHTS, bonuses=scoring.BONUSES,
+                     joker=scoring.JOKER, handBase=scoring.HAND_BASE)
     names = {}
     if admin:
         names = dict(db.execute("""SELECT r.playerId,v.name FROM registrations r
             JOIN characters c ON c.playerId=r.playerId JOIN verified_names v ON v.characterId=c.id
             WHERE r.eventId=?""", (key,)))
-    return dict(enabled=True, dual=dual, registered=registered, personal=[dict(id=k,design=v,forgeable=True) for k,v in personal.items()],
+    return dict(enabled=True, dual=dual, scored=scored, visibility=display if scored else None,
+                wallet=wallet if scored else None, day=(clock-start).days+1 if live else None,
+                changes=[dict(x) for x in db.execute("""SELECT actor,created,mode,breakdown FROM board_changes
+                    WHERE event=? ORDER BY id DESC""",(key,))] if scored and admin else [],
+                registered=registered, personal=[dict(id=k,design=v,forgeable=True) for k,v in personal.items()],
                 names=names, admin=admin, captain=actor in roles, team=mine, teams=teams,
-                round=current if live else None, deadline=deadline, tokens=accrued-used[mine],
+                round=current if live else None, deadline=deadline, tokens=wallet["total"] if scored else accrued-used[mine],
                 cards=cards, recipes=RECIPES, hand=pending.get(mine), previous=previous.get(mine), history=history,
-                offers=offers, rules=rules, standings=sorted(standings, key=lambda s: -s["total"]),
+                offers=offers, rules=rules, standings=standings,
                 roster=roster if admin else {}, roles=roles if admin else {},
-                submissions=pending if admin and mine is None else {})
+                submissions=pending if admin and mine is None and not scored else {})
 
 
 def install_league(app, store, identify):
