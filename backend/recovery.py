@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.collection import MIGRATIONS
-from backend import paired
+from backend import catalogue, paired
 
 
 def open_readonly(path):
@@ -26,6 +26,7 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Broken database references")
         required = {
+            "collector_events", "joker_releases", "pack_finishes", "team_finishes",
             "drop_verifiers", "drop_claims", "drop_actions", "drop_evidence",
             "competition_admins", "competition_bans", "trade_credits", "trade_swaps", "trade_undo",
             "discovery_draws", "discovery_revisions", "paired_events", "paired_awards", "frozen_draws", "team_actions", "team_positions", "team_offers", "pending_positions",
@@ -115,10 +116,19 @@ def verify(path):
             "Mismatched tracker receipt": """
                 SELECT 1 FROM fixture_receipts r JOIN packs p ON p.id=r.packId
                 JOIN characters c ON c.id=r.characterId WHERE p.playerId<>c.playerId""",
+            "Orphaned finish slot": """
+                SELECT 1 FROM pack_finishes pf JOIN packs p ON p.id=pf.pack
+                LEFT JOIN frozen_draws fd ON fd.pack=p.id
+                WHERE (fd.pack IS NULL AND pf.slot<>0)
+                   OR (fd.pack IS NOT NULL AND pf.slot>=json_array_length(fd.designs))""",
         }
         for error, query in checks.items():
             if db.execute(query + " LIMIT 1").fetchone():
                 raise ValueError(error)
+        asset_dir = catalogue.assets_path(path)
+        for fname in catalogue.referenced_files(db):
+            if not (asset_dir / fname).is_file():
+                raise ValueError("Missing disk-backed card asset")
         counts = {
             "teams": "teams", "players": "players", "accounts": "accounts",
             "pending": "active_packs WHERE openedAt IS NULL",
@@ -138,9 +148,11 @@ def _require_unused(path):
 
 def snapshot(source, destination):
     """SQLite's online backup API includes committed WAL data. Publish only after verification."""
+    import shutil
     source, destination = Path(source), Path(destination)
     _require_unused(destination)
     _require_unused(paired.team_path(destination))
+    _require_unused(catalogue.assets_path(destination))
     with closing(open_readonly(source)) as live:
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with TemporaryDirectory(dir=destination.parent) as tmp:
@@ -162,9 +174,26 @@ def snapshot(source, destination):
                 db.row_factory = sqlite3.Row
                 if db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS):
                     paired.flush(db, staged, startup=True)
+                asset_files = catalogue.referenced_files(db)
+            if asset_files:
+                src_assets = catalogue.assets_path(source)
+                staged_assets = catalogue.assets_path(staged)
+                staged_assets.mkdir(mode=0o700, parents=True, exist_ok=True)
+                for fname in asset_files:
+                    src_file = src_assets / fname
+                    if not src_file.is_file():
+                        raise ValueError("Missing disk-backed card asset")
+                    dst_file = staged_assets / fname
+                    try:
+                        os.link(src_file, dst_file)
+                    except OSError:
+                        shutil.copy2(src_file, dst_file)
             report = verify(staged)
             _require_unused(destination)
+            _require_unused(catalogue.assets_path(destination))
             # Same-filesystem, atomic create. Unlike replace(), a racing file cannot be overwritten.
+            if catalogue.assets_path(staged).is_dir():
+                os.rename(catalogue.assets_path(staged), catalogue.assets_path(destination))
             if paired.team_path(staged).exists():
                 os.link(paired.team_path(staged), paired.team_path(destination))
             os.link(staged, destination)

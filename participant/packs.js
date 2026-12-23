@@ -52,19 +52,37 @@ async function openPackAndInspect(pack){
   const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
   await refresh();
   if(result.copies.length>1){
-    const rewards=result.copies.map(copy=>cards.find(card=>card.id===copy.designId));
-    show(`<section class="review"><small>PACK OPENED</small><h2>${rewards.length} cards</h2>
-      ${rewards.map((c,i)=>`<p><button data-reward="${i}">${esc(c.deck)} · ${esc(c.rank)}${esc(c.symbol)} · ${esc(c.name)}</button></p>`).join('')}
-      ${data.packs.length?'<button id="openNext" class="gold">Open next pack</button>':''}</section>`);
+    const rewards=result.copies.map(copy=>copy.sealed||copy.designId===SEALED_JOKER_ID
+      ?SEALED_JOKER_CARD:cards.find(card=>card.id===copy.designId));
+    const hasSealed=result.copies.some(cp=>cp.sealed);
+    show(`<section class="review packSpreadView"><small>PACK OPENED${result.copies.length===4?' · SPOTLIGHT BONUS':''}</small>
+      <h2>${rewards.length} cards revealed</h2>
+      ${hasSealed?`<p class="veilNotice">✦ One Prismatic pull remains veiled: <em>${esc(SEALED_VEIL_LINE)}</em></p>`:''}
+      <div class="packSpread">${rewards.map((c,i)=>{
+        const cp=result.copies[i];
+        const fTag=cp.sealed?'Matte-Black Veil':finishLabel(cp.finish);
+        return `<button type="button" class="spreadCard ${esc(c.deck)}${cp.sealed?' isSealed':''}${i===3?' spotlightSlot':''}" data-reward="${i}">
+          <span class="spreadPreview">${art(c,1,'thumb',cp)}</span>
+          <strong>${cp.sealed?'Sealed Prismatic':esc(c.deck+' · '+c.rank+c.symbol)}</strong>
+          <span>${cp.sealed?'Refuses to unveil':esc(c.name)}</span>
+          ${fTag?`<small class="spreadFinish">${esc(fTag)}</small>`:''}
+        </button>`;
+      }).join('')}</div>
+      <div class="revealActions">
+        ${data.packs.length?`<button id="openNext" class="gold">Open next pack (${data.packs.length})</button>`:''}
+        <button id="closeSpread" class="${data.packs.length?'secondaryBtn':'gold'}">View My binder</button>
+      </div></section>`,true);
     detail.querySelectorAll('[data-reward]').forEach(button=>button.onclick=()=>{
-      const i=button.dataset.reward;
+      const i=Number(button.dataset.reward);
       inspect(rewards[i],data.personal,true,result.copies[i].id);
     });
     if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
+    if($('closeSpread'))$('closeSpread').onclick=()=>{modal.close();go('personal')};
     return;
   }
-  const c=cards.find(x=>x.id===result.copies[0].designId);
-  if(c){inspect(c,data.personal,true,result.copies[0].id);modal.scrollTop=0}
+  const firstCopy=result.copies[0];
+  const c=(firstCopy.sealed||firstCopy.designId===SEALED_JOKER_ID)?SEALED_JOKER_CARD:cards.find(x=>x.id===firstCopy.designId);
+  if(c){inspect(c,data.personal,true,firstCopy.id);modal.scrollTop=0}
 }
 function pilotPacks(){
   const e=activeEvent();
@@ -85,7 +103,7 @@ function packs(){
   const dual=activeEvent()?.dual;
   const testing=!dual&&!demo&&document.documentElement.dataset.testPacks==='enabled';
   main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
-    (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Open your personal packs whenever you like.</p>':pilot?pilotPacks():'')+
+    (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Your own unopened pulls stay hidden in Team binder until you open them here (Hiscores shows live aggregate team totals).</p>':pilot?pilotPacks():'')+
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+

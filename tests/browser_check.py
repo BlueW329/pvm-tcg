@@ -133,7 +133,10 @@ def check_spread(page, url, store, tmp):
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         return Math.round(performance.measure('spread','login-start').duration);
     }""")
-    assert len(set(requests)) == 18 and all(r.endswith("/thumb") for r in requests)
+    # Installed faces use content-hashed, immutable ?v= URLs.
+    paths = [r.split("?")[0] for r in requests]
+    assert len(set(paths)) == 18 and all(p.endswith("/thumb") for p in paths)
+    assert all("?v=" in r for r in requests)
     assert page.evaluate("document.querySelector('#book').getAnimations({subtree:true}).length") == 0
     print(f"PASS desktop 18 distinct Studio thumbnails, login to decoded spread {elapsed} ms at 4x CPU slowdown")
     page.click("#lite")
@@ -145,7 +148,7 @@ def check_spread(page, url, store, tmp):
             const start=performance.now();
             document.querySelector('[data-turn="'+(i%2?-1:1)+'"]').click();
             const images=[...document.querySelectorAll('#book .custom img')];
-            if(images.length!==9||!images[0].src.endsWith((i%2?'base-001':'base-010')+'/thumb'))
+            if(images.length!==9||!images[0].src.split('?')[0].endsWith((i%2?'base-001':'base-010')+'/thumb'))
               throw Error('Wrong page');
             if(document.querySelector('#book').getAnimations({subtree:true}).length)
               throw Error('Animated in low power');
@@ -155,7 +158,7 @@ def check_spread(page, url, store, tmp):
         }
         return times;
     }""")
-    assert all(r.endswith("/thumb") for r in requests)
+    assert all(r.split("?")[0].endswith("/thumb") for r in requests)
     page.locator("#book .slot").first.focus()
     page.keyboard.press("Enter")
     expect(page.locator("#flip .custom img")).to_have_count(2)
@@ -510,12 +513,16 @@ def check_pilot(browser,tmp):
                             sourceId="paired",occurredAt=paired["start"],receivedAt=paired["start"])
                 with patch("backend.discovery.reward",return_value=(["base-001"]*3, ["native"]*3)):
                     store.accept(drop,evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
-                for page in (lead,player):
+                for page, is_owner in ((lead, False), (player, True)):
                     page.reload()
                     expect(page.locator("#eventBar")).to_contain_text("Spotlight")
                     page.click('[data-nav="team"]')
                     expect(page.locator(".scopeHint")).to_contain_text("West · Paired · Credited on approval")
-                    expect(page.locator(".progress")).to_contain_text("1 / 260")
+                    if is_owner:
+                        expect(page.locator(".progress")).to_contain_text("0 / 260")
+                        expect(page.locator(".scopeHint")).to_contain_text("3 of your unopened team cards hidden (Team total: 1 / 260)")
+                    else:
+                        expect(page.locator(".progress")).to_contain_text("1 / 260")
                     fits(page)
                     page.click('[data-nav="personal"]')
                     page.click('[data-period="event"]')
@@ -527,6 +534,10 @@ def check_pilot(browser,tmp):
                 lead.locator("p",has_text="Tester").locator("button[data-role]").click()
                 expect(lead.locator("#reloadLeague")).to_be_enabled()
                 player.click("#leagueOpen")
+                expect(player.locator("#toggleSpoilers")).to_be_visible()
+                player.once("dialog",lambda d:d.accept())
+                player.click("#toggleSpoilers")
+                expect(player.locator(".spoilerBox")).to_contain_text("Spoiler view active")
                 player.click("#teamForge")
                 for _ in range(3):
                     player.locator("[data-add]").first.click()
@@ -535,7 +546,8 @@ def check_pilot(browser,tmp):
                 expect(player.locator("#detail")).to_contain_text("Added to the team binder")
                 player.click("#inspectForge")
                 expect(player.locator("#reward")).to_contain_text("1 owned")
-                print("PASS captain team reforge and inspection")
+                expect(player.locator(".variationsCount")).to_contain_text("Variations obtained: 1 /")
+                print("PASS captain spoiler toggle, team reforge, variation counter and inspection")
                 with TestClient(app,base_url=url+"/api/v1/") as setup:
                     scoped = dict(admin, **{"X-PvM-Event":paired["id"]})
                     pid = setup.get("me",headers=scoped).raise_for_status().json()["playerId"]
@@ -546,18 +558,51 @@ def check_pilot(browser,tmp):
                 with patch("backend.discovery.reward",return_value=(["base-002"]*3, ["native"]*3)):
                     store.accept(dict(drop,characterId=verified_character(store,"Organizer"),sourceId="payment"),
                                  evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                lead.click("#reloadLeague")
+                lead.once("dialog",lambda d:d.accept())
+                lead.click("#toggleSpoilers")
+                expect(lead.locator(".spoilerBox")).to_contain_text("Spoiler view active")
                 player.click("#close")
                 player.click("#leagueOpen")
                 player.select_option("#want","base-002")
                 player.click("#sendOffer")
                 expect(player.locator("#detail")).to_contain_text("1 token available")
                 lead.click("#reloadLeague")
+                expect(lead.locator('[data-answer="accept"]')).to_be_visible()
                 lead.click('[data-answer="accept"]')
                 expect(lead.locator("#detail")).to_contain_text("accepted")
                 expect(lead.locator("#pool")).to_contain_text("Reforged")
                 player.click("#reloadLeague")
                 expect(player.locator("#detail")).to_contain_text("accepted")
                 expect(player.locator("#pool")).not_to_contain_text("Reforged")
+                # Spotlight 4-card pack with Sealed Matte-Black Prismatic Joker + organiser release
+                with patch("backend.discovery.reward",return_value=(["base-001","base-003","base-004","base-264"], ["native","native","native","joker"])):
+                    store.accept(dict(drop,sourceId="spotlight-joker"),evidence="fixture",rule="standard-v1",encounter_id="general-graardor")
+                player.click("#close")
+                player.click('[data-nav="packs"]')
+                player.click("#refresh")
+                expect(player.locator("#refresh")).to_be_enabled()
+                player.locator("[data-open]").last.click()
+                expect(player.locator(".packSpread")).to_contain_text("Sealed Prismatic")
+                expect(player.locator(".packSpread")).not_to_contain_text("base-264")
+                fits(player)
+                player.locator(".spreadCard.isSealed").click()
+                if player.locator("#reveal").is_visible():
+                    player.locator("#reveal .gold").click()
+                expect(player.locator(".veilQuote")).to_contain_text("Something stirs beyond the veil")
+                fits(player)
+                lead.locator("summary",has_text="Organiser controls").click()
+                lead.once("dialog",lambda d:d.accept("Grand Joker reveal"))
+                lead.click("#releaseJokers")
+                expect(lead.locator("#detail")).to_contain_text("Prismatic Jokers · Released")
+                player.click("#close")
+                player.click("#refresh")
+                expect(player.locator("#refresh")).to_be_enabled()
+                player.click('[data-nav="personal"]')
+                player.select_option("#deck","Prismatic")
+                expect(player.locator("#book .slot.owned")).to_have_count(1)
+                fits(player)
+                print("PASS sealed matte-black Prismatic Joker reveal, refusal veil and organiser release")
                 print("PASS two captains exchange a team upgrade for a natural copy")
                 print("PASS paired credits before personal opening on two reloaded accounts")
             assert not errors,errors

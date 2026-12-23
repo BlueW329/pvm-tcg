@@ -5,12 +5,12 @@ function teamImpact(plan){
 }
 function auditEntry(e){
   const trade=e.kind==='trade'||e.kind==='undo';
-  const label={forge:e.undone?'Team upgrade reversed':'Team upgrade',move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed'}[e.kind];
+  const label={forge:e.undone?'Team upgrade reversed':'Team upgrade',move:'Team move',ban:'Competition ban',pack:'Pack reversed',trade:'Trade kept',undo:'Trade reversed',release:'Jokers released'}[e.kind];
   const parties=esc(e.first)+(e.kind==='move'?' · '+esc(e.fromTeam||'Unassigned')+' → '+esc(e.toTeam):'')+(trade?' ↔ '+esc(e.second):'');
   const cause=e.teamAction?'team correction':e.ban?'Ban #'+esc(e.ban):'Pack correction';
   const credit=e.credits.map(name=>esc(name)+' +1 token').join(' · ');
   const cardLines=e.cards.map((c,i)=>`<li>
-    ${trade?esc(i?e.second:e.first)+' offered ':e.kind==='forge'?c.copyId===e.output?'Output · ':'Input · ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} #${num(c.number)}
+    ${trade?esc(i?e.second:e.first)+' offered ':e.kind==='forge'?c.copyId===e.output?'Output · ':'Input · ':''}<b>${esc(c.title)}</b> · ${esc(c.material)} ${c.sealed?'(Veiled)':'#'+num(c.number)}
     <br>Collected by ${esc(c.collector)} · ${c.revoked?'Award revoked':'Valid award'}
     <br><button type="button" data-trace="${esc(c.copyId)}">Trace this copy</button></li>`).join('');
   return `<details data-kind="${e.kind}"><summary><b>${label}${e.kind==='pack'?'':' #'+esc(e.ref)}</b> · ${parties}
@@ -32,7 +32,7 @@ async function auditPanel(event){
     <form id="auditSearch"><label>Player, card, reason or record ID<input name="q" maxlength="100" type="search"></label>
     <label>Activity<select name="kind"><option value="">All activity</option><option value="move">Team moves</option><option value="ban">Bans</option>
     <option value="pack">Reversed packs</option><option value="undo">Reversed trades</option>
-    <option value="trade">Kept trades</option><option value="forge">Team upgrades</option></select></label><button class="gold">Search</button></form>
+    <option value="trade">Kept trades</option><option value="forge">Team upgrades</option><option value="release">Joker releases</option></select></label><button class="gold">Search</button></form>
     <p id="reviewStatus" role="status"></p><div id="auditRows"></div>
     <button id="auditMore" hidden>Show older records</button>
     <button id="auditBack">Back to competition admin</button></section>`,true);
@@ -140,12 +140,23 @@ async function competitionPanel(){
       <button id="auditOpen">View competition audit</button>
       ${event.id?'<button id="claimAdmin">Drop verifiers &amp; evidence</button>':''}
       <button id="reviewEvent" class="gold">Review event awards</button>
+      ${event.collector&&!event.jokersReleased?'<button id="adminReleaseJokers" class="gold">Release sealed Jokers</button>':''}
     </div>
     <h3>Disqualification review</h3><label>Participant<select id="target"><option value="">Select a character</option>
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`,true);
   const target=$('target'),impact=$('impact');
   if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'',detail));
+  if($('adminReleaseJokers'))$('adminReleaseJokers').onclick=()=>{
+    const reason=prompt('Audit reason for releasing all sealed Prismatic Jokers in '+event.name+':','Official Joker reveal');
+    if(!reason||!reason.trim())return;
+    run(async()=>{
+      await api('events/'+encodeURIComponent(event.id)+'/release-jokers',{reason:reason.trim()});
+      await refresh();
+      await competitionPanel();
+      activeStatusNode().textContent='Prismatic Jokers unveiled for '+event.name+'.';
+    });
+  };
   $('reviewEvent').hidden=!event.id;
   $('reviewEvent').onclick=()=>reviewAwards(event);
   $('teamsOpen').onclick=()=>run(manageTeams);

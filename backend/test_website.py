@@ -26,7 +26,7 @@ class WebsiteTests(TestCase):
     def test_assets_and_scope(self):
         self.assertIn('data-mode="server"', self.client.get("/").text)
         for path in [
-            "site.css", "model.js", "navigation.js", "binder.js", "inspect.js",
+            "site.css", "model.js", "finishes.js", "navigation.js", "binder.js", "inspect.js",
             "packs.js", "hiscores.js", "admin.js", "events.js", "claims.js",
             "drop-admin.js", "site.js", "ridge.svg", "art.webp",
         ]:

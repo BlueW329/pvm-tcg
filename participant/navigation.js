@@ -223,7 +223,22 @@ async function refresh(existingUser=null,options={}){
     }
     if(section==='drops'&&!hasDropsTab())section='personal';
     const claimed=pilot&&selectedEvent?(await api('pilot/packs')).claimed:false;
-    data={packs:packsList,personal:personal.copies,team:team.copies,scores:scoresData,claimed};
+    data={
+      packs:packsList,
+      personal:personal.copies,
+      team:team.copies,
+      personalMeta:{variations:personal.variations||{}},
+      teamMeta:{
+        variations:team.variations||{},
+        hiddenCount:team.hiddenCount||0,
+        actualStandardDesigns:team.actualStandardDesigns,
+        actualJokerDesigns:team.actualJokerDesigns,
+        sealedJokers:team.sealedJokers||0,
+        jokersReleased:team.jokersReleased
+      },
+      scores:scoresData,
+      claimed
+    };
   }
   data.personal=indexCopies(data.personal);
   data.team=indexCopies(data.team);
@@ -242,7 +257,7 @@ function go(key,pushHistory=true){
   }else if(key==='team'){
     const owned=data.team;
     const firstStd=cards.find(c=>c.number<=260&&owned?.has(c.id));
-    const onlyJoker=!firstStd&&cards.find(c=>c.number>260&&owned?.has(c.id));
+    const onlyJoker=!firstStd&&(cards.find(c=>c.number>260&&owned?.has(c.id))||(owned?.has(SEALED_JOKER_ID)?{slot:1}:null));
     if(onlyJoker){
       deck='Prismatic';
       page=Math.floor((onlyJoker.slot-1)/pages());

@@ -102,7 +102,8 @@ class Awards(TestCase):
             pack = self.earn(occurredAt=ts)
             copies = self.store.open_pack(self.pid, pack)["copies"]
             self.assertEqual(len(copies), 4)
-            self.assertEqual(FACES[copies[3]["designId"]][2], tier)
+            actual = 5 if copies[3].get("sealed") else FACES[copies[3]["designId"]][2]
+            self.assertEqual(actual, tier)
         self.assertEqual([a["revision"] for a in self.audit()], [1,0])
         self.assertEqual(len(self.team_rows(self.store)), 8)
         for url in ("events", "claims", "team/binder", "binder"):

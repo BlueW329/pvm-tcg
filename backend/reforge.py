@@ -4,6 +4,7 @@ from secrets import choice
 from uuid import uuid4
 
 from backend.economy import FACES, STANDARD
+from backend import finishes
 
 RECIPES = {"targeted": 3, "random": 5}
 
@@ -35,4 +36,5 @@ def reforge(db, event, actor, now, recipe, ids, eligible):
                   VALUES(?,?,?,?,?,0,?)""", (uid, design, actor, now, pack, actor))
     db.execute("INSERT INTO reforges VALUES(?,?)", (uid, recipe))
     db.executemany("INSERT INTO forge_inputs VALUES(?,?)", [(uid, i) for i in ids])
+    finishes.ensure_pack_finishes(db, pack, actor, [design])
     return dict(id=uid, design=design, recipe=recipe)

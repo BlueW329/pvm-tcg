@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import paired, team_actions
+from backend import collector, paired, team_actions
 from backend.accounts import normalize
 from backend.events import selected_event
 from backend.league import settle_before_correction
@@ -90,6 +90,9 @@ def install_moderation(app, store, identify, event=None):
                 )
                 ORDER BY p.rowid DESC LIMIT 50
             """, dict(scope,q=q.strip()))
+            sealed_packs = collector.sealed_personal_packs(db)
+            event_jokers_sealed = bool(dual and event and event.get("id")
+                                       and not collector.jokers_released(db, event["id"]))
             results = []
             for row in rows:
                 drops = db.execute("""
@@ -97,15 +100,27 @@ def install_moderation(app, store, identify, event=None):
                            d.receivedAt,d.evidence FROM pack_drops pd JOIN drops d ON d.id=pd.dropId
                     WHERE pd.packId=? ORDER BY d.id
                 """, (row['id'],))
-                copies = db.execute("""
+                copies = []
+                for c in db.execute("""
                     SELECT copy_id AS copyId, design_id AS designId FROM card_copies
                     WHERE packId=? ORDER BY slot
-                """, (row['id'],))
-                results.append(dict(row, drops=list(map(dict, drops)), copies=list(map(dict, copies))))
+                """, (row['id'],)):
+                    item = dict(c)
+                    if row["id"] in sealed_packs and collector.is_joker(item["designId"]):
+                        item["designId"] = collector.SEALED_DESIGN_ID
+                        item["sealed"] = True
+                    copies.append(item)
+                results.append(dict(row, drops=list(map(dict, drops)), copies=copies))
                 if dual:
-                    team_cards = db.execute("""SELECT copyId,designId,ownerId,packId FROM team_inventory
-                        WHERE personal=? AND eventId=? ORDER BY position""", (row["id"],event["id"]))
-                    results[-1]["teamCopies"] = list(map(dict, team_cards))
+                    team_cards = []
+                    for tc in db.execute("""SELECT copyId,designId,ownerId,packId FROM team_inventory
+                        WHERE personal=? AND eventId=? ORDER BY position""", (row["id"],event["id"])):
+                        item = dict(tc)
+                        if event_jokers_sealed and collector.is_joker(item["designId"]):
+                            item["designId"] = collector.SEALED_DESIGN_ID
+                            item["sealed"] = True
+                        team_cards.append(item)
+                    results[-1]["teamCopies"] = team_cards
             return results
 
     @app.get('/api/v1/moderation/awards/{pack_id}/impact')

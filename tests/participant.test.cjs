@@ -9,7 +9,7 @@ const file=name=>fs.readFileSync(__dirname+'/../participant/'+name,'utf8');
 vm.runInNewContext(file('model.js'),scope);
 const cards=scope.catalogue(require('../data/base-set.json'));
 const MODULES=[
-  'model.js','navigation.js','binder.js','inspect.js','packs.js',
+  'model.js','finishes.js','navigation.js','binder.js','inspect.js','packs.js',
   'hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js','site.js'
 ];
 test('participant catalogue covers all decks, scripts compile and load in dependency order',()=>{
@@ -78,7 +78,7 @@ function dropsHarness(){
       return {ok:true,status:200,json:async()=>body};
     }
   };
-  for(const script of ['model.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
+  for(const script of ['model.js','finishes.js','navigation.js','binder.js','inspect.js','packs.js','hiscores.js','admin.js','events.js','claims.js','drop-admin.js','reforge.js','league.js']){
     vm.runInNewContext(file(script),env,{filename:script});
   }
   vm.runInNewContext(`cards = ${JSON.stringify(cards.slice(0,5))};`,env);
@@ -251,4 +251,32 @@ test('personal event filter scopes copies by earn time and preserves all-time in
   assert.equal(filtered.get('a')[0].id,'start');
   assert.equal(env.personalCopies(null),env.personal);
   assert.equal(env.personal.get('a').length,2);
+});
+
+test('cosmetic finish labels, variation counters and sealed matte-black Jokers stay spoiler-safe',()=>{
+  const {env}=dropsHarness();
+  const baseSet=require('../data/base-set.json');
+  vm.runInNewContext(`finishCatalogue = ${JSON.stringify({
+    version:'finish-v1',
+    bronzeFullArt:['base-001','base-029'],
+    standard:Array.from({length:10},(_,i)=>({id:'s'+i})),
+    bronzeChase:Array.from({length:5},(_,i)=>({id:'c'+i})),
+    joker:Array.from({length:5},(_,i)=>({id:'j'+i}))
+  })};`,env);
+  assert.equal(env.finishLabel({coverage:'reverse',pattern:'rune-sigil',fullArt:false}),'Reverse Holo · Rune Sigil');
+  assert.equal(env.finishLabel({coverage:'holo',pattern:'galaxy',fullArt:true}),'Full Art · Holo · Galaxy');
+  assert.equal(env.finishLabel({coverage:'normal',pattern:'none',fullArt:false}),'Normal');
+  const copies=[
+    {id:'1',designId:'base-001',finish:{id:'s0',coverage:'normal',pattern:'none'}},
+    {id:'2',designId:'base-001',finish:{id:'s0',coverage:'normal',pattern:'none'}},
+    {id:'3',designId:'base-001',finish:{id:'c1',coverage:'holo',pattern:'traditional',fullArt:true}}
+  ];
+  const summary=env.variationSummary('base-001',copies,{});
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)),{obtained:2,total:15});
+  assert.equal(env.variationSummary('joker-sealed',[{id:'j1',designId:'joker-sealed',sealed:true}],{}),null);
+  const sealedHtml=env.art(env.SEALED_JOKER_CARD,2,'thumb',{sealed:true});
+  assert.match(sealedHtml,/sealedMonolith/);
+  assert.doesNotMatch(sealedHtml,/base-2[678]/);
+  const installedCard={...scope.catalogue(baseSet)[0],installed:true,assetRev:'deadbeef1234'};
+  assert.match(env.art(installedCard,1,'front'),/\?v=deadbeef1234"/);
 });

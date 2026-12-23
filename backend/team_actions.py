@@ -2,7 +2,7 @@
 import json
 from uuid import uuid4
 
-from backend import events
+from backend import events, finishes
 from backend.economy import FACES
 from backend.reforge import upgrade
 
@@ -39,6 +39,7 @@ def forge(db, key, actor, team, now, recipe, ids, eligible):
     output = uuid4().hex
     db.execute("""INSERT INTO team_actions(event,actor,created,src,inputs,output,design,recipe)
         VALUES(?,?,?,?,?,?,?,?)""", (key,actor,now,team,json.dumps(ids),output,design,recipe))
+    finishes.ensure_team_finish(db, output, actor, design)
     return dict(id=output,design=design,recipe=recipe)
 
 

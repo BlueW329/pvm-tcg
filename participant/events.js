@@ -75,7 +75,7 @@ function createEvent(){
       <option value="dual">Two packs · automatic team credit</option>
       <option value="legacy">Shared copies · league rehearsal</option>
     </select></label>
-    <p>Two-pack events use experimental boss rewards. Players open their own copies. Captains trade and reforge team cards. Hand reservations are unscored. This choice is permanent.</p>
+    <p>Two-pack events use discovery boss rewards. Players open their own spoiler-protected packs while captains trade, reforge and play scored Stage 6 poker hands. Prismatic Jokers stay sealed until released by the organiser.</p>
     <label>Registration questions (optional)<textarea name="questions" rows="4" placeholder="One question per line"></textarea></label>
     <p>Each line adds a required text answer. Leave blank for one-click confirmation.</p>
     <button class="gold">Publish competition</button></form>

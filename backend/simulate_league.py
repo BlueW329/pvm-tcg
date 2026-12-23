@@ -11,10 +11,13 @@ from statistics import correlation, mean, StatisticsError
 from backend import discovery
 from backend.economy import encounter_rules, encounter_reward
 from backend.reforge import RECIPES, upgrade
-from backend.economy import DEFAULTS, FACES, SET, TIERS, evaluate, placements, reward, validate
+from backend.economy import (
+    DEFAULTS, FACES, SET, TIERS,
+    binder_points, evaluate, evaluate_stage6, placements, reward, validate,
+)
 
 
-def choose(rng, stock, previous, rules, aggressive, samples):
+def choose(rng, stock, previous, rules, aggressive, samples, *, stage6=False):
     # Stock maps permanent copy numbers to designs. Test natural straight flushes
     # and targeted sets as well as random five-card draws.
     faces = defaultdict(list)
@@ -51,13 +54,16 @@ def choose(rng, stock, previous, rules, aggressive, samples):
     valid = []
     for selection in trials():
         try:
-            result = evaluate([stock[i] for i in selection], previous, rules)
+            result = evaluate_stage6([stock[i] for i in selection]) if stage6 else evaluate([stock[i] for i in selection], previous, rules)
         except ValueError:
             continue
         valid.append((result, selection))
     if not valid:
         return None
-    valid.sort(key=lambda pair: (pair[0]["score"], [-t for t in pair[0]["tiers"]]))
+    if stage6:
+        valid.sort(key=lambda pair: (pair[0]["bandPoints"], pair[0]["score"], [-t for t in pair[0]["tiers"]]))
+    else:
+        valid.sort(key=lambda pair: (pair[0]["score"], [-t for t in pair[0]["tiers"]]))
     return valid[-1 if aggressive else len(valid)//2]
 
 
@@ -146,12 +152,14 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                         issued.add(d)
                         tiers[TIERS[FACES[d][2]]] += 1
             if trading:
-                # Match mutually useful surplus designs, charging both teams.
+                # Match mutually useful surplus designs, charging both teams. Exclude exhausted copies in Stage 6.
                 pairs = list(combinations(range(teams), 2))
                 rng.shuffle(pairs)
                 for a, b in pairs:
                     def spare(i, j):
-                        return next((d for d, c in counts[i].items() if c > 1 and not counts[j][d]), None)
+                        return next((d for d, c in counts[i].items()
+                                     if c > 1 and not counts[j][d]
+                                     and any(cooling[k] < r for k, dv in stock[i].items() if dv == d)), None)
                     x, y = spare(a, b), spare(b, a)
                     if not x or not y:
                         continue
@@ -160,7 +168,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                         continue
                     exchanged = []
                     for i, j, design in [(a, b, x), (b, a, y)]:
-                        card = next(k for k, d in stock[i].items() if d == design)
+                        card = next(k for k, d in stock[i].items() if d == design and cooling[k] < r)
                         exchanged.append(card)
                         stock[j][card] = stock[i].pop(card)
                         counts[i][design] -= 1
@@ -184,7 +192,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                         counts[t][output] += 1
                         totals[recipe] += 1
                 pool = {i:d for i,d in stock[t].items() if cooling[i] < r}
-                pick = choose(rng, pool, previous[t], rules, modes[t] == "aggressive", samples)
+                pick = choose(rng, pool, previous[t], rules, modes[t] == "aggressive", samples, stage6=discovery_mode)
                 if pick is None:
                     totals["noCandidate"] += 1
                     continue
@@ -192,8 +200,12 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 previous[t] = hands[t] = hand
                 rounds[r].append(hand["score"][0])
                 for i in used:
-                    cooling[i] = r + rules["cooldown"]
-            points.update(placements(hands, teams, rules["points"]))
+                    cooling[i] = (n + 10) if discovery_mode else (r + rules["cooldown"])
+            if discovery_mode:
+                for t, hand in hands.items():
+                    points[t] += hand["bandPoints"]
+            else:
+                points.update(placements(hands, teams, rules["points"]))
         if discovery_mode:
             for designs in natural:
                 totals["dragonSlots"] += sum(FACES[d][2] == 4 for d in designs)
@@ -203,7 +215,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
             unique = len(counts[t])
             totals["unique"] += unique
             totals["duplicates"] += len(cards) - unique
-            score = points[t] + unique * rules["collectionPoints"]
+            score = (points[t] + binder_points([d for d, c in counts[t].items() if c > 0])) if discovery_mode else (points[t] + unique * rules["collectionPoints"])
             scores[modes[t]].append(score)
             results.append(score)
             activity.append(rates[t])

@@ -11,6 +11,8 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend import collector
+
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -28,6 +30,9 @@ def lookup(db, key):
     result = dict(row)
     if db.execute("SELECT 1 FROM paired_events WHERE event=?", (key,)).fetchone():
         result["dual"] = True
+        if collector.enabled(db, key):
+            result["collector"] = True
+            result["jokersReleased"] = collector.jokers_released(db, key)
     return result
 
 
@@ -59,6 +64,10 @@ class Competition(Input):
 
 class Adjustment(Input):
     effective: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ReleaseReason(Input):
     reason: str = Field(min_length=1, max_length=500)
 
 
@@ -116,6 +125,9 @@ def install_events(app,store,identify,legacy,directory=None):
                 if not config:
                     continue
                 item["dual"] = True
+                if collector.enabled(db, item["id"]):
+                    item["collector"] = True
+                    item["jokersReleased"] = collector.jokers_released(db, item["id"])
                 if item["start"] <= stamp < item["end"]:
                     from backend.economy import spotlight
                     rules = json.loads(config)
@@ -172,6 +184,19 @@ def install_events(app,store,identify,legacy,directory=None):
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
             return dict(revision=revision, effective=body.effective)
+
+    @app.post("/api/v1/events/{key}/release-jokers")
+    def release_jokers(key: str, body: ReleaseReason, actor: str = Depends(identify)):
+        with store.connect(write=True) as db:
+            organizer(db, actor)
+            event = lookup(db, key)
+            if db.execute("SELECT 1 FROM competition_bans WHERE playerId=? AND starts=? AND ends=?",
+                          (actor, event["start"], event["end"])).fetchone():
+                raise HTTPException(403, "Competition access revoked")
+            try:
+                return collector.release_jokers(db, key, actor, body.reason, now())
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
 
     @app.get("/api/v1/events/{key}/form")
     def form(key: str, player: str=Depends(identify)):

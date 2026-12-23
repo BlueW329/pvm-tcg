@@ -10,7 +10,7 @@ from pathlib import Path
 from secrets import SystemRandom
 from uuid import uuid4
 
-from backend import discovery, events, team_actions
+from backend import collector, discovery, events, finishes, team_actions
 from backend.draws import pack_design
 from backend.economy import encounter_reward
 
@@ -73,6 +73,7 @@ def freeze(db, event_id, pack_id, encounter):
                   VALUES(?,?,?,?,?,?,?)""",
                (pack_id, uuid4().hex, event_id, pack["playerId"], team,
                 json.dumps(designs), events.now()))
+    finishes.ensure_pack_finishes(db, pack_id, pack["playerId"], designs)
     if audit:
         db.execute("""INSERT INTO discovery_draws(pack,event,player,boss,revision,ordinal,details)
                       VALUES(?,?,?,?,?,?,?)""", audit)
@@ -160,7 +161,8 @@ def inventory(db, path):
                CASE WHEN a.dirty=0 AND x.packId IS NULL AND t.reversedAt IS NULL
                          AND t.team=a.team AND t.team=r.team AND b.playerId IS NULL
                     THEN CASE WHEN pos.uid IS NULL THEN t.team ELSE pos.holder END END AS ownerId,
-               pos.consumed AS consumedBy,NULL AS reforged,t.team AS originTeam
+               pos.consumed AS consumedBy,NULL AS reforged,t.team AS originTeam,
+               p.openedAt AS personalOpenedAt
         FROM teamdb.receipts t JOIN teamdb.copies c ON c.pack=t.id
         LEFT JOIN {positions} pos ON pos.uid=c.id
         JOIN paired_awards a ON a.personal=t.personal AND a.teamPack=t.id AND a.event=t.event
@@ -174,7 +176,8 @@ def inventory(db, path):
         UNION ALL
         SELECT a.output,a.design,0,'forge/'||a.output,NULL,a.event,a.actor,a.created,a.created,e.name,e.name,
                coalesce(v.name,a.actor),d.title,d.number,d.material,d.slot,d.kind,a.undone,
-               CASE WHEN a.undone IS NULL THEN pos.holder END,NULL,a.recipe,a.src
+               CASE WHEN a.undone IS NULL THEN pos.holder END,NULL,a.recipe,a.src,
+               a.created AS personalOpenedAt
         FROM team_actions a JOIN events e ON e.id=a.event
         JOIN {positions} pos ON pos.uid=a.output JOIN card_designs d ON d.design_id=a.design
         LEFT JOIN characters ch ON ch.playerId=a.actor AND ch.id IN (SELECT characterId FROM verified_names)
@@ -192,19 +195,56 @@ def personal_reference(db, event, query):
     return query
 
 
-def binder(db, event, player):
+def binder(db, event, player, *, hide_unopened=False, conceal_jokers=False, exhausted=None):
     rows = db.execute("""
         SELECT c.copyId AS id,c.packId,c.designId,c.ownerId,c.obtainedAt,c.earnedAt,
                c.obtainedAt AS openedAt,c.kind,c.recordedEvent AS event,c.collector,c.reforged,
+               c.contributor,c.personalOpenedAt,
                dc.id AS submissionId,dc.reviewerName AS verifiedBy,dc.reviewedAt AS verifiedAt,
                dc.item AS dropItem,
+               coalesce(pf.finish_id, tf.finish_id) AS finishId,
+               coalesce(pf.coverage, tf.coverage) AS finishCoverage,
+               coalesce(pf.pattern, tf.pattern) AS finishPattern,
+               coalesce(pf.full_art, tf.full_art) AS finishFullArt,
+               coalesce(pf.seed, tf.seed) AS finishSeed,
+               coalesce(pf.rule_version, tf.rule_version) AS finishVersion,
                (SELECT coalesce(e.name,dr.encounter) FROM pack_drops pd JOIN drops dr ON dr.id=pd.dropId
                 LEFT JOIN encounters e ON e.encounter_id=dr.encounter_id
                 WHERE pd.packId=c.personal ORDER BY pd.dropId LIMIT 1) AS source
         FROM team_inventory c JOIN registrations me ON me.eventId=c.eventId AND me.team=c.ownerId
         LEFT JOIN drop_claims dc ON dc.packId=c.personal
+        LEFT JOIN pack_finishes pf ON pf.pack=c.personal AND pf.slot=c.position
+        LEFT JOIN team_finishes tf ON tf.output=c.copyId AND c.personal IS NULL
         WHERE c.eventId=:id AND me.playerId=:player AND NOT EXISTS (
             SELECT 1 FROM competition_bans WHERE playerId=:player AND starts=:start AND ends=:end)
         ORDER BY c.obtainedAt,c.packId,c.position
-    """, dict(event, player=player))
-    return [{k:v for k,v in dict(row).items() if v is not None} for row in rows]
+    """, dict(event, player=player)).fetchall()
+    actual_standard = len({r["designId"] for r in rows if r["kind"] == "standard"})
+    actual_joker = 0 if conceal_jokers else len({r["designId"] for r in rows if r["kind"] == "joker"})
+    hidden_count = 0
+    cards = []
+    exhausted = exhausted or {}
+    for row in rows:
+        item = dict(row)
+        contributor = item.pop("contributor")
+        personal_opened = item.pop("personalOpenedAt")
+        finish = finishes.format_row(
+            item.pop("finishId"), item.pop("finishCoverage"), item.pop("finishPattern"),
+            item.pop("finishFullArt"), item.pop("finishSeed"), item.pop("finishVersion"),
+        )
+        if hide_unopened and contributor == player and personal_opened is None:
+            hidden_count += 1
+            continue
+        clean = {k: v for k, v in item.items() if v is not None}
+        if finish is not None:
+            clean["finish"] = finish
+        if clean["id"] in exhausted:
+            clean["exhausted"] = exhausted[clean["id"]]
+        if conceal_jokers and clean.get("kind") == "joker":
+            clean = collector.scrub_copy(clean)
+        cards.append(clean)
+    return cards, dict(
+        hiddenCount=hidden_count,
+        actualStandardDesigns=actual_standard,
+        actualJokerDesigns=actual_joker,
+    )

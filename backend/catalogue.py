@@ -1,10 +1,19 @@
 """Static catalogue, operator lookups and shared neutral Studio assets."""
 import base64
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 BASE = Path(__file__).resolve().parents[1] / "data/base-set.json"
+_MEDIA_EXT = {"image/webp": "webp", "image/png": "png", "image/jpeg": "jpeg"}
+_SAFE_ASSET_FILE = re.compile(r"^[0-9a-f]{64}\.(?:webp|png|jpeg)$")
+
+
+def assets_path(db_path):
+    return Path(str(db_path) + ".assets")
 
 
 def sync(db):
@@ -64,6 +73,54 @@ def map_item(store, item, number, material):
         return design["design_id"]
 
 
+def _write_blob(directory, raw, ext):
+    digest = hashlib.sha256(raw).hexdigest()
+    filename = f"{digest}.{ext}"
+    target = directory / filename
+    if not target.is_file():
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=directory, delete=False) as tmp:
+            try:
+                tmp.write(raw)
+                tmp.close()
+                os.chmod(tmp.name, 0o600)
+                os.replace(tmp.name, target)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+    return filename, digest
+
+
+def referenced_files(db):
+    files = set()
+    for (raw,) in db.execute("SELECT asset FROM design_assets"):
+        meta = json.loads(raw)
+        if meta.get("storage") == "disk-v1":
+            for info in (meta.get("faces") or {}).values():
+                fname = info.get("file", "")
+                if not _SAFE_ASSET_FILE.fullmatch(fname):
+                    raise ValueError("Invalid design asset path")
+                files.add(fname)
+    return files
+
+
+def read_face(db_path, asset_raw, face):
+    meta = json.loads(asset_raw)
+    if meta.get("storage") == "disk-v1":
+        info = (meta.get("faces") or {}).get(face)
+        if not info or not _SAFE_ASSET_FILE.fullmatch(info.get("file", "")):
+            raise LookupError("Missing design face")
+        target = assets_path(db_path) / info["file"]
+        if not target.is_file():
+            raise LookupError("Missing design file")
+        return target.read_bytes(), info["media"], info["sha256"]
+    encoded_uri = meta.get(face)
+    if not encoded_uri:
+        raise LookupError("Missing design face")
+    header, encoded = encoded_uri.split(",", 1)
+    raw = base64.b64decode(encoded)
+    return raw, header[5:].split(";")[0], hashlib.sha256(raw).hexdigest()
+
+
 def install(store, path):
     if path.stat().st_size > 8_000_000:
         raise ValueError("Asset exceeds 8 MB")
@@ -75,18 +132,36 @@ def install(store, path):
         raise ValueError("Expected neutral fields")
     if asset.get("layout") not in ("window", "bleed") or not isinstance(asset.get("designId"), str):
         raise ValueError("Invalid layout or identity")
+    decoded = {}
     for key in ("front", "thumb", "back"):
-        if not re.fullmatch(r"data:image/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+", str(asset.get(key))):
+        uri = str(asset.get(key))
+        if not re.fullmatch(r"data:image/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+", uri):
             raise ValueError("Invalid design image")
-        base64.b64decode(asset[key].split(",")[1], validate=True)
+        header, payload = uri.split(",", 1)
+        media = header[5:].split(";")[0]
+        decoded[key] = (base64.b64decode(payload, validate=True), media)
     with store.connect(write=True) as db:
         design = db.execute("SELECT * FROM card_designs WHERE design_id=?", (asset.get("designId"),)).fetchone()
         if (not design or str(fields.get("number")).split("/")[0] != str(design["number"])
                 or any(fields.get(k) != design[k] for k in ("rank", "suit"))
                 or asset.get("frame") != design["frame"]):
             raise ValueError("Design ID, rank, suit or frame does not match the catalogue")
+        directory = assets_path(store.path)
+        faces = {}
+        for key, (raw, media) in decoded.items():
+            filename, digest = _write_blob(directory, raw, _MEDIA_EXT[media])
+            faces[key] = dict(file=filename, media=media, sha256=digest)
+        manifest = dict(
+            format="pvm-design-1",
+            storage="disk-v1",
+            designId=design["design_id"],
+            frame=asset["frame"],
+            layout=asset["layout"],
+            fields=fields,
+            faces=faces,
+        )
         db.execute("UPDATE card_designs SET flavour=? WHERE design_id=?",
                    (str(fields.get("flavour") or ""), design["design_id"]))
         db.execute("""INSERT INTO design_assets VALUES(?,?) ON CONFLICT(design_id)
-                      DO UPDATE SET asset=excluded.asset""", (design["design_id"], json.dumps(asset)))
+                      DO UPDATE SET asset=excluded.asset""", (design["design_id"], json.dumps(manifest)))
         return design["design_id"]

@@ -57,7 +57,9 @@ $('mode').textContent=demo?'Preview · Sample data':pilot?'Private pilot · Test
 run(async()=>{
   const r=await fetch('/data/base-set.json');
   if(!r.ok)throw Error('Catalogue unavailable');
-  cards=catalogue(await r.json());
+  const setJson=await r.json();
+  finishCatalogue=setJson.finishes||null;
+  cards=catalogue(setJson);
   if(demo){preview=await sample(cards);await refresh();return}
   const outcome=new URLSearchParams(location.search).get('discord');
   if(discordEnabled&&outcome){
