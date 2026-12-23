@@ -86,6 +86,10 @@ class Competition(TestCase):
         self.assertEqual((rules["tokens"],rules["cap"],rules["refundHours"]),(4,15,36))
 
     def test_board_modes_and_public_settlement(self):
+        # Existing scored competitions retain their original one-round cooldown.
+        with self.store.connect(write=True) as db:
+            db.execute("""UPDATE leagues SET rules=json_set(json_remove(rules,'$.exhaustAll'),
+                          '$.cooldown',1) WHERE event=?""", (self.eventId,))
         pack, ids = self.award(four(0))
         _, extra = self.award([JOKERS[0],"base-001","base-002"])
         ids.append(extra[0])
@@ -127,6 +131,30 @@ class Competition(TestCase):
         state = self.call(self.hero)
         self.assertIsNone(state["hand"])
         self.assertEqual(state["history"][0]["points"],0)
+        verify(self.path)
+
+    def test_exhaustion_follows_settled_copies_only(self):
+        _, ids = self.award(four(0))
+        _, extra = self.award([JOKERS[0], *four(0)[:2]])
+        played = ids + extra[:1]
+        self.call(self.hero, "submit", ids=played)
+        self.call(self.hero, "withdraw")
+        draft = self.call(self.hero, "submit", ids=played)
+        self.assertFalse(any(c["exhausted"] for c in draft["cards"]))
+        self.clock.return_value = "2090-01-04T00:00:00Z"
+        self.assertEqual({c["id"] for c in self.call(self.hero)["cards"] if c["exhausted"]}, set(played))
+        self.call(self.admin, "settle")
+        self.clock.return_value = "2090-01-13T00:00:00Z"
+        self.round = 5
+        _, fresh = self.award(four(0)[2:] + [JOKERS[0]])
+        state = self.call(self.hero)
+        spent = [c for c in state["cards"] if c["exhausted"]]
+        self.assertEqual({c["id"] for c in spent}, set(played))
+        self.assertTrue(all(not c["forgeable"] for c in spent))
+        self.assertEqual(state["standings"][1]["total"], 31)
+        self.call(self.hero, "offer", 409, target="Blue", want="base-001", ids=ids[:1])
+        self.call(self.hero, "submit", 409, ids=ids[:1]+extra[2:]+fresh)
+        self.call(self.hero, "submit", ids=extra[1:]+fresh)
         verify(self.path)
 
     def test_refund_overflow_first_spend_and_expiry(self):

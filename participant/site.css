@@ -419,7 +419,7 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px so
 .league .slots { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px }
 .league .slots>* { padding:5px; min-height:80px; white-space:normal; text-align:center; border:1px dashed #846f4b; border-radius:6px; align-content:center; font-size:12px }
 .league #pool { max-height:190px; overflow:auto }
-.league #pool button { display:block; width:100%; text-align:left }
+.league #pool button { white-space:normal; display:block; width:100%; text-align:left }
 .league article,.league details { border-top:1px solid #54493c; margin-top:12px; padding:12px 0 }
 .league summary { cursor:pointer; color:#e7ca91 }
 .league pre { white-space:pre-wrap }

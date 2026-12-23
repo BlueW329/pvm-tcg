@@ -41,7 +41,7 @@ Use the same rules for all teams. Record each adjustment with its author, reason
 
 ## Poker and Jokers
 
-See [Phase 6 scoring](league-awards.md#scoring-and-visibility) for the full points table and reveal controls. The lowest ordinary material sets the scoring band. Bronze five of a kind scores 14, equal to a Steel royal flush. A settled Joker remains in the binder and cannot play again. Target about half of teams naturally finding at least one Joker over the event.
+See [Phase 6 scoring](league-awards.md#scoring-and-visibility) for the full points table and reveal controls. The lowest ordinary material sets the scoring band. Bronze five of a kind scores 14, equal to a Steel royal flush. Every settled team copy, including a Joker, remains in the binder and cannot play again during that event. Target about half of teams naturally finding at least one Joker over the event.
 
 ## Ownership, trades and reforging
 

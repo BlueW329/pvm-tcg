@@ -222,7 +222,7 @@ def simulate(seed=1, runs=1, teams=15, days=14, packs=100, size=7, spread=.25,
                 rounds[r].append(hand["score"][0])
                 for i in used:
                     if discovery_mode:
-                        cooling[i] = n if FACES[stock[t][i]][2] == 5 else r+1
+                        cooling[i] = n  # All settled copies are spent through the final round.
                     else:
                         cooling[i] = r + rules["cooldown"]
             if discovery_mode:

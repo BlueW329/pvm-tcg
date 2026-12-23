@@ -173,7 +173,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
             points[team] += results[team]
             previous[team] = hand
             for uid, design in zip(hand["ids"], hand["designs"], strict=True):
-                if scored and FACES[design][2] == 5:
+                if scored and (rules.get("exhaustAll") or FACES[design][2] == 5):
                     exhausted.add(uid)
                 else:
                     cooldown[uid] = number + rules["cooldown"]
@@ -228,7 +228,7 @@ def play(db, event, actor, cmd=None, *, settle=False, board_only=False):
     personal = team_actions.personal(db,key,actor) if dual and live else {}
     eligible = {uid: design for uid, (design, owner) in inventory.items()
                 if live and owner == (mine if dual else actor) and uid not in forged and uid not in reserved
-                and cooldown.get(uid, 0) < current and FACES[design][2] < 4}
+                and playable(uid) and FACES[design][2] < 4}
     if action not in ("view", "enable", "role", "visibility", "settle"):
         require(live and current == cmd.round, "Round changed or closed. Refresh.")
         if action == "reforge":

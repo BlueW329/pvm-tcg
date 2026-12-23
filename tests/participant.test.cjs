@@ -252,3 +252,31 @@ test('personal event filter scopes copies by earn time and preserves all-time in
   assert.equal(env.personalCopies(null),env.personal);
   assert.equal(env.personal.get('a').length,2);
 });
+
+test('league groups thousands of copies and keeps trades and hand edits on eligible IDs',()=>{
+  const context={};
+  vm.runInNewContext(file('league.js'),context);
+  const copies=Array.from({length:5000},(_,i)=>({id:String(i),design:'base-001',until:0}));
+  copies[0].exhausted=true;
+  copies[1].reserved=true;
+  copies[2].until=2;
+  copies[4].reforged='targeted';
+  const event={cards:copies,scored:true,dual:true,round:2};
+  const groups=context.leagueGroups(event);
+  assert.equal(groups.length,1);
+  const [g]=groups;
+  assert.equal(g.ready,4997);
+  assert.equal(g.spent,1);
+  assert.equal(g.reserved,1);
+  assert.equal(g.cooling,1);
+  assert.equal(g.next.id,'4');
+  assert.equal(g.trades.size,2);
+  assert.equal(g.trades.get('Natural').id,'3');
+  assert.equal(g.trades.get('Natural').count,4996);
+  assert.equal(g.trades.get('Reforged').id,'4');
+  event.hand={ids:['1']};
+  const [edit]=context.leagueGroups(event);
+  assert.equal(edit.next.id,'1');
+  assert.equal(edit.trades.get('Natural').id,'3');
+  assert.equal(edit.ready,4998);
+});

@@ -15,7 +15,7 @@ Poker is an optional competitive layer that gives collectible cards a purpose. F
 - Retire the permanent hand-strength floor. Teams may play a weaker hand in a later round.
 - Once a hand is settled, the physical competitive copies used in it become **exhausted for the rest of that event**, rather than simply cooling down. Drafting, replacing or withdrawing a hand does not exhaust cards.
 - Exhausted copies remain visible as collectibles and retain their binder completion credit. They cannot be used in another scored hand. Personal copies are unaffected.
-- Preserve exhaustion on a copied card's legitimate transfer; prohibit any reforge or other operation that could reset it. Confirm the exact trade/reforge eligibility policy before implementation.
+- Exhausted team copies cannot be traded or reforged. See the [league rules](../docs/league-awards.md#scoring-and-visibility) for existing events.
 - Keep the existing intended cadence (days 3, 6, 9, 12 and 14), lowest ordinary material band, standard poker categories, and at most one Joker (including five of a kind). Exact material bands, tie/partial-hand scoring and any special bonus remain tuning decisions.
 
 Update the league roadmap/evaluator and tests when implementing; do not silently apply these rules to an existing event. Rehearse whether exhaustion makes later rounds feasible and how much incentive it gives teams to bank strong hands.

@@ -31,7 +31,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
     </select></label>
     <label>Material<select id="forgeTier">${tiers.map((t,i) =>
       `<option value="${t}">${t} → ${decks[i+1]} · ${count(t)} available</option>`).join('')}</select></label>
-    <p>Reserved and cooling cards are excluded. Targeted mode shows complete sets only.</p>
+    <p>Reserved, exhausted and cooling cards are excluded. Targeted mode shows complete sets only.</p>
     <input id="forgeSearch" aria-label="Filter ingredients" placeholder="Search by rank, number or copy ID">
     <div id="ingredients"></div>
     <h3 id="forgeCount"></h3><div id="forgeSelected"></div>

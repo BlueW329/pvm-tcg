@@ -37,8 +37,8 @@ The agreed direction is two databases, one personal pack and one team pack per q
 | 3 | Can a bonus draw bypass a boss's ranks? | New events use three ordinary slots and one promoted spotlight slot. Explicit private settings govern exceptions. | An unrestricted bonus can remove the need to target bosses. |
 | 4–5 | What happens after a contributor moves or a drop is reversed? | Track the source of each team copy. Remove ineligible contributions, release reservations and trace dependent swaps and reforges. Preview the impact before committing. | Rehearsal policy returns valid payments and refunds one shared token per team per reversed trade. A valid transfer preserves the personal pack. An invalid drop requires correction in both stores. |
 | 5 | Who can spend copies? | **Approved.** Captains trade with shared tokens and reforge team copies. Players independently reforge personal copies. Spending a last team copy requires explicit confirmation. | Trading, forging and hand submission must agree on available copies. |
-| 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Start with cooldowns that preserve binder credit. Test permanent greying and consumption separately. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
-| 6 | How does a hand affect standings and the next legal hand? | Add settled hand points directly. Use five cards, overlapping bands, one round of cooldown and single-use Jokers. | A bonus for five of a kind does not by itself change which hands are legal next round. |
+| 6 | Which holdings score and how does play affect them? | Score distinct currently held team designs. Exhaust played copies for the event while preserving binder credit. | Permanent discovery credit can reward circulating one card. Consumption can make passing more profitable than playing. |
+| 6 | How does a hand affect standings and the next legal hand? | Add settled hand points directly. Use five cards, overlapping bands, single-use team copies including Jokers. | A bonus for five of a kind does not by itself change which hands are legal next round. |
 | 7 | When is a result final? | Publish UTC submission, review and appeal cutoffs. Settle from a recorded snapshot after review. Require an audited correction to change a final result. | Decide how a late approval can affect a submitted hand before the first live round. |
 
 ## Build stages and exit tests
@@ -75,7 +75,7 @@ The agreed direction is two databases, one personal pack and one team pack per q
 
 ### 6 · Score binders and hands
 
-**Implemented for new two-pack competitions.** See the [scoring and visibility guide](league-awards.md#scoring-and-visibility). The [scoring module](../backend/scoring.py) serves preview, submission and discovery simulation. Binder points follow current ownership. The [tests](../backend/test_scoring.py) cover overlapping tiers, one-use Jokers, cooldowns, corrections, refunds and manual reveals. Browser checks cover public settlement and the captain workflow.
+**Implemented for new two-pack competitions.** See the [scoring and visibility guide](league-awards.md#scoring-and-visibility). The [scoring module](../backend/scoring.py) serves preview, submission and discovery simulation. Binder points follow current ownership. The [tests](../backend/test_scoring.py) cover overlapping tiers, event-long exhaustion, legacy cooldowns, corrections, refunds and manual reveals. Browser checks cover public settlement and the captain workflow.
 
 ### 7 · Settle rounds and close the event
 

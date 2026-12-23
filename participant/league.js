@@ -1,4 +1,37 @@
 'use strict';
+// Keep concrete copy IDs for commands. Count duplicates once per panel load.
+function leagueGroups(league) {
+  const groups = new Map();
+  for (const c of league.cards) {
+    // Shared-copy events require captains to choose a particular owner's card.
+    const key = league.dual ? c.design : c.id;
+    if (!groups.has(key)) groups.set(key, {
+      design:c.design, total:0, spent:0, reserved:0, cooling:0, reforged:0,
+      ready:0, next:null, trades:new Map()
+    });
+    const g = groups.get(key);
+    g.total++;
+    if (c.reforged) g.reforged++;
+    const cooling = c.until && c.until >= league.round;
+    if (!c.reserved && (!league.scored || (!c.exhausted && !cooling))) {
+      // Natural and reforged copies have different future reforge eligibility.
+      const kind = c.reforged ? 'Reforged' : 'Natural';
+      if (!g.trades.has(kind)) g.trades.set(kind, {id:c.id, count:0});
+      g.trades.get(kind).count++;
+    }
+    if (c.exhausted) g.spent++;
+    else if (cooling) g.cooling++;
+    else if (c.reserved && !league.hand?.ids.includes(c.id)) g.reserved++;
+    else {
+      g.ready++;
+      // Keep the submitted copy when editing, otherwise spare natural ingredients.
+      if (!g.next || league.hand?.ids.includes(c.id) ||
+          (c.reforged && !g.next.reforged && !league.hand?.ids.includes(g.next.id))) g.next = c;
+    }
+  }
+  return [...groups.values()];
+}
+
 // Reuse the participant session and selected competition. The server owns all decisions.
 async function leaguePanel(state = null) {
   const event = selectedEvent;
@@ -48,21 +81,23 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     return;
   }
   const picked = [...(league.hand?.ids || [])];
-  const available = league.cards.filter(c => !c.reserved && (!league.scored || (!c.exhausted && c.until < league.round)));
+  const groups = leagueGroups(league);
+  const available = groups.flatMap(g => [...g.trades].map(([kind, {id,count}]) =>
+    ({id,design:g.design,label:name(g.design)+' · '+kind+' ×'+count+(league.dual?'':' · '+id.slice(-6))})));
+  const tradeOption = c => [c.id, c.label];
   const confirmTrade = (id,incoming) => {
     if (!league.scored) return true;
     const before = league.cards.map(c=>c.design);
     const after = league.cards.filter(c=>c.id!==id).map(c=>c.design).concat(incoming);
     return confirm(`Trade ${name(league.cards.find(c=>c.id===id).design)} for ${name(incoming)}? Team binder at current holdings · ${binderValue(league,designs,before)} → ${binderValue(league,designs,after)} pts. Both teams spend one token on acceptance.`);
   };
-  const own = c => [c.id, name(c.design) + (c.reforged ? ' · ⚒ Reforged' : '') + ' · ' + c.id.slice(-6)];
   const exchange = league.offers.slice().reverse().map(o => {
     const incoming = o.dst === league.team;
     const matches = available.filter(c => c.design === o.want);
     return `<article><b>${esc(o.src)} → ${esc(o.dst)}</b> · ${esc(o.status)}
       <p>${esc(name(o.design))}${o.reforged?' · ⚒ Reforged':''} for ${esc(name(o.want))}</p>
       ${canPlay && o.status === 'open' && (incoming || o.src === league.team) ? `
-        ${incoming && matches.length ? `<select aria-label="Return copy" id="return${o.id}">${options(matches.map(own))}</select>
+        ${incoming && matches.length ? `<select aria-label="Return copy" id="return${o.id}">${options(matches.map(tradeOption))}</select>
         <button data-answer="accept" data-id="${o.id}">Accept</button>` : ''}
         <button data-answer="${incoming?'reject':'cancel'}" data-id="${o.id}">${incoming?'Reject':'Cancel'}</button>` : ''}
       </article>`;
@@ -77,7 +112,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       ${competitiveBoard(league.standings,league.visibility,league.admin)}
       ${leagueHistory(league,name)}
       <h3>Blind poker</h3>
-      <p>Five cards · lowest ordinary tier sets points. Played copies rest next round. Each Joker can play once. Edit until the deadline.</p>` :
+      <p>Five cards · lowest ordinary tier sets points. ${league.rules.exhaustAll?'Each team copy plays once per event. Spent copies keep binder points but cannot be traded or reforged.':'Played copies rest next round. Each Joker can play once.'} Edit until the deadline.</p>` :
       league.dual ? '<p>Personal upgrades only affect your binder. Captains share team cards and trade tokens.</p><h3>Practice hand · unscored</h3><p>Submitted cards stay reserved until withdrawal or round close.</p>' : '<h3>Blind poker</h3>'}
     <p>Last played · ${hand(league.previous)}</p><p>Submitted · ${hand(league.hand)}</p>
     ${canPlay ? `<div class="slots" id="picks"></div>
@@ -95,7 +130,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     ${canPlay && available.length && league.teams.length > 1 ? `
       <p>Offers expire at round close. One token per team. ${league.scored?'Only your card is reserved. Both balances are checked when the trade is accepted.':'The offer holds your token and card until resolved.'} Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
-      <label>Give<select id="give">${options(available.map(own))}</select></label>
+      <label>Give<select id="give">${options(available.map(tradeOption))}</select></label>
       <label>Request<select id="want">${options(cards.map(c=>[c.id,name(c.id)]))}</select></label>
       <button id="sendOffer">Reserve and offer</button>` : ''}
     ${exchange || '<p>No offers yet.</p>'}
@@ -154,11 +189,18 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
   const pool = $('pool');
   function filter() {
     const q = $('findCard').value.toLowerCase();
-    const matches = league.cards.filter(c => own(c)[1].toLowerCase().includes(q));
-    pool.innerHTML = matches.map(c => {
-      const reason = c.exhausted ? 'Joker spent' : picked.includes(c.id) ? 'Selected' : c.until >= league.round && c.until ? 'Cooling through R'+c.until :
-        c.reserved && !league.hand?.ids.includes(c.id) ? 'Reserved' : '';
-      return `<button data-copy="${esc(c.id)}" ${!canPlay || reason || picked.length===5?'disabled':''}>${esc(own(c)[1])} ${reason}</button>`;
+    const selected = new Set(picked.map(id => byId.get(id).design));
+    pool.innerHTML = groups.map(g => {
+      const chosen = selected.has(g.design);
+      const ready = g.ready - Number(picked.includes(g.next?.id));
+      const label = [
+        name(g.design) + ' ×' + g.total, ready+' ready',
+        chosen && 'Selected', g.spent && g.spent+' exhausted',
+        g.reserved && g.reserved+' reserved', g.cooling && g.cooling+' cooling',
+        g.reforged && g.reforged+' Reforged', !league.dual && g.next?.id.slice(-6)
+      ].filter(Boolean).join(' · ');
+      if (!label.toLowerCase().includes(q)) return '';
+      return `<button data-copy="${esc(g.next?.id || '')}" ${!canPlay || chosen || !ready || picked.length===5?'disabled':''}>${esc(label)}</button>`;
     }).join('') || '<p>No matching cards.</p>';
   }
   $('findCard').oninput = filter;
@@ -187,7 +229,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       const result = await api('league', {action:'preview', ids:picked, round:league.round});
       if (revision !== current || !output.isConnected) return;
       output.textContent = league.scored ?
-        `${result.material} ${result.label} · +${result.value} pts · unavailable next round${result.tiers.includes(5)?' · Joker spent for event':''}` :
+        `${result.material} ${result.label} · +${result.value} pts · ${league.rules.exhaustAll?'all five copies spent on settlement':'unavailable next round'+(result.tiers.includes(5)?' · Joker spent for event':'')}` :
         result.label + ' · ' + result.score.slice(1).join(' / ');
       $('playHand').disabled = false;
     } catch (error) { if (revision === current) output.textContent = error.message; }
@@ -219,7 +261,7 @@ function leagueControls(league) {
     </details>
     <details><summary>Visibility log · ${changes.length}</summary>${changes.map(c=>
       `<p>${utc(c.created)} · ${esc(names[c.actor]||c.actor)} · ${esc(c.mode)}${c.breakdown?' + breakdown':''}</p>`).join('')}</details>
-    <p>Fixed for this event · ${rules.tokens} tokens daily, cap ${rules.cap}, refunds last ${rules.refundHours}h. One round of cooldown. Each Joker plays once.</p>
+    <p>Fixed for this event · ${rules.tokens} tokens daily, cap ${rules.cap}, refunds last ${rules.refundHours}h. ${rules.exhaustAll?'All played copies exhaust for the event.':'One round of cooldown. Each Joker plays once.'}</p>
     </div>`;
 }
 
