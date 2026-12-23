@@ -1,5 +1,7 @@
-'use strict';
-function teamImpact(plan){
+import { $, activeStatusNode, api, auditTime, esc, num, refresh, run, show, state, status, utc } from './navigation.js';
+import { dropAdmin } from './drop-admin.js';
+
+export function teamImpact(plan){
   if(!plan)return '';
   return `Undo ${plan.trades.length} team trades and ${plan.forges.length} team upgrades. Release ${plan.offers.length} offers and ${plan.hands.length} hands. Each undone trade refunds both teams.`;
 }
@@ -130,7 +132,7 @@ async function manageTeams(){
   };
   $('teamsBack').onclick=()=>run(competitionPanel);
 }
-async function competitionPanel(){
+export async function competitionPanel(){
   const {event,players,actor}=await api('competition/roster');
   show(`<section class="review"><h2>Competition admin</h2>
     <p>${esc(event.name)} · ${utc(event.start)} – ${utc(event.end)}</p>
@@ -146,7 +148,7 @@ async function competitionPanel(){
     ${players.filter(p=>p.id!==actor).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.teamId||'Unassigned')}${p.created?' · Banned':''}</option>`).join('')}</select></label>
     <div id="impact"></div></section>`,true);
   const target=$('target'),impact=$('impact');
-  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'',detail));
+  if($('claimAdmin'))$('claimAdmin').onclick=()=>run(()=>dropAdmin(0,'',$('detail')));
   if($('adminReleaseJokers'))$('adminReleaseJokers').onclick=()=>{
     const reason=prompt('Audit reason for releasing all sealed Prismatic Jokers in '+event.name+':','Official Joker reveal');
     if(!reason||!reason.trim())return;
@@ -191,7 +193,7 @@ async function competitionPanel(){
             target.disabled=true;
             try{
               const result=await api(path,{reason,preview:plan});
-              modal.close();
+              $('modal').close();
               await refresh();
               status(result.name+' disqualified · '+result.packs+' packs reversed · '+result.bonuses+' bonus tokens');
             }finally{target.disabled=false}
@@ -201,7 +203,7 @@ async function competitionPanel(){
     });
   };
 }
-function reviewAwards(event=null){
+export function reviewAwards(event=null){
   const scoped=!!event?.id;
   show(`<section class="review"><h2>${scoped?'Event awards':'Team awards'}</h2>
     ${scoped?'<p>'+esc(event.name)+' · All registered players</p><button id="awardBack">Back to competition admin</button>':''}
@@ -219,14 +221,14 @@ function reviewAwards(event=null){
     message.textContent=rows.length?'Showing '+rows.length+' of up to 50 recent matches.':'No matching awards.';
     for(const row of rows){
       const entry=document.createElement('details');
-      const state=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
-      entry.innerHTML=`<summary><b>${esc(row.collector)}</b> · ${state}<br>
+      const rowState=row.reversedAt?'Reversed':row.openedAt?'Opened':'Pending';
+      entry.innerHTML=`<summary><b>${esc(row.collector)}</b> · ${rowState}<br>
         <small>${esc(utc(row.earnedAt))} · ${esc(row.drops[0]?.encounter||'Unknown')}</small></summary>
         ${row.reversedAt?`<p><b>Reversed by ${esc(row.actorName)}</b> · ${auditTime(row.reversedAt)}<br>${esc(row.reason)}</p>`:''}
         <p>Earned ${auditTime(row.earnedAt)} · ${esc(row.event||'No event')}
         ${row.openedAt?'<br>Opened '+auditTime(row.openedAt):''}</p>
         ${row.copies.map(c=>{
-          const design=cards.find(d=>d.id===c.designId);
+          const design=state.cards.find(d=>d.id===c.designId);
           return '<p>'+esc(design?design.name+' · '+design.deck+' #'+num(design.number):c.designId)+'</p>';
         }).join('')}
         ${row.drops.map(d=>`<p>${esc(d.source)} · ${esc(d.quantity)} × item ${esc(d.itemId)}<br>
@@ -267,7 +269,7 @@ function reviewAwards(event=null){
   form.onsubmit=e=>{e.preventDefault();run(lookup)};
   run(lookup);
 }
-function trackerPanel(){
+export function trackerPanel(){
   const output=$('syncReport'),button=$('syncDrops');
   const stamp=seconds=>utc(new Date(seconds*1000).toISOString());
   function report(r){

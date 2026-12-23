@@ -1,9 +1,12 @@
-'use strict';
-async function dropAdmin(offset=0,message='',root=detail){
+import { $, api, esc, refresh, run, state, utc } from './navigation.js';
+import { dropPanel, dropView, readDrop } from './claims.js';
+import { teamImpact } from './admin.js';
+
+export async function dropAdmin(offset=0,message='',root=$('detail')){
   const {current,dropScreen,dropClick,dropNode,pager}=dropView(root);
   const d=await api('claims/admin?offset='+offset);
   if(!current())return;
-  const event=eventList.find(x=>x.id===selectedEvent);
+  const event=state.eventList.find(x=>x.id===state.selectedEvent);
   dropScreen('Drop administration',`
     <p>${esc(event.name)} · Self-approval is enabled. Every decision is logged.</p>
     <button id="reviewQueue">Open review queue</button>
@@ -65,7 +68,8 @@ async function dropAdmin(offset=0,message='',root=detail){
 
 // Use the server's impact report and confirmation phrase. The limit counts
 // submissions, while the deletion confirmation counts individual images.
-async function batchPreview(body,eventName,root=detail){
+async function batchPreview(body,eventName,root=$('detail')){
+  const detail=$('detail');
   const {current,dropScreen,dropClick,dropNode}=dropView(root);
   const res=await api('claims/batch',body),del=body.action==='delete',s=res.summary;
   if(!current())return;

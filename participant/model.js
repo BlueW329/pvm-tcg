@@ -1,13 +1,12 @@
-'use strict';
 // Catalogue and isolated preview data. Only the API can issue participant copies.
-function catalogue(set) {
+export function catalogue(set) {
   const symbols={Spades:'♠',Diamonds:'♦',Hearts:'♥',Clubs:'♣',Wildcard:'✦'};
   return Object.entries(set.designs).map(([id,d])=>({
     ...d,id,deck:d.material,name:d.title||set.encounters[d.encounter_ids[0]],symbol:symbols[d.suit]
   })).sort((a,b)=>a.number-b.number);
 }
 // Practice only. Real player seeds and draws never leave the server.
-async function practiceDraw(seed,source,id){
+export async function practiceDraw(seed,source,id){
   const key=await crypto.subtle.importKey('raw',seed,{name:'HMAC',hash:'SHA-256'},false,['sign']);
   for(let attempt=0;;attempt++){
     const message=JSON.stringify(['standard-v1',source,String(id),0,attempt]);
@@ -18,7 +17,7 @@ async function practiceDraw(seed,source,id){
     return 1+52*[50,77,92,98].filter(n=>weight>=n).length+value%52;
   }
 }
-async function sample(cards) {
+export async function sample(cards) {
   const storage='pvm-preview-1';
   const picks=[3,8,14,24,209]; // Stable practice pack IDs from the original preview.
   let opened=[],state;

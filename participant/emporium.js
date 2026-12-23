@@ -1,6 +1,8 @@
-'use strict';
+import { $, activeEvent, esc, isDemo, motion } from './navigation.js';
+import { goblinArt } from './goblin-art.js';
+
 // A parody dialog only. No forms, payment SDKs, network requests or rewards.
-const emporium=(()=>{
+export const emporium=(()=>{
   const offers=[
     ['Starter Scam','1 key for 99 bonds.','SALE','99 bonds'],
     ['Best Value™','10 keys for the price of 20.','200% MORE','20 keys'],
@@ -68,7 +70,7 @@ const emporium=(()=>{
             </div>`).join('')}</div>
           <div class="geMethods"><b>Fake checkout</b>${merchants.map(m=>buy(m,m)).join('')}</div>`}
         <div class="geFine">No refunds. No purchases. No fucking keys.</div>
-        ${demo&&!released(event)?`<button class="gePreview" type="button">${won?'Back to shop':'Preview union victory'}</button>`:''}
+        ${isDemo()&&!released(event)?`<button class="gePreview" type="button">${won?'Back to shop':'Preview union victory'}</button>`:''}
       </div>
       <div class="geStage" hidden>
         <div class="geTheatre">

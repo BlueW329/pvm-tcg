@@ -55,12 +55,14 @@ class Collection:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            if startup:
+                db.execute("PRAGMA journal_mode=WAL")
             # Obtain the writer lock before checking an award or opened state.
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
             db.execute("COMMIT")
             if write and self.pairing:
-                paired.flush(db, self.path, startup=startup)
+                paired.flush(db, self.path, startup=startup, wal=True)
         finally:
             db.close()  # Rolls back an unfinished transaction on errors.
 
@@ -143,6 +145,17 @@ class Collection:
                     meta["dropItem"] = item_label
                 if first["verifiedBy"]:
                     meta["verifiedBy"] = first["verifiedBy"]
+        # Only discovery draws guarantee a three-card base or promoted fourth slot.
+        # Never infer spotlight from today's rotation or expose private draw paths.
+        if len(MIGRATIONS) >= 18 and (draw := db.execute("""
+            SELECT d.event, json_array_length(a.designs) AS count
+            FROM discovery_draws d JOIN paired_awards a ON a.personal=d.pack
+            WHERE d.pack=?
+        """, (pack_id,)).fetchone()):
+            meta["eventId"] = draw["event"]
+            meta["count"] = draw["count"]
+            if draw["count"] == 4:
+                meta["spotlight"] = True
         return {**row, **meta, "sourceIds": [s[0] for s in sources],
                 "state": "reversed" if reversed_award else "opened" if row["openedAt"] else "pending"}
 
@@ -173,12 +186,6 @@ class Collection:
                 finishes.ensure_pack_finishes(db, pack_id, player, designs)
             receipt = self._pack(db, pack_id)
             copies = self._copies(db, "p.id=?", pack_id, history=True)
-            # Only discovery draws guarantee a promoted fourth slot. Never infer
-            # spotlight from today's rotation or expose private draw paths.
-            if len(copies) == 4 and (draw := db.execute(
-                    "SELECT event FROM discovery_draws WHERE pack=?", (pack_id,)).fetchone()):
-                receipt["eventId"] = draw[0]
-                receipt["spotlight"] = True
             return {"pack": receipt, "copies": copies}
 
     @staticmethod

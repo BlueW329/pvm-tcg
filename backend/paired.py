@@ -129,7 +129,7 @@ def check(db):
     team_actions.verify_history(db)
 
 
-def flush(db, path, *, startup=False):
+def flush(db, path, *, startup=False, wal=False):
     """Retry pending delivery after a write, and reconcile on startup."""
     if not db.execute("SELECT 1 FROM paired_events LIMIT 1").fetchone():
         return 0
@@ -137,6 +137,8 @@ def flush(db, path, *, startup=False):
     if not startup and not db.execute("SELECT 1 FROM paired_awards WHERE dirty=1 UNION ALL SELECT 1 FROM pending_positions LIMIT 1").fetchone():
         return 0
     attach(db, path, create=True)
+    if wal:
+        db.execute("PRAGMA teamdb.journal_mode=WAL")
     db.execute("BEGIN IMMEDIATE")
     count = deliver(db, rebuild=startup)
     if startup:

@@ -1,6 +1,5 @@
-'use strict';
 // Local vector artwork. Each repeated prop shares the same metal and gem facets.
-const goblinArt=(()=>{
+export const goblinArt=(()=>{
   const use=(id,x=0,y=0,s=1,r=0)=>`<use href="#ge-${id}" transform="translate(${x} ${y}) rotate(${r}) scale(${s})"/>`;
   const defs=`<defs>
     <linearGradient id="ge-gold" x2=".28" y2="1"><stop stop-color="#fffdd5"/><stop offset=".23" stop-color="#ffce42"/><stop offset=".52" stop-color="#de7020"/><stop offset=".7" stop-color="#ffda50"/><stop offset="1" stop-color="#ac420f"/></linearGradient>

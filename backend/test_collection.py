@@ -175,3 +175,7 @@ class CollectionTests(unittest.TestCase):
     def test_no_public_intake(self):
         self.assertEqual(self.client.post("/api/v1/drops", json=self.drop).status_code, 404)
         self.assertEqual(self.client.get("/api/v1/binder").status_code, 401)
+
+    def test_live_collection_enables_wal_mode(self):
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")

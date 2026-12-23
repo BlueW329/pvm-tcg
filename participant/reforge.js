@@ -1,7 +1,9 @@
-'use strict';
+import { $, api, decks, esc, refresh, run, show, state } from './navigation.js';
+import { inspect } from './inspect.js';
+import { binderValue, leaguePanel } from './league.js';
 
 // Group copies for discovery, but always show and submit the selected physical UIDs.
-function forgeChoices(league, designs, recipe, tier, selected) {
+export function forgeChoices(league, designs, recipe, tier, selected) {
   const available = league.cards.filter(c => c.forgeable && designs.get(c.design).deck === tier);
   const counts = new Map();
   for (const c of available) counts.set(c.design, (counts.get(c.design) || 0) + 1);
@@ -11,7 +13,7 @@ function forgeChoices(league, designs, recipe, tier, selected) {
     .sort((a,b) => counts.get(b.design) - counts.get(a.design) || a.design.localeCompare(b.design));
 }
 
-function forgePanel(league, event, designs, name, inventory='personal') {
+export function forgePanel(league, event, designs, name, inventory='personal') {
   const team=inventory==='team';
   const scope=team?'team':league.dual?'personal':'my';
   const tiers = decks.slice(0,4);
@@ -52,7 +54,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
     const next = decks[tiers.indexOf(source.value)+1];
     if (recipe.value === 'random' || !selected.length) return 'Random ' + next + ' card';
     const first = designs.get(selected[0].design);
-    return name(cards.find(c => c.deck === next && c.rank === first.rank && c.suit === first.suit).id);
+    return name(state.cards.find(c => c.deck === next && c.rank === first.rank && c.suit === first.suit).id);
   };
   function render() {
     const need = league.recipes[recipe.value];
@@ -80,7 +82,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
       const remaining=league.cards.filter(c=>!selected.includes(c)).map(c=>c.design);
       const lost=new Set(selected.map(c=>c.design).filter(d=>!remaining.includes(d)));
       const tier=tiers.indexOf(source.value)+1;
-      const outputs=cards.filter(c=>c.deck===decks[tier] && (recipe.value==='random'||name(c.id)===result()));
+      const outputs=state.cards.filter(c=>c.deck===decks[tier] && (recipe.value==='random'||name(c.id)===result()));
       const after=outputs.map(c=>binderValue(league,designs,[...remaining,c.id]));
       const before=binderValue(league,designs,league.cards.map(c=>c.design));
       $('forgePreview').textContent += ` Binder · ${before} → ${Math.min(...after)}–${Math.max(...after)} pts. ${lost.size} last copies spent.`;
@@ -90,7 +92,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
   recipe.onchange = source.onchange = () => { selected = []; search.value = ''; render(); };
   $('leaveForge').onclick = () => run(() => leaguePanel(null, !!league.spoilers));
   submit.onclick = () => run(async () => {
-    if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
+    if (event !== state.selectedEvent) throw Error('Competition changed. Reopen the league.');
     const lines = selected.map(label).join('\n');
     const allowLast = team && league.scored && selected.some(c=>
       !league.cards.some(other=>other.design===c.design && !selected.includes(other)));
@@ -102,7 +104,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
     const receipt = next.receipt;
     let synced = true;
     try { await refresh(); } catch { synced = false; }
-    if (!modal.open || selectedEvent !== event) return;
+    if (!$('modal').open || state.selectedEvent !== event) return;
     show(`<section class="review league forge"><small>⚒ REFORGED</small>
       <h2>${esc(name(receipt.design))}</h2>
       <p>${esc(designs.get(receipt.design).name)} · Copy ${esc(receipt.id.slice(-8))}</p>
@@ -112,7 +114,7 @@ function forgePanel(league, event, designs, name, inventory='personal') {
       ${synced ? '<button class="gold" id="inspectForge">Inspect card</button>' : ''}</section>`);
     $('afterForge').onclick = () => run(() => leaguePanel(next, !!league.spoilers));
     if ($('inspectForge')) $('inspectForge').onclick = () =>
-      inspect(designs.get(receipt.design), team?data.team:data.personal, false, receipt.id);
+      inspect(designs.get(receipt.design), team?state.data.team:state.data.personal, false, receipt.id);
   });
   render();
 }

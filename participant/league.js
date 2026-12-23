@@ -1,6 +1,10 @@
-'use strict';
+import { $, api, esc, isDemo, refresh, run, show, state, utc } from './navigation.js';
+import { SEALED_JOKER_ID } from './finishes.js';
+import { competitiveBoard } from './hiscores.js';
+import { forgePanel } from './reforge.js';
+
 // Keep concrete copy IDs for commands. Count duplicates once per panel load.
-function leagueGroups(league) {
+export function leagueGroups(league) {
   const groups = new Map();
   for (const c of league.cards) {
     // Shared-copy events require captains to choose a particular owner's card.
@@ -34,12 +38,14 @@ function leagueGroups(league) {
 }
 
 // Reuse the participant session and selected competition. The server owns all decisions.
-async function leaguePanel(state = null, spoilers = false) {
-  const event = selectedEvent;
-  const wantSpoilers = state ? !!state.spoilers : !!spoilers;
-  const league = state || await api('league' + (wantSpoilers ? '?spoilers=true' : ''));
-  if (event !== selectedEvent || (busy && dismissedSeq === actionSeq)) return;
-  const designs = new Map(cards.map(c => [c.id, c]));
+export async function leaguePanel(leagueState = null, spoilers = false) {
+  const event = state.selectedEvent;
+  const wantSpoilers = leagueState ? !!leagueState.spoilers : !!spoilers;
+  const league = leagueState || await api('league' + (wantSpoilers ? '?spoilers=true' : ''));
+  if (event !== state.selectedEvent || (state.busy && state.dismissedSeq === state.actionSeq)) return;
+  const demo = isDemo();
+  const detail = $('detail');
+  const designs = new Map(state.cards.map(c => [c.id, c]));
   const name = id => {
     if (id === SEALED_JOKER_ID) return 'Prismatic · Sealed wildcard';
     const card = designs.get(id);
@@ -51,7 +57,7 @@ async function leaguePanel(state = null, spoilers = false) {
   const canPlay = league.captain && league.round;
   const runCommand = (action, body = {}) => run(async () => {
     try {
-      if (event !== selectedEvent) throw Error('Competition changed. Reopen the league.');
+      if (event !== state.selectedEvent) throw Error('Competition changed. Reopen the league.');
       const next = await api('league', {action, round: league.round || 0, spoilers:!!league.spoilers, ...body});
       if (['accept','visibility','settle'].includes(action)) await refresh();
       await leaguePanel(next);
@@ -60,7 +66,7 @@ async function leaguePanel(state = null, spoilers = false) {
       else throw error;
     }
   });
-  const title = `<small>EXPERIMENTAL · ${esc(eventList.find(e => e.id === event)?.name)}</small>
+  const title = `<small>EXPERIMENTAL · ${esc(state.eventList.find(e => e.id === event)?.name)}</small>
     <h2>Team league</h2>${demo?'<p>Practice only · Use organiser controls to end a round, reveal scores or release the Jokers. Try the incoming offer below. Outgoing offers expire at round end.</p>':''}<p id="leagueMessage" role="alert"></p>`;
   if (!league.enabled) {
     show(`<section class="review league">${title}${league.admin ? `
@@ -146,7 +152,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
       <p>Offers expire at round close. One token per team. ${league.scored?'Only your card is reserved. Both balances are checked when the trade is accepted.':'The offer holds your token and card until resolved.'} Requested designs may be fulfilled with a reforged copy.</p>
       <label>To team<select id="recipient">${options(league.teams.filter(t=>t!==league.team).map(t=>[t,t]))}</select></label>
       <label>Give<select id="give">${options(available.map(tradeOption))}</select></label>
-      <label>Request<select id="want">${options(cards.filter(c=>league.jokersReleased!==false || c.deck!=='Prismatic').map(c=>[c.id,name(c.id)]))}</select></label>
+      <label>Request<select id="want">${options(state.cards.filter(c=>league.jokersReleased!==false || c.deck!=='Prismatic').map(c=>[c.id,name(c.id)]))}</select></label>
       <button id="sendOffer">Reserve and offer</button>` : ''}
     ${exchange || '<p>No offers yet.</p>'}
     ${league.scored ? '' : league.dual && !league.collector ? '<p>See Hiscores for current binder standings.</p>' : `
@@ -169,7 +175,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
     e.preventDefault();
     const f=new FormData(e.target);
     run(async()=>{
-      if (event!==selectedEvent) throw Error('Competition changed. Reopen the league.');
+      if (event!==state.selectedEvent) throw Error('Competition changed. Reopen the league.');
       const out=$('revisionResult');
       try {
         const revision=await api('events/'+event+'/reward-revisions',{
@@ -272,6 +278,7 @@ Bronze hands · high card through royal flush score 1–10. Five of a kind score
 
 function leagueControls(league) {
   const {visibility, day, changes, names, rules} = league;
+  const demo = isDemo();
   return `<div class="controlBox">
     ${league.collector ? (league.jokersReleased ? 'Prismatic Jokers · Released' : '<button type="button" class="gold" id="releaseJokers">Release sealed Jokers</button>') : ''}
     <h3>Public leaderboard</h3>
@@ -309,7 +316,7 @@ function leagueHistory(league, name) {
 }
 
 // Recalculate from distinct designs so losing the last copy includes a lost completion bonus.
-function binderValue(league, designs, ids) {
+export function binderValue(league, designs, ids) {
   const count = new Map();
   for (const id of new Set(ids)) {
     const tier = id === SEALED_JOKER_ID ? 'Prismatic' : designs.get(id).deck;

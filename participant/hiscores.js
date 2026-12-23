@@ -1,4 +1,5 @@
-'use strict';
+import { $, api, esc, heading, isDemo, num, state, utc } from './navigation.js';
+
 function agoLabel(seconds){
   if(seconds==null||seconds<45)return 'just now';
   const mins=Math.floor(seconds/60);
@@ -10,24 +11,24 @@ function tierBadges(tiers){
   const badges=order.filter(t=>tiers[t]).map(t=>`<span class="tierChip ${t}">${tiers[t]} ${t}</span>`);
   return badges.length?`<div class="tierChips">${badges.join('')}</div>`:'';
 }
-function syncHiscorePresence(){
-  clearInterval(hiscoreTimer);
-  hiscoreTimer=0;
-  if(section!=='scores'||demo)return;
+export function syncHiscorePresence(){
+  clearInterval(state.hiscoreTimer);
+  state.hiscoreTimer=0;
+  if(state.section!=='scores'||isDemo())return;
   const ping=async()=>{
-    if(busy||document.hidden||section!=='scores'||!user?.character)return;
+    if(state.busy||document.hidden||state.section!=='scores'||!state.user?.character)return;
     try{
-      data.scores=await api('hiscores');
-      if(section==='scores'&&!modal.open)scores();
+      state.data.scores=await api('hiscores');
+      if(state.section==='scores'&&!$('modal').open)scores();
     }catch{}
   };
   ping();
-  hiscoreTimer=setInterval(ping,45000);
+  state.hiscoreTimer=setInterval(ping,45000);
 }
-function scores(){
-  const {event,viewers=[],recentPulls=[]}=data.scores;
-  const rows=data.scores[group]||[];
-  const board=group==='teams' && data.scores.visibility;
+export function scores(){
+  const {event,viewers=[],recentPulls=[]}=state.data.scores;
+  const rows=state.data.scores[state.group]||[];
+  const board=state.group==='teams' && state.data.scores.visibility;
   const presenceHtml=`<div class="presenceBar" aria-label="Active spectators">
     <span class="liveDot" aria-hidden="true"></span>
     <strong>Watching now <small>(last 10m)</small>:</strong>
@@ -41,13 +42,13 @@ function scores(){
       <div><b>${esc(p.title)}</b> ${p.sealed?'<small>· VEILED</small>':`<small>#${num(p.number)}</small>`}<br><span>Pulled by <b>${esc(p.collector)}</b>${p.team?' · '+esc(p.team):''} · ${utc(p.obtainedAt)}</span></div>
     </li>`).join('')}</ul>
   </section>`:'';
-  main.innerHTML=heading()+`<section class="panel scoresPanel">
+  $('main').innerHTML=heading()+`<section class="panel scoresPanel">
     <small>${event?utc(event.start)+' – '+utc(event.end):'ALL TIME'}</small>
     <h2>${event?esc(event.name):'Collection standings'}</h2><p>${board?'Team totals include binder points, bonuses and settled hands.':'Unique standard cards determine rank. Boss bingo coverage and Jokers are tracked alongside.'}</p>
     ${presenceHtml}
-    <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
-    ${board?competitiveBoard(rows,board,data.scores.organiser):`<table><thead><tr><th>Rank</th><th>${group==='players'?'Player':'Team'}</th><th>Bosses</th><th>Cards</th><th>Jokers</th></tr></thead>
-    <tbody>${!rows.length?`<tr><td colspan="5">${group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${rows.map(row=>{
+    <div class="tabs">${['players','teams'].map(k=>`<button data-group="${k}" aria-pressed="${state.group===k}">${k==='teams'?'Teams':'Players'}</button>`).join('')}</div>
+    ${board?competitiveBoard(rows,board,state.data.scores.organiser):`<table><thead><tr><th>Rank</th><th>${state.group==='players'?'Player':'Team'}</th><th>Bosses</th><th>Cards</th><th>Jokers</th></tr></thead>
+    <tbody>${!rows.length?`<tr><td colspan="5">${state.group==='teams'?'No assigned teams yet':'No registrations yet'}</td></tr>`:''}${rows.map(row=>{
       const bosses=row.bosses??Math.min(52,row.standard);
       const pct=Math.min(100,Math.round((bosses/52)*100));
       return `<tr class="${row.mine?'mine':''}"><td>#${row.position}</td><td><div class="rankEntry"><strong>${esc(row.name)}${row.mine?' ✦':''}</strong><div class="raceBar" aria-hidden="true"><span style="width:${pct}%"></span></div>${tierBadges(row.tiers)}</div></td><td>${bosses}<small>/52</small></td><td>${row.standard}</td><td>${row.joker}</td></tr>`;
@@ -55,7 +56,7 @@ function scores(){
 }
 
 // The API supplies only the fields this viewer may see.
-function competitiveBoard(rows, display, admin) {
+export function competitiveBoard(rows, display, admin) {
   const mode = {hidden:'Scores hidden',positions:'Positions only',full:'Scores published'}[display.mode];
   return `<div class="competitionBoard">
     <small>${admin?'ORGANISER VIEW · ':''}${mode}</small>

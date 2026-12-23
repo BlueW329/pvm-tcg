@@ -1,6 +1,10 @@
-'use strict';
+import { $, activeEvent, decks, esc, go, heading, refresh, run, show, state } from './navigation.js';
+import { SEALED_JOKER_CARD, SEALED_JOKER_ID } from './finishes.js';
+import { eventControlsBusy } from './events.js';
+import { binderValue, leaguePanel } from './league.js';
+
 // Browser-only rehearsal. The server never accepts preview IDs, scores or rolls.
-function practiceEvent(catalogueCards,archive){
+export function practiceEvent(catalogueCards,archive){
   const key='pvm-event-preview-1';
   const team='Nightfall', rival='Dawn Guard';
   const rules={weights:[3,4,5,7,9],bonuses:[5,8,12,16,25],joker:5,tokens:3,cap:12,refundHours:72,exhaustAll:true};
@@ -20,13 +24,13 @@ function practiceEvent(catalogueCards,archive){
   const fresh=()=>({round:1,opened:[],released:false,approved:false,submitted:null,history:[],
     spent:[],added:[],visibility:{mode:'hidden',breakdown:false},changes:[],tokens:3,
     offers:[{id:1,src:rival,dst:team,design:design(158),want:design(5),status:'open'}]});
-  let state=fresh();
-  try{Object.assign(state,JSON.parse(localStorage.getItem(key)))}catch{}
-  function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch{}}
-  const availablePacks=()=>packs.slice(0,state.approved?4:3);
+  let localState=fresh();
+  try{Object.assign(localState,JSON.parse(localStorage.getItem(key)))}catch{}
+  function save(){try{localStorage.setItem(key,JSON.stringify(localState))}catch{}}
+  const availablePacks=()=>packs.slice(0,localState.approved?4:3);
   const finishes=[['holo','galaxy'],['reverse','etched'],['full','gilded'],['full','double-rainbow']];
   function copy(n,id,ownerId,slot,pack){
-    const sealed=n>260&&!state.released;
+    const sealed=n>260&&!localState.released;
     const [coverage,pattern]=finishes[slot%finishes.length];
     const fullArt=n===1&&slot===0&&!!pack;
     const earnedAt=pack?.earnedAt||stamp(0);
@@ -43,23 +47,23 @@ function practiceEvent(catalogueCards,archive){
     const rows=base.map((n,i)=>copy(n,side+'-start-'+i,'Noir',i));
     if(side==='team')rows.push(...[8,14,62,120,164].map((n,i)=>copy(n,'ash-'+i,'Ash',i)));
     for(const pack of availablePacks()){
-      if(side==='team'||state.opened.includes(pack.id))rows.push(...contents(pack,side));
+      if(side==='team'||localState.opened.includes(pack.id))rows.push(...contents(pack,side));
     }
-    const exhausted=new Map(state.history.flatMap(h=>h.ids.map(id=>[id,h.round])));
-    return rows.concat(state.added.filter(c=>c.side===side)).filter(c=>!state.spent.includes(c.id))
+    const exhausted=new Map(localState.history.flatMap(h=>h.ids.map(id=>[id,h.round])));
+    return rows.concat(localState.added.filter(c=>c.side===side)).filter(c=>!localState.spent.includes(c.id))
       .map(c=>({...c,exhausted:exhausted.get(c.id)}));
   }
-  const visible=c=>!c.pack||state.opened.includes(c.pack);
+  const visible=c=>!c.pack||localState.opened.includes(c.pack);
   function board(all){
     const ids=new Set(all.map(c=>c.designId));
     const slots=decks.slice(0,5).map(t=>catalogueCards.filter(c=>c.deck===t&&ids.has(c.id)).length);
-    const poker=state.history.reduce((sum,h)=>sum+h.points,0);
+    const poker=localState.history.reduce((sum,h)=>sum+h.points,0);
     const binder=binderValue({rules},byId,ids);
     const base=slots.reduce((sum,n,i)=>sum+n*rules.weights[i],0);
     const jokerPoints=all.some(c=>c.sealed||byId.get(c.designId)?.deck==='Prismatic')?5:0;
     const rows=[{team,mine:true,slots,poker,base,bonus:binder-base-jokerPoints,jokerPoints,total:binder+poker},
       {team:rival,slots:[9,7,4,3,1],poker:0,base:105,bonus:0,jokerPoints:0,total:105}];
-    const {mode,breakdown}=state.visibility;
+    const {mode,breakdown}=localState.visibility;
     if(mode==='hidden')rows.sort((a,b)=>a.team.localeCompare(b.team));
     else rows.sort((a,b)=>b.total-a.total);
     return rows.map(r=>{
@@ -81,40 +85,40 @@ function practiceEvent(catalogueCards,archive){
       const face=c.sealed?SEALED_JOKER_CARD:byId.get(c.designId);
       return {team,collector:c.ownerId,title:face.name,material:face.deck,number:face.number,sealed:c.sealed,obtainedAt:c.earnedAt};
     });
-    const current={...event,jokersReleased:state.released};
-    return {packs:availablePacks().filter(p=>!state.opened.includes(p.id)).map(({numbers,...p})=>({...p,count:numbers.length})),
-      personal:old.personal.concat(mine),team:teamCards,approved:state.approved,
+    const current={...event,jokersReleased:localState.released};
+    return {packs:availablePacks().filter(p=>!localState.opened.includes(p.id)).map(({numbers,...p})=>({...p,count:numbers.length})),
+      personal:old.personal.concat(mine),team:teamCards,approved:localState.approved,
       teamMeta:{hiddenCount:all.length-teamCards.length,actualStandardDesigns:new Set(all.filter(c=>!c.sealed&&byId.get(c.designId).number<=260).map(c=>c.designId)).size},
-      scores:{event:current,players,teams:board(all),visibility:state.visibility,recentPulls,viewers:old.scores.viewers}};
+      scores:{event:current,players,teams:board(all),visibility:localState.visibility,recentPulls,viewers:old.scores.viewers}};
   }
   function league(spoilers=false){
     const all=inventory('team'),shown=all.filter(c=>spoilers||visible(c));
-    const reserved=new Set([...(state.submitted?.ids||[]),...state.offers.filter(o=>o.status==='open').map(o=>o.offered)]);
+    const reserved=new Set([...(localState.submitted?.ids||[]),...localState.offers.filter(o=>o.status==='open').map(o=>o.offered)]);
     const entry=c=>({id:c.id,design:c.designId,sealed:c.sealed,reforged:c.reforged,exhausted:!!c.exhausted,
       reserved:reserved.has(c.id),forgeable:!reserved.has(c.id)&&!c.reforged&&!c.exhausted&&!c.sealed&&byId.get(c.designId).number<=208});
-    const cards=shown.map(entry),round=state.round<=5?state.round:null;
+    const cards=shown.map(entry),round=localState.round<=5?localState.round:null;
     const pool=cards.filter(c=>!c.sealed&&!c.reserved&&!c.exhausted);
     const faces=new Map();
     for(const c of pool){
       const face=byId.get(c.design);
-      const key=face.deck==='Prismatic'?'wild':face.slot;
-      if(!faces.has(key))faces.set(key,c);
+      const faceKey=face.deck==='Prismatic'?'wild':face.slot;
+      if(!faces.has(faceKey))faces.set(faceKey,c);
     }
     // The fixture starts with four aces. Put the released wildcard first.
     const wild=faces.get('wild');
     faces.delete('wild');
     const suggestion=(wild?[wild]:[]).concat([...faces.values()]).slice(0,5);
     return {enabled:true,dual:true,scored:true,collector:true,admin:true,captain:true,registered:true,
-      jokersReleased:state.released,spoilers,hiddenCount:all.length-shown.length,team,teams:[team,rival],
-      round,deadline:stamp(Math.min(state.round*3,14)),day:Math.min(14,(state.round-1)*3+1),
-      rules,recipes,cards,personal:inventory('personal').map(entry),hand:state.submitted,previous:state.history.at(-1),
+      jokersReleased:localState.released,spoilers,hiddenCount:all.length-shown.length,team,teams:[team,rival],
+      round,deadline:stamp(Math.min(localState.round*3,14)),day:Math.min(14,(localState.round-1)*3+1),
+      rules,recipes,cards,personal:inventory('personal').map(entry),hand:localState.submitted,previous:localState.history.at(-1),
       suggestedHand:round&&suggestion.length===5?practiceHand(suggestion,byId):null,
-      offers:state.offers,history:state.history,standings:board(all),visibility:state.visibility,
-      changes:state.changes,names:{},tokens:state.tokens,wallet:{ordinary:state.tokens,expires:[]}};
+      offers:localState.offers,history:localState.history,standings:board(all),visibility:localState.visibility,
+      changes:localState.changes,names:{},tokens:localState.tokens,wallet:{ordinary:localState.tokens,expires:[]}};
   }
   function command(path,body={}){
     if(path==='events/practice/release-jokers'){
-      state.released=true;
+      localState.released=true;
       save();
       return;
     }
@@ -125,40 +129,40 @@ function practiceEvent(catalogueCards,archive){
     const {action,ids=[],recipe}=body;
     if(!view.round&&!['visibility','settle'].includes(action))throw Error('Practice finished. Reset the preview to play again.');
     const selected=(body.inventory==='personal'?view.personal:view.cards).filter(c=>ids.includes(c.id));
-    const offer=state.offers.find(o=>o.id===body.offer&&o.status==='open');
+    const offer=localState.offers.find(o=>o.id===body.offer&&o.status==='open');
     let receipt;
     switch(action){
       case 'preview':
       case 'submit': {
         // A captain may edit cards already reserved by their own hand.
         const pool=action==='preview'?league(true).cards.filter(c=>ids.includes(c.id)):selected;
-        if(pool.length!==5||pool.some(c=>c.sealed||c.exhausted||c.reserved&&!state.submitted?.ids.includes(c.id)))throw Error('Choose five available cards.');
+        if(pool.length!==5||pool.some(c=>c.sealed||c.exhausted||c.reserved&&!localState.submitted?.ids.includes(c.id)))throw Error('Choose five available cards.');
         const hand=practiceHand(pool,byId);
         if(action==='preview')return hand;
-        state.submitted=hand;
+        localState.submitted=hand;
         break;
       }
-      case 'withdraw': state.submitted=null;break;
+      case 'withdraw': localState.submitted=null;break;
       case 'settle':
         if(!view.round)break;
-        if(state.submitted)state.history.push({...state.submitted,round:view.round,team,points:state.submitted.value});
-        state.submitted=null;
-        for(const o of state.offers)if(o.status==='open')o.status='expired';
-        state.round++;
-        if(state.round<=5)state.tokens=Math.min(rules.cap,state.tokens+rules.tokens*3);
+        if(localState.submitted)localState.history.push({...localState.submitted,round:view.round,team,points:localState.submitted.value});
+        localState.submitted=null;
+        for(const o of localState.offers)if(o.status==='open')o.status='expired';
+        localState.round++;
+        if(localState.round<=5)localState.tokens=Math.min(rules.cap,localState.tokens+rules.tokens*3);
         break;
       case 'visibility':
-        state.visibility={mode:body.mode,breakdown:body.breakdown};
-        state.changes.push({...state.visibility,actor:'Noir',created:stamp(view.day-1)});
+        localState.visibility={mode:body.mode,breakdown:body.breakdown};
+        localState.changes.push({...localState.visibility,actor:'Noir',created:stamp(view.day-1)});
         break;
       case 'reforge': {
         const first=byId.get(selected[0]?.design);
         if(selected.length!==recipes[recipe]||!first||selected.some(c=>!c.forgeable||
           (recipe==='targeted'?c.design!==first.id:byId.get(c.design).deck!==first.deck)))throw Error('Choose eligible ingredients.');
         const n=first.number+52+(recipe==='random'?Math.floor(Math.random()*52)+1-first.slot:0);
-        const result={...copy(n,'forge-'+state.added.length,'Noir',2),side:body.inventory,reforged:recipe};
-        state.spent.push(...ids);
-        state.added.push(result);
+        const result={...copy(n,'forge-'+localState.added.length,'Noir',2),side:body.inventory,reforged:recipe};
+        localState.spent.push(...ids);
+        localState.added.push(result);
         receipt={id:result.id,design:result.designId};
         break;
       }
@@ -167,13 +171,13 @@ function practiceEvent(catalogueCards,archive){
         const c=selected[0];
         if(!c||c.reserved||c.exhausted||c.sealed)throw Error('Choose an available team card.');
         if(action==='offer'){
-          state.offers.push({id:state.offers.length+1,src:team,dst:rival,status:'open',offered:c.id,design:c.design,want:body.want});
+          localState.offers.push({id:localState.offers.length+1,src:team,dst:rival,status:'open',offered:c.id,design:c.design,want:body.want});
         }else{
-          if(!offer||offer.want!==c.design||!state.tokens)throw Error('Check the requested card and token balance.');
-          state.tokens--;
+          if(!offer||offer.want!==c.design||!localState.tokens)throw Error('Check the requested card and token balance.');
+          localState.tokens--;
           offer.status='accepted';
-          state.spent.push(c.id);
-          state.added.push({...copy(byId.get(offer.design).number,'trade-'+offer.id,'Ember',1),side:'team'});
+          localState.spent.push(c.id);
+          localState.added.push({...copy(byId.get(offer.design).number,'trade-'+offer.id,'Ember',1),side:'team'});
         }
         break;
       }
@@ -187,15 +191,15 @@ function practiceEvent(catalogueCards,archive){
     return {...league(spoilers),receipt};
   }
   return {snapshot,command,
-    approve(){state.approved=true;save()},
+    approve(){localState.approved=true;save()},
     open(id){
       const pack=availablePacks().find(p=>p.id===id);
       if(!pack)throw Error('Unknown practice pack');
-      if(!state.opened.includes(id))state.opened.push(id);
+      if(!localState.opened.includes(id))localState.opened.push(id);
       save();
       return {pack,copies:contents(pack,'personal')};
     },
-    reset(){state=fresh();save();archive.reset()}
+    reset(){localState=fresh();save();archive.reset()}
   };
 }
 
@@ -227,7 +231,7 @@ function practiceHand(entries,byId){
   return {ids:entries.map(c=>c.id),designs:entries.map(c=>c.design),tiers,label,material:decks[tier],value:(score===10?14:score+1)+4*tier};
 }
 
-function practiceBar(){
+export function practiceBar(){
   const event=activeEvent(),bar=$('eventBar');
   bar.hidden=false;
   bar.innerHTML=`<div class="practiceIdentity"><small>CAPTAIN PREVIEW · ${esc(event.team)}</small>
@@ -244,16 +248,16 @@ function practiceBar(){
     <h3>3 · Reveal</h3><p>Publish scores or release Jokers in organiser controls, then visit the Emporium. Reset the preview from your profile to start over.</p>
     <p>These are staged rewards. Live registration, evidence uploads, moderation and private odds require the account-backed site.</p>
   </section>`);
-  eventControlsBusy(busy);
+  eventControlsBusy(state.busy);
 }
-function practiceDrops(){
-  main.innerHTML=heading()+`<section class="panel"><small>PRACTICE DROP · NIGHTFALL</small>
-    <h2>Greater Ricochet codex</h2><p>Raksha · Noir · ${data.approved?'Approved':'Awaiting review'}</p>
-    <p>${data.approved?'Three team cards credited. Your personal pack is independent.':'Try both sides of a drop review with a sample claim. No screenshot or account required.'}</p>
-    <button id="practiceClaim" class="gold">${data.approved?'View packs':'Approve sample drop'}</button></section>`;
+export function practiceDrops(){
+  $('main').innerHTML=heading()+`<section class="panel"><small>PRACTICE DROP · NIGHTFALL</small>
+    <h2>Greater Ricochet codex</h2><p>Raksha · Noir · ${state.data.approved?'Approved':'Awaiting review'}</p>
+    <p>${state.data.approved?'Three team cards credited. Your personal pack is independent.':'Try both sides of a drop review with a sample claim. No screenshot or account required.'}</p>
+    <button id="practiceClaim" class="gold">${state.data.approved?'View packs':'Approve sample drop'}</button></section>`;
   $('practiceClaim').onclick=()=>run(async()=>{
-    if(data.approved){go('packs');return}
-    preview.approve();
+    if(state.data.approved){go('packs');return}
+    state.preview.approve();
     await refresh();
   });
 }

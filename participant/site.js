@@ -1,12 +1,30 @@
-'use strict';
-modal.addEventListener('close',()=>{modal.classList.remove('wide');detail.replaceChildren()});
-$('close').onclick=()=>{dismissedSeq=actionSeq;modal.close()};
+import { sample } from './model.js';
+import { $, api, esc, go, hasDropsTab, isDemo, isDiscordEnabled, isPilot, loadCatalogue, login, refresh, run, show, state, status, viewRegistry } from './navigation.js';
+import { binder } from './binder.js';
+import { inspectorPanel } from './inspect.js';
+import { scores } from './hiscores.js';
+import { competitionPanel, reviewAwards, trackerPanel } from './admin.js';
+import { recoveryPanel } from './events.js';
+import { handleDropPaste, releaseDropImages } from './claims.js';
+import { practiceEvent } from './preview.js';
+
+const main=$('main'), modal=$('modal'), detail=$('detail');
+const narrow=matchMedia('(max-width: 720px)');
+
+modal.addEventListener('close',()=>{
+  modal.classList.remove('wide');
+  releaseDropImages(detail);
+  detail.replaceChildren();
+});
+document.addEventListener('paste',handleDropPaste);
+$('close').onclick=()=>{state.dismissedSeq=state.actionSeq;modal.close()};
 $('lite').onclick=()=>{
-  lite=!lite;
-  document.body.classList.toggle('lite',lite);
-  $('lite').setAttribute('aria-pressed',String(lite));
+  state.lite=!state.lite;
+  document.body.classList.toggle('lite',state.lite);
+  $('lite').setAttribute('aria-pressed',String(state.lite));
 };
 $('profile').onclick=()=>{
+  const demo=isDemo(),discordEnabled=isDiscordEnabled(),user=state.user;
   show(`<h2>${esc(user.character||user.username)}</h2><p>${demo?'Sample collection saved in this browser.':'Signed in as '+esc(user.username)}</p>
   ${discordEnabled?'<p>Discord linked</p>':''}
   ${user.eventOrganizer?'<button id="inspectorOpen">Card inspector</button><button id="recoverOpen">Recover Discord access</button>':''}
@@ -21,11 +39,11 @@ $('profile').onclick=()=>{
   if($('recoverOpen'))$('recoverOpen').onclick=()=>run(recoveryPanel);
   if($('competitionAdmin'))$('competitionAdmin').onclick=()=>run(competitionPanel);
   if($('syncDrops'))trackerPanel();
-  if($('reviewTeam'))$('reviewTeam').onclick=reviewAwards;
+  if($('reviewTeam'))$('reviewTeam').onclick=()=>reviewAwards();
   $('exit').onclick=()=>run(async()=>{
-    modal.close();page=0;deck='Bronze';section='personal';binderFilter='all';binderQuery='';
+    modal.close();state.page=0;state.deck='Bronze';state.section='personal';state.binderFilter='all';state.binderQuery='';
     if(!demo&&location.hash)history.replaceState(null,'',location.pathname+location.search);
-    if(demo){preview.reset();await refresh()}else{await api('logout',null);token='';user=null;data=null;login()}
+    if(demo){state.preview.reset();await refresh()}else{await api('logout',null);state.token='';state.user=null;state.data=null;login()}
   });
 };
 $('nav').onclick=e=>{const key=e.target.closest('button')?.dataset.nav;if(key)go(key)};
@@ -34,7 +52,7 @@ main.addEventListener('click',e=>{
   if(!b)return;
   if(b.id==='refresh')run(refresh);
   if(b.hasAttribute('data-back'))go('personal');
-  if(b.dataset.group){group=b.dataset.group;scores()}
+  if(b.dataset.group){state.group=b.dataset.group;scores()}
 });
 document.addEventListener('keydown',e=>{
   if($('emporium')||modal.open||!$('book')||e.target.matches('input,select,textarea')||e.altKey||e.ctrlKey)return;
@@ -42,37 +60,31 @@ document.addEventListener('keydown',e=>{
   if(dir)main.querySelector('[data-turn="'+dir+'"]').click();
 });
 window.addEventListener('popstate',()=>{
-  if(!user?.character||!data)return;
-  dismissedSeq=actionSeq;
+  if(!state.user?.character||!state.data)return;
+  state.dismissedSeq=state.actionSeq;
   $('emporium')?.close();
   if(modal.open)modal.close();
   const views=viewRegistry();
   const key=location.hash.slice(1)||'personal';
   const next=views[key]&&(key!=='drops'||hasDropsTab())?key:'personal';
-  suppressHash=true;
+  state.suppressHash=true;
   go(next,false);
-  suppressHash=false;
+  state.suppressHash=false;
 });
-narrow.onchange=()=>{if($('book')){page=narrow.matches?page*2:Math.floor(page/2);binder()}};
-$('mode').textContent=demo?'Practice event · Saved in this browser':pilot?'Private pilot · Test cards only':'PvM TCG · Local server';
-async function loadCatalogue(){
-  const r=await fetch('/data/base-set.json',{cache:'no-store'});
-  if(!r.ok)throw Error('Catalogue unavailable');
-  const setJson=await r.json();
-  finishCatalogue=setJson.finishes||null;
-  cards=catalogue(setJson);
-}
+narrow.onchange=()=>{if($('book')){state.page=narrow.matches?state.page*2:Math.floor(state.page/2);binder()}};
+$('mode').textContent=isDemo()?'Practice event · Saved in this browser':isPilot()?'Private pilot · Test cards only':'PvM TCG · Local server';
 run(async()=>{
   await loadCatalogue();
-  if(demo){preview=practiceEvent(cards,await sample(cards));await refresh();return}
+  if(isDemo()){state.preview=practiceEvent(state.cards,await sample(state.cards));await refresh();return}
+  const discordEnabled=isDiscordEnabled();
   const outcome=new URLSearchParams(location.search).get('discord');
   if(discordEnabled&&outcome){
     history.replaceState(null,'',location.pathname+location.hash);
     if(outcome==='finish'){
       try{
-        token=(await api('discord/finish',null)).token||'';
+        state.token=(await api('discord/finish',null)).token||'';
         await refresh();return;
-      }catch{token=''}
+      }catch{state.token=''}
     }
     status(outcome==='invite'?'Private pilot. Ask the organiser to invite your Discord account.':'Discord sign-in failed or expired. Try again.',true);
   }else if(discordEnabled){

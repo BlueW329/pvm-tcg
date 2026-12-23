@@ -444,7 +444,8 @@ def check_pilot(browser,tmp):
                 # Start a real queue reload and leave during the same JS turn,
                 # before its response can resolve. A stale result must stay offscreen.
                 player.evaluate("""async () => {
-                    const pending=dropsMain();
+                    const {dropsMain} = await import('/participant/navigation.js');
+                    const pending = dropsMain();
                     document.querySelector('[data-nav="packs"]').click();
                     await pending;
                 }""")
