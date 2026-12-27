@@ -16,4 +16,4 @@ The pilot tests whether a clan can register, organise teams, collect packs and c
 | Trading and play | Internal swap and ownership tests include thousands of transfers | Participant exchange, token spending and refunds, daily poker, card consumption, scoring and prize settlement remain outside the pilot. |
 | Operations | SQLite snapshot and restore tests, service and timer templates | Configure DNS, HTTPS, Discord, monitoring and off-host backups. Run a restore drill on the host. |
 
-The pilot has no live tracker, practice preview or unlimited pack endpoint. Standings measure collection progress. A late opening can still change results. Keep prize competitions closed until event settlement and data integrity have been rehearsed.
+The pilot has no live tracker, practice preview or unlimited pack endpoint. Standings measure collection progress. A late opening can still change results. Keep prize competitions closed until event settlement, data integrity and the [known pre-live bug checklist](league-design.md#known-bugs-to-fix-before-build--live-todo) have been resolved and rehearsed.
