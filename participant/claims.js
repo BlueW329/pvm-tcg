@@ -1,24 +1,26 @@
-'use strict';
+import { $, api, esc, refresh, run, show, state, utc } from './navigation.js';
+import { dropAdmin } from './drop-admin.js';
+
 // A dialog can sit over a full-page submission. Each owns its own controls
 // and preview URLs, so closing the dialog cannot break the form behind it.
 const dropImages=new WeakMap();
-function releaseDropImages(root){
+export function releaseDropImages(root){
   const urls=dropImages.get(root);
   if(!urls)return;
   for(const url of urls)URL.revokeObjectURL(url);
   dropImages.delete(root);
 }
-document.getElementById('modal').addEventListener('close',()=>releaseDropImages(detail));
 
-function dropView(root){
-  const event=selectedEvent;
-  const started=actionSeq;
+export function dropView(root){
+  const detail=$('detail');
+  const event=state.selectedEvent;
+  const started=state.actionSeq;
   // Capture the actual element before awaiting the server. Returning to Drops
   // creates another element with the same ID. Never redirect a late page result
   // into that replacement or into the shared dialog.
   function current(){
-    if(event!==selectedEvent)return false;
-    if(root===detail)return dismissedSeq!==started;
+    if(event!==state.selectedEvent)return false;
+    if(root===detail)return state.dismissedSeq!==started;
     return root.isConnected && root===$('dropsWorkspace');
   }
   function screenshotURL(file){
@@ -53,21 +55,21 @@ function dropView(root){
 }
 const claimStatus=r=>r.revoked?'Revoked':({pending:'Pending review',requested:'More evidence needed',
   approved:'Approved · 1 pack',escalated:'Admin review',rejected:'Rejected'})[r.status];
-async function dropPanel(view='mine',offset=0,message='',root=detail){
+export async function dropPanel(view='mine',offset=0,message='',root=$('detail')){
   const {current,dropScreen,dropClick,pager}=dropView(root);
-  if(root!==detail){
-    mainDropView=view;
-    mainDropOffset=offset;
+  if(root!==$('detail')){
+    state.mainDropView=view;
+    state.mainDropOffset=offset;
   }
   const d=await api('claims?view='+view+'&offset='+offset);
   if(!current())return;
-  dropBadge=(d.waiting||0)+(view==='mine'?(d.items||[]).filter(i=>i.status==='requested').length:0);
+  state.dropBadge=(d.waiting||0)+(view==='mine'?(d.items||[]).filter(i=>i.status==='requested').length:0);
   const navDrop=document.querySelector('[data-nav="drops"]');
   if(navDrop){
     const old=navDrop.querySelector('b');
-    if(dropBadge){
-      if(old)old.textContent=dropBadge;
-      else navDrop.insertAdjacentHTML('beforeend','<b>'+dropBadge+'</b>');
+    if(state.dropBadge){
+      if(old)old.textContent=state.dropBadge;
+      else navDrop.insertAdjacentHTML('beforeend','<b>'+state.dropBadge+'</b>');
     }else old?.remove();
   }
   const tabs={mine:'My submissions',...(d.reviewer?{queue:'Review queue ('+d.waiting+')',history:'All submissions'}:{})};
@@ -92,7 +94,7 @@ async function dropPanel(view='mine',offset=0,message='',root=detail){
   pager(offset,d.more,20,n=>dropPanel(view,n,'',root));
 }
 
-function dropForm(d,row=null,root=detail){
+function dropForm(d,row=null,root=$('detail')){
   const {current,dropScreen,dropClick,dropNode,screenshotURL}=dropView(root);
   const files=[];
   // Generate the ID once per form so retrying after a lost response cannot
@@ -109,7 +111,7 @@ function dropForm(d,row=null,root=detail){
   const bossEntries=Object.entries(d.bosses);
   dropScreen(row?'Add evidence':'Submit drop',`
     <button id="dropBack">Back to submissions</button>
-    <p>${esc(user.character)} · ${esc(d.event.name)} · One pack per approved drop, regardless of stack size.</p>
+    <p>${esc(state.user.character)} · ${esc(d.event.name)} · One pack per approved drop, regardless of stack size.</p>
     <form id="dropForm">${row?'<p>'+esc(row.item)+' · '+utc(row.occurredAt)+'</p>':`
     <label>Boss
       <input type="search" id="bossSearch" class="bossQuickSearch" placeholder="Type to filter bosses (e.g. Zuk, Raksha, Amascut)…" autocomplete="off">
@@ -131,12 +133,12 @@ function dropForm(d,row=null,root=detail){
     const encounterSelect=form.elements.encounter;
     bossSearch.oninput=()=>{
       const q=bossSearch.value.trim().toLowerCase();
-      const current=encounterSelect.value;
+      const currentVal=encounterSelect.value;
       const matches=bossEntries.filter(([,b])=>!q||b.toLowerCase().includes(q));
       encounterSelect.innerHTML='<option value="">'+(matches.length?'Select encounter ('+matches.length+')':'No matching boss')+'</option>'+
         matches.map(([bid,b])=>`<option value="${esc(bid)}">${esc(b)}</option>`).join('');
       if(q&&matches.length===1)encounterSelect.value=matches[0][0];
-      else if(matches.some(([bid])=>bid===current))encounterSelect.value=current;
+      else if(matches.some(([bid])=>bid===currentVal))encounterSelect.value=currentVal;
     };
   }
   const setNowBtn=dropNode('#setUtcNow');
@@ -155,7 +157,7 @@ function dropForm(d,row=null,root=detail){
     form.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{files.splice(+b.dataset.remove,1);render()});
   }
   function add(incoming){
-    if(busy)return;
+    if(state.busy)return;
     if(files.length+incoming.length>3||incoming.some(f=>!f.size||f.size>50*1048576)){
       msg.textContent='Choose up to 3 images of 50 MiB each.';msg.scrollIntoView();return;
     }
@@ -192,14 +194,15 @@ function dropForm(d,row=null,root=detail){
 }
 // Listen on the document so pasting works regardless of focus, both inside the
 // dialog and in the full-page Drops workspace.
-document.addEventListener('paste',e=>{
-  const form=(modal.open?detail:main).querySelector('#dropForm');
+export function handleDropPaste(e){
+  const form=($('modal').open?$('detail'):$('main')).querySelector('#dropForm');
   if(form?.isConnected&&e.clipboardData?.files.length){
     e.preventDefault();form.addFiles([...e.clipboardData.files]);
   }
-});
+}
 
-async function readDrop(key,d,back,currentView='mine',root=detail){
+export async function readDrop(key,d,back,currentView='mine',root=$('detail')){
+  const detail=$('detail');
   const {current,dropScreen,dropClick,dropNode,screenshotURL}=dropView(root);
   const r=await api('claims/detail/'+key);
   if(!current())return;
@@ -274,7 +277,7 @@ async function readDrop(key,d,back,currentView='mine',root=detail){
   for(const b of root.querySelectorAll('[data-zoom]')){
     b.onclick=()=>b.classList.toggle('zoom');
     const blob=await api(path+b.dataset.zoom,undefined,true);
-    if(!b.isConnected||!current()||(root===detail&&!modal.open))return;
+    if(!b.isConnected||!current()||(root===detail&&!$('modal').open))return;
     b.firstElementChild.src=screenshotURL(blob);
     b.firstElementChild.alt='Screenshot · tap to zoom';
   }

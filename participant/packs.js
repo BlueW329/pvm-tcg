@@ -1,7 +1,12 @@
-'use strict';
+import { $, activeEvent, api, esc, heading, isDemo, isPilot, motion, packControlsBusy, refresh, run, show, state, status, utc } from './navigation.js';
+import { SEALED_JOKER_CARD, SEALED_JOKER_ID } from './finishes.js';
+import { art } from './binder.js';
+import { inspect } from './inspect.js';
+import { emporium } from './emporium.js';
+
 let pendingBatch;
 // The server has already committed the reward. All reveal controls are local.
-function packFoil(subtitle='BASE SET'){
+export function packFoil(subtitle='BASE SET'){
   return `<span class="foil" aria-hidden="true">
     <span class="pouch"><span class="crest">✦</span>PvM TCG<small>${esc(subtitle)}</small></span>
     <span class="seal"></span><span class="seam"></span></span>`;
@@ -19,7 +24,7 @@ function packSparks(sparkCount){
   }
   return particles;
 }
-function stageReveal(flip,c){
+export function stageReveal(flip,c){
   if(!motion())return;
   const scene=$('reward');
   scene.classList.add('sealed');
@@ -52,21 +57,21 @@ function stageReveal(flip,c){
   prompt.querySelector('.skip').onclick=()=>reveal(true);
   flip.focus({preventScroll:true});
 }
-async function openPackAndInspect(pack){
-  const result=demo?preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
+export async function openPackAndInspect(pack){
+  const result=isDemo()?state.preview.open(pack.id):await api('packs/'+encodeURIComponent(pack.id)+'/open',null);
   await refresh();
   if(result.copies.length>1){
     showSpread(result);
     return;
   }
   const firstCopy=result.copies[0];
-  const c=(firstCopy.sealed||firstCopy.designId===SEALED_JOKER_ID)?SEALED_JOKER_CARD:cards.find(x=>x.id===firstCopy.designId);
-  if(c){inspect(c,data.personal,true,firstCopy.id);modal.scrollTop=0}
+  const c=(firstCopy.sealed||firstCopy.designId===SEALED_JOKER_ID)?SEALED_JOKER_CARD:state.cards.find(x=>x.id===firstCopy.designId);
+  if(c){inspect(c,state.data.personal,true,firstCopy.id);$('modal').scrollTop=0}
 }
 function pilotPacks(){
   const e=activeEvent();
   const hint=!e?'No competition scheduled.':e.banned?'Competition access revoked.':
-    !e.submitted?'Registration is required for this event.':data.claimed?'Your ten packs for this event have been issued.':
+    !e.submitted?'Registration is required for this event.':state.data.claimed?'Your ten packs for this event have been issued.':
     e.ended?'This event has ended.':!e.live?'Claim opens '+utc(e.start)+'.':'';
   return `<section class="packTester"><div><small>PRIVATE PILOT</small>
     <p>${hint||'One batch per player for this event.'} These are test cards. Live RuneScape drops are off.</p></div>
@@ -78,22 +83,23 @@ function packOriginLabel(p){
   const parts=[p.encounter,p.dropItem].filter(Boolean).map(esc).join(' · ');
   return `<strong class="packOrigin">${parts}</strong>${p.verifiedBy?`<small class="packVerifier">Verified by ${esc(p.verifiedBy)}</small>`:''}`;
 }
-function packs(){
+export function packs(){
+  const main=$('main');
   const dual=activeEvent()?.dual;
-  const testing=!dual&&!demo&&document.documentElement.dataset.testPacks==='enabled';
-  main.innerHTML=heading(`<span>${data.packs.length} unopened</span>`)+
+  const testing=!dual&&!isDemo()&&document.documentElement.dataset.testPacks==='enabled';
+  main.innerHTML=heading(`<span>${state.data.packs.length} unopened</span>`)+
     emporium.launch()+
-    (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Open your personal packs whenever you like.</p>':pilot?pilotPacks():'')+
+    (dual?'<p class="scopeHint">Your team receives eligible cards on approval. Open your personal packs whenever you like.</p>':isPilot()?pilotPacks():'')+
     (testing?`<section class="packTester"><div><small>TEST DISPENSER</small>
       <p>All six tiers. Opened cards count in both binders and hiscores.</p></div>
       <button class="gold" id="spawnPacks">Spawn 10 test packs</button></section>`:'')+
-    (data.packs.length?`<div class="packs">${data.packs.map((p,i)=>`<article>${packFoil(p.spotlight?'✦ SPOTLIGHT':p.encounter||'BASE SET')}
+    (state.data.packs.length?`<div class="packs">${state.data.packs.map((p,i)=>`<article>${packFoil(p.spotlight?'✦ SPOTLIGHT':p.encounter||'BASE SET')}
     ${p.count?`<small>${p.count} cards${p.spotlight?' · Boosted fourth card':''}</small>`:''}
     ${packOriginLabel(p)}
     <p>Earned ${utc(p.earnedAt)}</p><button class="gold" data-open="${i}">Open pack</button></article>`).join('')}</div>`:
     '<div class="panel"><h2>No unopened packs</h2><p>New packs will appear here when you earn them.</p><button data-back>My binder</button></div>');
   main.querySelector('[data-emporium]').onclick=()=>emporium.open();
-  packControlsBusy(busy);
+  packControlsBusy(state.busy);
   if($('claimPilot'))$('claimPilot').onclick=()=>run(async()=>{
     await api('pilot/packs',null);
     await refresh();
@@ -104,7 +110,7 @@ function packs(){
     button.disabled=true;
     try{
       // Reuse the same operation ID when a request or its refresh fails.
-      if(pendingBatch?.owner!==user.playerId)pendingBatch={owner:user.playerId,id:crypto.randomUUID()};
+      if(pendingBatch?.owner!==state.user.playerId)pendingBatch={owner:state.user.playerId,id:crypto.randomUUID()};
       await api('test-packs/'+pendingBatch.id,null);
       await refresh();
       pendingBatch=null;
@@ -112,7 +118,7 @@ function packs(){
     }finally{button.disabled=false}
   });
   main.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>run(async()=>{
-    const pack=data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
+    const pack=state.data.packs[btn.dataset.open];btn.disabled=true;btn.textContent='Opening…';
     try{
       await openPackAndInspect(pack);
     }finally{btn.disabled=false;btn.textContent='Open pack'}
@@ -234,23 +240,23 @@ const veilRotation=[
   'We’ve moved the goalposts closer to the shop.'
 ];
 
-function veilLine(count){
+export function veilLine(count){
   return veilMilestones.get(count) ||
     (count%10===0 ? veilRotation[(count/10)%veilRotation.length] : null);
 }
 
-function bindSleeve(scene,button,state){
+function bindSleeve(scene,button,sleeveState){
   const output=scene.querySelector('.spreadResult');
   function display(){
-    output.textContent=state.line;
-    output.classList.toggle('keyPitch',state.line==='BUY KEYS'||state.line==='BUY MTX');
+    output.textContent=sleeveState.line;
+    output.classList.toggle('keyPitch',sleeveState.line==='BUY KEYS'||sleeveState.line==='BUY MTX');
   }
   display();
   let charging=false;
   button.onclick=()=>{
-    const line=veilLine(++state.count);
-    if(line)state.line=line;
-    if(state.count===50&&motion()){
+    const line=veilLine(++sleeveState.count);
+    if(line)sleeveState.line=line;
+    if(sleeveState.count===50&&motion()){
       charging=true;
       output.textContent='The veil parts…';
       button.insertAdjacentHTML('beforeend',veilLight);
@@ -276,12 +282,12 @@ function bindSleeve(scene,button,state){
 }
 
 // A replay or a return from inspection reuses this receipt without another open.
-function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:veilLine(0)}){
+export function showSpread(result,animate=motion(),focusIndex=0,sleeveState={count:0,line:veilLine(0)}){
   const {copies,pack}=result;
-  const rewards=copies.map(copy=>copy.sealed||copy.designId===SEALED_JOKER_ID ? SEALED_JOKER_CARD : cards.find(c=>c.id===copy.designId));
+  const rewards=copies.map(copy=>copy.sealed||copy.designId===SEALED_JOKER_ID ? SEALED_JOKER_CARD : state.cards.find(c=>c.id===copy.designId));
   const spotlight=pack.spotlight===true;
   const veil=spotlight&&!!rewards[3]?.sealed;
-  const sourceEvent=veil&&eventList.find(e=>e.id===pack.eventId);
+  const sourceEvent=veil&&state.eventList.find(e=>e.id===pack.eventId);
   const deal=rewards.map((c,i)=>{
     const special=spotlight&&i===3, black=special&&veil;
     const turn=1650+Math.min(i,5)*340+(black?1990:special?590:0);
@@ -308,31 +314,32 @@ function showSpread(result,animate=motion(),focusIndex=0,state={count:0,line:vei
     <div class="spreadResult" role="status">${veil?'':'Choose a card to inspect it.'}</div>
     <div class="spreadActions">
       ${animate?'<button id="skipDeal">Skip animation</button>':''}
-      ${data.packs.length?`<button id="openNext" class="gold">Open next pack (${data.packs.length})</button>`:'<button class="gold" id="finishDeal">Done</button>'}
+      ${state.data.packs.length?`<button id="openNext" class="gold">Open next pack (${state.data.packs.length})</button>`:'<button class="gold" id="finishDeal">Done</button>'}
       <button id="replayDeal">Replay</button>
       ${veil?emporium.launch(sourceEvent):''}
     </div></section>`,true);
+  const detail=$('detail');
   const scene=detail.querySelector('.spread');
   if(!scene)return;
   if(veil)scene.querySelector('[data-emporium]').onclick=()=>emporium.open(sourceEvent);
   const pulls=[...scene.querySelectorAll('[data-reward]')];
   pulls.forEach((button,i)=>{
     if(animate)button.querySelector('.pullFrame').append(packSparks(i===3&&spotlight?28:12));
-    if(veil&&i===3)return bindSleeve(scene,button,state);
+    if(veil&&i===3)return bindSleeve(scene,button,sleeveState);
     button.onclick=()=>{
-      inspect(rewards[i],data.personal,true,copies[i].id,true);
+      inspect(rewards[i],state.data.personal,true,copies[i].id,true);
       const back=document.createElement('button');
       back.textContent='← Back to pack';
       back.id='backToPack';
-      back.onclick=()=>showSpread(result,false,i,state);
+      back.onclick=()=>showSpread(result,false,i,sleeveState);
       detail.querySelector('.revealActions').prepend(back);
       $('flip')?.focus({preventScroll:true});
     };
   });
-  if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(data.packs[0]));
-  if($('finishDeal'))$('finishDeal').onclick=()=>modal.close();
+  if($('openNext'))$('openNext').onclick=()=>run(()=>openPackAndInspect(state.data.packs[0]));
+  if($('finishDeal'))$('finishDeal').onclick=()=>$('modal').close();
   $('replayDeal').hidden=!motion();
-  $('replayDeal').onclick=()=>showSpread(result,motion(),0,state);
+  $('replayDeal').onclick=()=>showSpread(result,motion(),0,sleeveState);
   const focusCard=()=>pulls[focusIndex].focus({preventScroll:true});
   if(!animate){focusCard();return}
   const skip=$('skipDeal');

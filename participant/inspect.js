@@ -1,13 +1,17 @@
-'use strict';
+import { $, api, auditTime, esc, go, isDemo, motion, num, pages, run, show, state, utc } from './navigation.js';
+import { SEALED_JOKER_CARD, SEALED_JOKER_ID, SEALED_VEIL_LINE, finishClasses, finishLabel, sealedMonolithHtml, stageSealedRefusal, variationSummary } from './finishes.js';
+import { art, personalCopies } from './binder.js';
+import { openPackAndInspect, stageReveal } from './packs.js';
+
 // Only request private metadata when an admin opens the inspector.
-async function inspectUID(output,uid,expected){
+export async function inspectUID(output,uid,expected){
   const key=Symbol();
   output.requestKey=key;
   output.textContent='Checking card UID…';
   try{
     const r=await api('admin/cards/'+encodeURIComponent(uid));
     if(!output.isConnected||output.requestKey!==key)return;
-    const design=cards.find(c=>c.id===r.designId);
+    const design=state.cards.find(c=>c.id===r.designId);
     const matches=r.sealed||(design&&design.number===r.number&&design.deck===r.material&&design.slot===r.slot&&
       (!expected||expected.id===r.designId));
     const who=(name,id)=>name?esc(name)+'<code>'+esc(id)+'</code>':'<code>'+esc(id)+'</code>';
@@ -31,7 +35,7 @@ async function inspectUID(output,uid,expected){
     if(output.requestKey===key)output.textContent=error.message;
   }
 }
-function inspectorPanel(){
+export function inspectorPanel(){
   show(`<section class="review"><h2>Card inspector</h2>
     <form id="lookupCopy"><label>Card UID<input name="uid" required maxlength="120" autocomplete="off"></label>
     <button class="gold">Inspect copy</button></form>
@@ -44,7 +48,7 @@ function inspectorPanel(){
 }
 function inspectSealed(copies,reveal=false,uid=null){
   const found=copies.get(SEALED_JOKER_ID)||[];
-  const remaining=data?.packs?.length||0;
+  const remaining=state.data?.packs?.length||0;
   show(`<div id="reward" class="Prismatic sealedJokerView">
     <small class="result">PRISMATIC · SEALED</small>
     <h2>Sealed Prismatic</h2>
@@ -54,11 +58,11 @@ function inspectSealed(copies,reveal=false,uid=null){
       <p class="veilQuote">${esc(SEALED_VEIL_LINE)}</p>
       <p>${found.length} sealed ${found.length===1?'wildcard':'wildcards'} held · Locked until the organiser releases Jokers</p>
       <div id="origin"></div>
-      <div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===user.playerId?user.character:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
+      <div class="history">${found.map((x,i)=>`<button data-copy="${i}">${esc(x.collector||(x.ownerId===state.user.playerId?state.user.character:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`).join('')}</div>
       ${reveal?`<div class="revealActions">${remaining?`<button class="gold" id="openNext">Open next pack (${remaining})</button>`:''}<button class="${remaining?'secondaryBtn':'gold'}" id="find">View in binder</button></div>`:''}
     </div></div>`);
   const flip=$('flip');
-  const rows=detail.querySelectorAll('[data-copy]');
+  const rows=$('detail').querySelectorAll('[data-copy]');
   function select(i){
     const copy=found[i];
     if(!copy)return;
@@ -70,21 +74,22 @@ function inspectSealed(copies,reveal=false,uid=null){
   rows.forEach((b,i)=>b.onclick=()=>select(i));
   if(reveal&&flip)stageSealedRefusal(flip);
   if(reveal){
-    $('find').onclick=()=>{modal.close();deck='Prismatic';page=0;go('personal')};
+    $('find').onclick=()=>{ $('modal').close();state.deck='Prismatic';state.page=0;go('personal')};
     if($('openNext'))$('openNext').onclick=()=>run(async()=>{
-      const nextPack=data.packs[0];
+      const nextPack=state.data.packs[0];
       if(nextPack)await openPackAndInspect(nextPack);
     });
   }
 }
-function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
+export function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
   if(!c||c.sealed||c.id===SEALED_JOKER_ID)return inspectSealed(copies,reveal,uid);
   const found=copies.get(c.id)||[];
   const badge=found.length===1?'NEW DESIGN':'DUPLICATE';
-  const remaining=data?.packs?.length||0;
-  const metaMap=copies===data?.team?data?.teamMeta?.variations:data?.personalMeta?.variations;
+  const remaining=state.data?.packs?.length||0;
+  const metaMap=copies===state.data?.team?state.data?.teamMeta?.variations:state.data?.personalMeta?.variations;
   const variations=variationSummary(c.id,found,metaMap);
   const rev=c.assetRev?'?v='+encodeURIComponent(c.assetRev):'';
+  const demo=isDemo();
   show(`<div id="reward" class="${c.deck}">
     <small class="result">${reveal?badge+' · '+c.deck.toUpperCase():c.deck.toUpperCase()+' · #'+num(c.number)}</small>
     <h2>${esc(c.name)}</h2>
@@ -96,15 +101,15 @@ function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
     <p>${found.length?found.length+' owned · Hover or drag to tilt · Tap to flip':'Missing from this binder'}</p>
     <div id="origin"></div><div class="history">${found.map((x,i)=>{
       const fTag=finishLabel(x.finish);
-      return `<button data-copy="${i}">${x.exhausted?'✦ Exhausted R'+x.exhausted+' · ':''}${x.reforged?'⚒ Reforged · ':''}${fTag?esc(fTag)+' · ':''}${esc(x.collector||(x.ownerId===user.playerId?user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`;
+      return `<button data-copy="${i}">${x.exhausted?'✦ Exhausted R'+x.exhausted+' · ':''}${x.reforged?'⚒ Reforged · ':''}${fTag?esc(fTag)+' · ':''}${esc(x.collector||(x.ownerId===state.user.playerId?state.user.character:demo?x.ownerId:'Teammate'))} · ${utc(x.obtainedAt||x.earnedAt)}</button>`;
     }).join('')}</div>
-    ${user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
+    ${state.user.eventOrganizer&&found.length?'<details id="copyInspector"><summary>Card inspector</summary><div id="copyResult" class="copyRecord" role="status"></div></details>':''}
     ${reveal?`<div class="revealActions">${remaining?`<button class="gold" id="openNext">Open next pack (${remaining})</button>`:''}<button class="${remaining?'secondaryBtn':'gold'}" id="find">View in binder</button></div>`:''}</div></div>`);
   const flip=$('flip');
   if(flip){
     flip.onclick=()=>flip.setAttribute('aria-pressed',String(flip.getAttribute('aria-pressed')!=='true'));
-    const holoCtrl=(typeof PvMBinder!=='undefined'&&PvMBinder?.holo)?PvMBinder.holo(flip,c.deck,motion,found[0]?.finish):null;
-    const rows=detail.querySelectorAll('[data-copy]');
+    const holoCtrl=(typeof globalThis.PvMBinder!=='undefined'&&globalThis.PvMBinder?.holo)?globalThis.PvMBinder.holo(flip,c.deck,motion,found[0]?.finish):null;
+    const rows=$('detail').querySelectorAll('[data-copy]');
     const inspector=$('copyInspector'),output=$('copyResult'),fBadge=$('finishBadge');
     let activeCopy;
     if(inspector)inspector.ontoggle=()=>{
@@ -127,7 +132,7 @@ function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
         inspector.querySelector('summary').textContent='Card inspector · Copy '+(i+1)+' of '+found.length;
         if(inspector.open)inspectUID(output,copy.id,c);
       }
-      if(c.installed)PvMBinder.stamp(flip.querySelector('.card'),copy);
+      if(c.installed)globalThis.PvMBinder.stamp(flip.querySelector('.card'),copy);
       $('origin').textContent=[copy.exhausted&&('Exhausted in Round '+copy.exhausted+' · Retains binder credit'),copy.reforged&&("⚒ Reforged · "+copy.reforged+" · Cannot upgrade again"),copy.event,copy.source,copy.dropItem,copy.verifiedBy&&('Verified by '+copy.verifiedBy+' · '+utc(copy.verifiedAt)),copy.submissionId&&('Submission '+copy.submissionId)].filter(Boolean).join(' · ');
       rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
@@ -138,10 +143,10 @@ function inspect(c,copies,reveal=false,uid=null,fromSpread=false){
   if(reveal&&flip&&!fromSpread)stageReveal(flip,c);
   if(reveal){
     $('find').onclick=()=>{
-      if(eventOnly&&!personalCopies().get(c.id)?.some(copy=>copy.id===uid))eventOnly=false;
-      modal.close();deck=c.deck;page=Math.floor((c.slot-1)/pages());go('personal')};
+      if(state.eventOnly&&!personalCopies().get(c.id)?.some(copy=>copy.id===uid))state.eventOnly=false;
+      $('modal').close();state.deck=c.deck;state.page=Math.floor((c.slot-1)/pages());go('personal')};
     if($('openNext'))$('openNext').onclick=()=>run(async()=>{
-      const nextPack=data.packs[0];
+      const nextPack=state.data.packs[0];
       if(nextPack)await openPackAndInspect(nextPack);
     });
   }

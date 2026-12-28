@@ -1,5 +1,6 @@
 """Loopback-only development server and synthetic drop adapter."""
 import argparse
+import mimetypes
 import sqlite3
 import json
 from getpass import getpass
@@ -166,6 +167,7 @@ def make_app(store, tokens, event=None, *, tracker=None, test_packs=False, disco
         @app.get("/participant/index.html")
         def no_preview():
             raise HTTPException(404,"Preview disabled")
+    mimetypes.add_type("text/javascript", ".js")
     for directory in (("renderer",) if pilot_ids is not None else ("studio", "renderer", "assets/frames", "website")):
         app.mount("/" + directory, StaticFiles(directory=ROOT / directory, html=True))
 

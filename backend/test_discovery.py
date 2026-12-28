@@ -100,16 +100,32 @@ class Awards(TestCase):
         self.clock.return_value = "2090-01-02T12:00:00Z"
         for ts, tier in [(when, 1), (self.event["start"], 5)]:
             pack = self.earn(occurredAt=ts)
+            pending_entry = next(p for p in self.client.get("packs", headers=self.hero).raise_for_status().json()
+                                 if p["id"] == pack)
+            self.assertEqual(pending_entry["count"], 4)
+            self.assertTrue(pending_entry["spotlight"])
+            self.assertEqual(pending_entry["eventId"], self.eventId)
             opened = self.store.open_pack(self.pid, pack)
+            self.assertEqual(opened["pack"]["count"], 4)
             self.assertTrue(opened["pack"]["spotlight"])
             self.assertEqual(opened, self.store.open_pack(self.pid, pack))
             copies = opened["copies"]
             self.assertEqual(len(copies), 4)
             actual = 5 if copies[3].get("sealed") else FACES[copies[3]["designId"]][2]
             self.assertEqual(actual, tier)
-        self.assertEqual([a["revision"] for a in self.audit()], [1,0])
-        self.assertEqual(len(self.team_rows(self.store)), 8)
-        for url in ("events", "claims", "team/binder", "binder"):
+        ordinary_pack = self.earn(encounter="barrows", occurredAt=self.event["start"])
+        ordinary_pending = next(p for p in self.client.get("packs", headers=self.hero).raise_for_status().json()
+                                if p["id"] == ordinary_pack)
+        self.assertEqual(ordinary_pending["count"], 3)
+        self.assertNotIn("spotlight", ordinary_pending)
+        self.assertEqual(ordinary_pending["eventId"], self.eventId)
+        with self.store.connect() as db:
+            from backend import paired
+            paired.attach(db, self.store.path)
+            self.assertEqual(db.execute("PRAGMA teamdb.journal_mode").fetchone()[0].lower(), "wal")
+        self.assertEqual([a["revision"] for a in self.audit()], [1,0,0])
+        self.assertEqual(len(self.team_rows(self.store)), 11)
+        for url in ("events", "claims", "packs", "team/binder", "binder"):
             result = self.client.get(url, headers=self.hero).raise_for_status()
             for field in ('"chances"', '"stray"', '"paths"', '"replacement"', '"pairedRules"'):
                 self.assertNotIn(field, result.text)

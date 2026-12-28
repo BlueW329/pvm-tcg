@@ -1,53 +1,57 @@
-'use strict';
-let selectedEvent='',eventList=[];
-function eventControlsBusy(loading){
+import { $, activeStatusNode, api, esc, go, loadCatalogue, refresh, run, show, state, utc } from './navigation.js';
+import { dropPanel } from './claims.js';
+import { leaguePanel } from './league.js';
+import { competitionPanel } from './admin.js';
+
+export function eventControlsBusy(loading){
   for(const button of $('eventBar').querySelectorAll('button'))button.disabled=loading;
 }
-function eventBar(){
-  const bar=$('eventBar'),active=eventList.find(e=>e.id===selectedEvent);
+export function eventBar(){
+  const bar=$('eventBar'),active=state.eventList.find(e=>e.id===state.selectedEvent);
   bar.hidden=false;
   bar.innerHTML=`<button id="eventsOpen">Events</button>
     ${active&&!active.banned?'<button id="dropsOpen">Drops</button>':''}
-    ${active&&!active.banned&&(!active.dual||active.submitted||user.eventOrganizer)?'<button id="leagueOpen">League</button>':''}
+    ${active&&!active.banned&&(!active.dual||active.submitted||state.user.eventOrganizer)?'<button id="leagueOpen">League</button>':''}
     <span>${active?esc(active.name)+' · '+esc(active.banned?'Disqualified':active.team||(active.submitted?'Awaiting team':'Not registered')):'Collection'}</span>
     ${active?.spotlight?'<span>Spotlight · '+esc(active.spotlight.join(' + '))+'</span>':''}
-    ${eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
-  eventControlsBusy(busy);
+    ${state.eventList.some(e=>e.open&&!e.submitted&&!e.banned)?'<button id="registerOpen" class="gold">Register</button>':''}`;
+  eventControlsBusy(state.busy);
   // Participants and verifiers share the same entry point. The claims API
   // returns the actions available to this account in the selected event.
-  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel('mine',0,'',detail));
+  if($('dropsOpen'))$('dropsOpen').onclick=()=>run(()=>dropPanel('mine',0,'',$('detail')));
   if($('leagueOpen'))$('leagueOpen').onclick=()=>run(()=>leaguePanel());
   $('eventsOpen').onclick=()=>run(eventsPanel);
   if($('registerOpen'))$('registerOpen').onclick=()=>run(()=>{
-    const open=eventList.filter(e=>e.open&&!e.submitted&&!e.banned);
+    const open=state.eventList.filter(e=>e.open&&!e.submitted&&!e.banned);
     return open.length===1?registration(open[0].id):eventsPanel();
   });
 }
-async function loadEvents(){
+export async function loadEvents(){
   const result=await api('events');
-  if(result.events.some(e=>e.collector && eventList.find(old=>old.id===e.id)?.jokersReleased!==e.jokersReleased)){
+  if(result.events.some(e=>e.collector && state.eventList.find(old=>old.id===e.id)?.jokersReleased!==e.jokersReleased)){
     await loadCatalogue();
   }
-  eventList=result.events.map(e=>({...e,open:e.closes>result.now,live:e.start<=result.now&&result.now<e.end,ended:e.end<=result.now}));
-  if(!selectedEvent){
-    const current=eventList.find(e=>e.start<=result.now&&result.now<e.end);
-    selectedEvent=current?.id||eventList.filter(e=>e.start>result.now).at(-1)?.id||eventList[0]?.id||'';
-    if(selectedEvent)user=await api('me');
+  state.eventList=result.events.map(e=>({...e,open:e.closes>result.now,live:e.start<=result.now&&result.now<e.end,ended:e.end<=result.now}));
+  if(!state.selectedEvent){
+    const current=state.eventList.find(e=>e.start<=result.now&&result.now<e.end);
+    state.selectedEvent=current?.id||state.eventList.filter(e=>e.start>result.now).at(-1)?.id||state.eventList[0]?.id||'';
+    if(state.selectedEvent)state.user=await api('me');
   }
   eventBar();
 }
-async function eventsPanel(){
+export async function eventsPanel(){
   await loadEvents();
+  const detail=$('detail');
   show(`<section class="review ledger events"><h2>Events</h2>
-    ${user.eventOrganizer?'<button class="gold" id="createEvent">Create competition</button>':''}
+    ${state.user.eventOrganizer?'<button class="gold" id="createEvent">Create competition</button>':''}
     <p id="reviewStatus" role="status"></p>
-    ${eventList.map(e=>`<section class="eventRow"><h3>${esc(e.name)}${e.dual?' · Two packs':''}</h3>
+    ${state.eventList.map(e=>`<section class="eventRow"><h3>${esc(e.name)}${e.dual?' · Two packs':''}</h3>
       <p>${utc(e.start)} – ${utc(e.end)}</p>
       <p>${e.banned?'Disqualified':e.submitted?'Registered · '+esc(e.team||'Awaiting team assignment'):'Not registered'}
         <br>Registration ${e.open?'closes':'closed'} ${utc(e.closes)}</p>
       ${e.open&&!e.banned?`<button class="gold" data-register="${e.id}">${e.submitted?'Edit registration':'Register'}</button>`:''}
-      <button data-view="${e.id}">${selectedEvent===e.id?'Viewing this event':'View event'}</button>
-      ${user.eventOrganizer&&!e.banned?`<button data-manage="${e.id}">Manage</button>
+      <button data-view="${e.id}">${state.selectedEvent===e.id?'Viewing this event':'View event'}</button>
+      ${state.user.eventOrganizer&&!e.banned?`<button data-manage="${e.id}">Manage</button>
         <button data-export="${e.id}">Download registrations (.json)</button>`:''}</section>`).join('')||'<p>No competitions scheduled.</p>'}
     </section>`);
   if($('createEvent'))$('createEvent').onclick=createEvent;
@@ -61,10 +65,10 @@ async function eventsPanel(){
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   }));
   detail.querySelectorAll('[data-view],[data-manage]').forEach(b=>b.onclick=()=>run(async()=>{
-    selectedEvent=b.dataset.view||b.dataset.manage;
+    state.selectedEvent=b.dataset.view||b.dataset.manage;
     await refresh();
     if(b.dataset.manage)await competitionPanel();
-    else{modal.close();go('scores')}
+    else{$('modal').close();go('scores')}
   }));
 }
 function createEvent(){
@@ -99,7 +103,7 @@ function createEvent(){
       const created=await api('events',{name:f.get('title'),closes:date('closes'),start:date('start'),end:date('end'),
         ...(f.get('inventory')==='dual'?{dual:true,dailyTokens:Number(f.get('dailyTokens')),
           tokenCap:Number(f.get('tokenCap')),refundHours:Number(f.get('refundHours'))}:{dual:false}),questions:f.get('questions').split('\n').map(s=>s.trim()).filter(Boolean)});
-      selectedEvent=created.id;
+      state.selectedEvent=created.id;
       await refresh();await eventsPanel();
     });
   };
@@ -108,7 +112,7 @@ async function registration(id){
   const {event,questions,answers}=await api('events/'+id+'/form');
   show(`<section class="review events"><h2>${esc(event.name)}</h2>
     <button id="backEvents">Back to events</button>
-    <p>Register as <b>${esc(user.character)}</b> by ${utc(event.closes)}. Organisers can export your answers to balance teams.</p>
+    <p>Register as <b>${esc(state.user.character)}</b> by ${utc(event.closes)}. Organisers can export your answers to balance teams.</p>
     <form id="signUp">${questions.map(q=>`<label>${esc(q.label)}
        <input name="${q.id}" required maxlength="500" value="${esc(answers[q.id]||'')}"></label>`).join('')}
     <button class="gold">Save registration</button></form><p id="reviewStatus" role="status"></p></section>`);
@@ -118,12 +122,12 @@ async function registration(id){
     const answers=Object.fromEntries(new FormData(e.target));
     run(async()=>{
       await api('events/'+id+'/register',{answers});
-      selectedEvent=id;await refresh();await eventsPanel();
+      state.selectedEvent=id;await refresh();await eventsPanel();
       activeStatusNode().textContent='Registration saved for '+event.name+'.';
     });
   };
 }
-async function recoveryPanel(){
+export async function recoveryPanel(){
   const entries=await api('recovery/history');
   show(`<section class="review events"><h2>Recover Discord access</h2>
     <p>Only accept a code sent privately in RuneScape by the verified character. Check the sender yourself. Both sessions will be revoked. Existing admin rights, competition bans and inventory stay with the player.</p>

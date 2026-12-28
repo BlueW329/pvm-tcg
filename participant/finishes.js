@@ -1,8 +1,10 @@
-'use strict';
+import { $, motion, state } from './navigation.js';
+import { packFoil } from './packs.js';
+
 // Cosmetic finish labels, variation counters and sealed matte-black Prismatic presentation.
-const SEALED_JOKER_ID='joker-sealed';
-const SEALED_VEIL_LINE='Something stirs beyond the veil. It does not yet deem you worthy of an audience.';
-const SEALED_JOKER_CARD=Object.freeze({
+export const SEALED_JOKER_ID='joker-sealed';
+export const SEALED_VEIL_LINE='Something stirs beyond the veil. It does not yet deem you worthy of an audience.';
+export const SEALED_JOKER_CARD=Object.freeze({
   id:SEALED_JOKER_ID,
   deck:'Prismatic',
   material:'Prismatic',
@@ -14,7 +16,6 @@ const SEALED_JOKER_CARD=Object.freeze({
   name:'Sealed Prismatic',
   sealed:true
 });
-let finishCatalogue=null;
 
 const COVERAGE_NAMES={
   normal:'Normal',
@@ -35,7 +36,7 @@ const PATTERN_NAMES={
   'rune-sigil':'Rune Sigil'
 };
 
-function finishLabel(finish){
+export function finishLabel(finish){
   if(!finish||!finish.coverage)return '';
   const cov=COVERAGE_NAMES[finish.coverage]||finish.coverage;
   const pat=finish.coverage==='normal'?'':(PATTERN_NAMES[finish.pattern]||finish.pattern||'');
@@ -43,7 +44,7 @@ function finishLabel(finish){
   return finish.fullArt?'Full Art · '+base:base;
 }
 
-function finishClasses(finish){
+export function finishClasses(finish){
   if(!finish||!finish.coverage)return '';
   const list=['cov-'+finish.coverage];
   if(finish.pattern&&finish.pattern!=='none')list.push('pat-'+finish.pattern);
@@ -51,9 +52,9 @@ function finishClasses(finish){
   return ' '+list.join(' ');
 }
 
-function variantTotalFor(cardId){
+export function variantTotalFor(cardId){
   if(!cardId||cardId===SEALED_JOKER_ID)return 0;
-  const meta=finishCatalogue;
+  const meta=state.finishCatalogue;
   const numId=Number(String(cardId).split('-')[1]||0);
   if(numId>260)return meta?.joker?.length||5;
   const base=meta?.standard?.length||10;
@@ -61,7 +62,7 @@ function variantTotalFor(cardId){
   return base+chase;
 }
 
-function variationSummary(cardId,copiesList,metaMap){
+export function variationSummary(cardId,copiesList,metaMap){
   if(!cardId||cardId===SEALED_JOKER_ID)return null;
   const entry=metaMap?.[cardId];
   const total=entry?.total||variantTotalFor(cardId);
@@ -73,7 +74,7 @@ function variationSummary(cardId,copiesList,metaMap){
   return {obtained:entry?Math.max(entry.obtained,seen.size):seen.size,total};
 }
 
-function sealedMonolithHtml(count=1){
+export function sealedMonolithHtml(count=1){
   return `<span class="card Prismatic sealedMonolith">
     <span class="sealedGlint" aria-hidden="true"></span>
     ${count>1?'<strong>×'+count+'</strong>':''}
@@ -81,7 +82,7 @@ function sealedMonolithHtml(count=1){
   </span>`;
 }
 
-function stageSealedRefusal(flip){
+export function stageSealedRefusal(flip){
   const scene=$('reward');
   if(!scene||!flip)return;
   scene.classList.add('sealedRefusal');
