@@ -1,5 +1,31 @@
 # PvM TCG
 
+## Try the clan showcase
+
+**Offline** · Open `dist/pvm-tcg-showcase.html` in a current desktop browser. If you have the source checkout, generate the file once with `python tools/build_showcase.py`. Send that single HTML file to players. They can open it directly without Python or a connection. Save the attachment first if a chat preview blocks scripts.
+
+Start with **Drops → Approve sample drop**, open a spotlight pack, then try **League → Organiser controls**. Use **Profile → Reset preview** to start over. Progress stays in this browser when local file storage is available.
+
+**Local server** · For the shared Round 2 demo, extract the full project and run these commands from its root using Python 3.12 in a virtual environment.
+
+```sh
+python -m pip install -r backend/requirements.txt
+python -m backend.showcase
+```
+
+Open [the showcase](http://127.0.0.1:8001/) and use the selector above the binder. Use `--port 8002` if 8001 is busy. All four personas share a temporary event with four illustrated designs, sample screenshots, two settled hands and live Round 2 play.
+
+- **Noir** captains Nightfall. Open League and submit the suggested hand.
+- **Ember** captains Dawn Guard. Check the opposing team's cards and standings.
+- **Mimi** is the organiser. Open Drops → Review queue and approve Ash's sample.
+- **Ash** can open the awarded pack and inspect its contents.
+
+Keep the demo on loopback. Anyone with access can use the organiser role. Use sample data only. Ctrl+C stops the server and discards the temporary event. Restart for a fresh seed. The offline practice game and this session are independent.
+
+For a browser check, install Playwright and its Chromium browser, then run `python -m tests.showcase_check`. The check builds the offline file, exercises it with networking disabled and starts an isolated server on a free port.
+
+## Project guides
+
 [Two-pack rehearsal guide](docs/league-awards.md) · [Clan league build order and decisions](docs/league-roadmap.md) · [Balance checklist](docs/league-balance.md)
 
 [Experimental team league, reforging and simulator](docs/league.md) · Opt-in rehearsal only
