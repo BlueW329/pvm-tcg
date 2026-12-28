@@ -2,9 +2,11 @@
 
 ## Try the clan showcase
 
-**Offline** · Open `dist/pvm-tcg-showcase.html` in a current desktop browser. If you have the source checkout, generate the file once with `python tools/build_showcase.py`. Send that single HTML file to players. They can open it directly without Python or a connection. Save the attachment first if a chat preview blocks scripts.
+**Offline** · Save the standalone HTML attachment and open it directly in a modern browser. Look for **Offline showcase · Round 2 / 5** above the binder. Use the persona selector to try all four roles below. Guide opens a walkthrough. Your progress stays in this browser when file storage is available. Profile → Reset preview resets all four roles.
 
-Start with **Drops → Approve sample drop**, open a spotlight pack, then try **League → Organiser controls**. Use **Profile → Reset preview** to start over. Progress stays in this browser when local file storage is available.
+The offline game uses a snapshot of a newly seeded showcase with built-in sample screenshots. Mimi can review the samples, change score visibility, release Jokers and end rounds manually. Captains can exchange cards with each other. Use the local server for new uploads, the real clock and full administration.
+
+To regenerate the HTML from source, install the same Python 3.12 dependencies as the local server below and run `python tools/build_showcase.py`. Send only `dist/pvm-tcg-showcase.html` to players. All assets are embedded. Players need no Python or network connection.
 
 **Local server** · For the shared Round 2 demo, extract the full project and run these commands from its root using Python 3.12 in a virtual environment.
 

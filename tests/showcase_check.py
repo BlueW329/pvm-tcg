@@ -19,16 +19,19 @@ def offline(browser):
     page.on("request", lambda req: errors.append(req.url) if req.url.startswith(("http:", "https:")) else None)
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto(build().as_uri())
-    page.click('[data-nav="drops"]')
-    page.click("#practiceClaim")
-    expect(page.locator("#practiceClaim")).to_have_text("View packs")
-    page.click("#practiceClaim")
-    expect(page.locator("[data-open]")).to_have_count(4)
+    expect(page.locator("#eventBar")).to_contain_text("ROUND 2")
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    exercise(page)
+    page.click("#close")
+    page.select_option("#persona", "Noir")
+    page.click("[data-nav=packs]")
+    expect(page.locator("[data-open]")).to_have_count(3)
     page.locator("[data-open]").first.click()
     expect(page.locator(".blackSleeve")).to_be_visible()
     page.click("#close")
     page.reload()
-    expect(page.locator("[data-open]")).to_have_count(3)
+    expect(page.locator("[data-open]")).to_have_count(2)
+    page.select_option("#persona", "Mimi")
     page.click("#leagueOpen")
     page.locator("summary", has_text="Organiser controls").click()
     page.click("#releaseJokers")
@@ -47,6 +50,14 @@ def hosted(browser, url):
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto(url)
+    exercise(page)
+    assert not errors, errors
+    page.close()
+    print("PASS custom designs, Round 2 hand, four personas, screenshot approval and award")
+
+
+def exercise(page):
+    page.set_default_timeout(6000)
     page.wait_for_function("document.querySelector('.custom img')?.naturalWidth > 0")
     page.click("#leagueOpen")
     expect(page.locator("#detail")).to_contain_text("Round 2")
@@ -74,9 +85,6 @@ def hosted(browser, url):
     expect(page.locator("#profile")).to_contain_text("Ember")
     page.click("#leagueOpen")
     expect(page.locator("#detail")).to_contain_text("Dawn Guard")
-    assert not errors, errors
-    page.close()
-    print("PASS custom designs, Round 2 hand, four personas, screenshot approval and award")
 
 
 if __name__ == "__main__":
