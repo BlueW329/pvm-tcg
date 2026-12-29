@@ -1,6 +1,6 @@
 # Two-week clan league design
 
-[Build order and decisions](league-roadmap.md) · [Balance checklist](league-balance.md)
+[Build order and decisions](league-roadmap.md) · [Pre-balance TODO](#known-bugs-to-fix-before-build--live-todo) · [Balance checklist](league-balance.md)
 
 **Experimental proposal.** This records the intended next iteration before implementation. See [the playable league](league.md) for current behaviour and [the original team event sketch](team-events.md) for earlier ideas. The old daily-hand schedule and simulations using unrestricted bonus ranks describe different rules.
 
@@ -70,25 +70,44 @@ Use an encounter-scoped dropdown menu of qualifying items on the drop submission
 
 ## Known bugs to fix before build / live (TODO)
 
-Verify that every item below is fixed and covered by regression tests before building a release package or running a live competition:
+Keep features frozen through rehearsal. Reproduce each reported bug on the current commit and record a passing regression test before closing it. Verify every item before building a release package or running a live competition.
+
+### Fix before the private test
+
+- [ ] **Preserve screenshots after a successful database commit.** Add a regression test that interrupts team delivery for approval A and keeps it unavailable while a player uploads claim B. After recovery and restart, B must still be reviewable with its original and preview, and A must have exactly one personal pack and one team pack. Clean up staged files if the upload transaction rolls back. Retry A independently. Confirm that B gets a usable receipt and a duplicate submission points to the same intact claim.
+- [ ] **Check for score spoilers in League and Hiscores.** In `backend/league.py:play`, standings are calculated before the spoiler filter. `backend/standings.py` also requests the board directly. Record the UI and API responses before and after awarding one unopened team pack that adds a new Dragon. With spoilers off, check whether score changes, tier counts or rank changes give away the pull. Mask revealing changes until reveal while keeping immediate team credit. Verify captain opt-in still works and opening the pack reconciles the displayed score without awarding points twice.
 
 - [ ] **Over-broad poker hand voiding on late bans, moves and reversals (`backend/team_actions.py:impact`).** Unwinding a tainted exchange (`ids = [x, y]`) adds the counterparty's clean card `y` to the flat `touched` set (`touched.update(ids)`) so subsequent spends of `y` by the tainted recipient unwind, but `impact()` then tests `league_hands` across **all rounds** against that flat `touched` set without checking *when* `y` became tainted or whether `row["team"]` legitimately held all five `ids` at that round's deadline:
   - With `exhaustAll: false` (cooldown mode), an innocent team that legitimately played clean `y` in Round 1, rested it in Round 2 and traded `y` to a later-banned player in Round 3 has its clean Round 1 score retroactively zeroed.
   - Even with `exhaustAll: true`, if clean `y` round-trips (`Team B → Cheater Team A → Team B`) and Team B plays `y` in a later round, unwinding both exchanges leaves `y` legitimately owned by Team B, yet `y in touched` still zeroes Team B's hand (while `league.play` keeps all five cards in that voided hand permanently exhausted).
   - *Fix:* Replay surviving (non-revoked, non-undone) holdings up to each round's deadline—or track per-UID taint windows—so a settled or pending hand is only voided if `row["team"]` did not legitimately hold all five `ids` for that round. Also confirm organiser policy on whether teammates' clean cards in a genuinely tainted voided hand (`points = 0`) should remain exhausted or be released.
-- [ ] **`settle_before_correction` skips overdue `team_offers` in two-pack events (`backend/league.py:settle_before_correction`).** Unlike `backend/settle_league.py`, `settle_before_correction()` only checks `league_hands WHERE points IS NULL` and `league_offers WHERE status='open'`, omitting `team_offers WHERE event=? AND status='open'`. In `dual` competitions, if a round deadline has passed without a pending `league_hands` row or scheduled settlement run, bans, moves and pack reversals skip pre-correction settlement and inspect already-expired `team_offers` as `open`.
+
+### Smaller fixes before rehearsal
+
+- [ ] **`settle_before_correction` skips overdue `team_offers` in two-pack events (`backend/league.py:settle_before_correction`).** Unlike `backend/settle_league.py`, `settle_before_correction()` only checks `league_hands WHERE points IS NULL` and `league_offers WHERE status='open'`, omitting `team_offers WHERE event=? AND status='open'`. In `dual` competitions, if a round deadline has passed without a pending `league_hands` row or scheduled settlement run, bans, moves and pack reversals skip pre-correction settlement and inspect already-expired `team_offers` as `open`. Test the interval between the deadline and the next scheduled settlement. Verify the offer displays as expired, cannot be accepted and is settled before a correction.
 - [ ] **Posting a two-pack trade offer resets spoiler mode (`backend/league.py:play`).** Inside `elif action == "offer":`, the early `if dual:` return calls `play(db, event, actor)` without `spoilers=want_spoilers`, silently resetting `spoilers` to `False` and re-hiding a captain's unopened team cards immediately after submitting an offer.
 - [ ] **Replaced Joker art 404s past released events while a new event is sealed (`backend/local.py`, `backend/collector.py`, `022_released_art.sql`).** When a Joker's art or flavour is replaced ahead of a new sealed collector event, `hidden_art()` flags that `design_id` (`current_joker_art EXCEPT released_joker_art`), and `/data/base-set.json` + `/data/designs/{design_id}/{face}` omit/404 the design completely instead of falling back to the previously published `released_joker_art` snapshot—hiding already-released art in all-time and prior-event binders until the new event unseals.
 - [ ] **Unnormalized `datetime-local` `:00Z` concatenation and dead `#leagueRules` ternary (`participant/events.js`, `participant/league.js`).** Competition creation (`f.get(k)+':00Z'`) and reward-revision scheduling (`f.get('effective')+':00Z'`) fail with HTTP 422 (`YYYY-MM-DDTHH:MM:SS:00Z`) if a browser or prefill supplies seconds; normalize timestamps the same way `participant/claims.js` does. Also remove the unreachable `league.scored` prose branch inside `if (!league.enabled)` in `participant/league.js` where `#enableLeague` parses `#leagueRules` with `JSON.parse()`.
 
+### Set rules before creating the test event
+
+- [ ] **Define qualifying drops per boss.** Review the pools in `backend/discovery.py` before event creation locks the lists. Giant Mole has Numbing root (30778) in the sample setup. Flag any other boss left unrestricted unless that is intentional. Use provisional lists for testing and defer odds tuning.
+- [ ] **Show eligibility before upload.** Display the selected boss’s qualifying items or an explicit unrestricted label on the web submission form. Test one allowed item and one excluded item against the same rules used by reviewers.
+- [ ] **Decide how to score a genuinely invalid hand.** If a team unknowingly plays a revoked card, decide whether it loses the hand and whether its other four cards remain exhausted. Publish the decision and test pending and settled hands separately. A clean card legitimately held at the deadline must survive an unrelated reversal.
+
 ### Event reliability priorities
 
-Keep the feature set frozen for this event. Use synthetic data for the recovery tests and host rehearsal.
+Use synthetic claims and screenshots for recovery tests and both rehearsals.
 
-- [ ] **Preserve screenshots after a successful database commit.** Add a regression test that interrupts team delivery for approval A and keeps it unavailable while a player uploads claim B. After recovery and restart, B must still be reviewable with its original and preview, and A must have exactly one personal pack and one team pack. Clean up staged files if the upload transaction rolls back.
-- [ ] **Back up and restore screenshots with the database.** Pair each event snapshot with a separate private backup of `pilot.sqlite.evidence/` as described in the [recovery guide](drop-review.md). Restore both into a clean directory and open a pending claim. Check the original against its stored hash and confirm the preview loads.
+- [ ] **Back up and restore screenshots with the database.** Pair each event snapshot with a separate private backup of `pilot.sqlite.evidence/` as described in the [recovery guide](drop-review.md). Restore both on a clean machine and open a pending claim. Check the original against its stored hash and confirm the preview loads.
 - [ ] **Increase backup frequency during the event.** Choose the maximum amount of play the clan can afford to lose. Shorten the [daily backup interval](../deploy/pvm-tcg-backup.timer) accordingly and check that retention still covers the intended recovery window. Verify the newest off-host backup meets that limit and can be restored.
+
+### Run the private test before the full rehearsal
+
+- [ ] **Run a no-prize event with 2–3 teams.** Verify Discord sign-in on the test host, team registration, web screenshot upload, review and delivery. Leave one pack unopened, trade a card, submit a captain’s hand and settle through final standings. Check that the team can progress without every player opening packs.
+- [ ] **Exercise failures mid-event.** Repeat the stuck-delivery and concurrent upload case above. Restart the server, retry delivery, reverse a drop and ban a test player after a trade. Compare both inventories, token balances, hands and scores with expected results after each step. Repeat recovery to check that no action runs twice.
 - [ ] **Rehearse a full event on the intended host.** Use an isolated copy with 15 teams of seven and about 21,000 qualifying drops across 14 simulated days. Run concurrent uploads, approvals and pack openings during a backup. Interrupt team delivery, restart and retry. Verify both inventories, pending screenshots and standings against the expected results, with no missing or duplicate awards.
+- [ ] **Start balancing only after both runs pass.** Record the commit, test data, expected and actual scores, review queue peak and restore result. Require correct scores, intact evidence, no lost or duplicate awards and a successful clean restore. Rerun failed cases after fixes.
 
 ## Historical reference calculations
 
