@@ -70,6 +70,8 @@ Use an encounter-scoped dropdown menu of qualifying items on the drop submission
 
 ## Known bugs to fix before build / live (TODO)
 
+- [ ] **Review [Kilkka’s independent test report](<PvM TCG - Independent Test Report.pdf>) against current behaviour.** For any finding that isn’t an obvious bug, confirm the intended behaviour with the event organiser before changing code. Record the decision alongside the finding number, especially for team moves, reversals and card exhaustion.
+
 Keep features frozen through rehearsal. Reproduce each reported bug on the current commit and record a passing regression test before closing it. Verify every item before building a release package or running a live competition.
 
 ### Fix before the private test
