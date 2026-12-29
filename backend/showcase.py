@@ -208,7 +208,10 @@ OFFLINE_TOUR_WIDGET = r"""
   <div class="pvmTourCard" id="pvmTourCard">
     <div class="pvmTourHead">
       <strong>✦ CLANNIE SHOWCASE TOUR</strong>
-      <button type="button" class="pvmTourClose" id="pvmTourMin" aria-label="Minimize tour">Minimize</button>
+      <span>
+        <button type="button" class="pvmTourClose" id="pvmTourDl" title="Download standalone HTML file">⬇ Save .html</button>
+        <button type="button" class="pvmTourClose" id="pvmTourMin" aria-label="Minimize tour">Minimize</button>
+      </span>
     </div>
     <p class="pvmTourHint">Offline single-file preview · Progress saves locally in your browser.</p>
     <div class="pvmTourList">
@@ -222,6 +225,7 @@ OFFLINE_TOUR_WIDGET = r"""
     </div>
   </div>
 </aside>
+<script>window.__PVM_CLEAN_HTML__ = '<!doctype html>\n' + document.documentElement.outerHTML;</script>
 <script type="module">
   import { $, go, refresh, run, state, status } from 'pvm/navigation.js';
   import { openPackAndInspect } from 'pvm/packs.js';
@@ -231,6 +235,14 @@ OFFLINE_TOUR_WIDGET = r"""
   const openBtn = $('pvmTourOpen'), card = $('pvmTourCard');
   $('pvmTourMin').onclick = () => { card.hidden = true; openBtn.hidden = false; };
   openBtn.onclick = () => { openBtn.hidden = true; card.hidden = false; };
+  $('pvmTourDl').onclick = () => {
+    const blob = new Blob([window.__PVM_CLEAN_HTML__], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pvm-tcg-showcase.html';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
 
   async function ensureSpotlightSpread() {
     if ($('emporium')) $('emporium').close();
