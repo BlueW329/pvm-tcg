@@ -28,6 +28,15 @@ Switch decks, drag horizontally, swipe, use arrow keys or tap the page buttons. 
 
 The participant site uses a single generated placeholder illustration sheet for 12 fantasy motifs shared across the catalogue. It does not import editable card files. Install [neutral Studio designs](docs/studio.md#neutral-catalogue-designs) by permanent ID to replace placeholders. The views registry maps navigation entries to render functions.
 
+## Clan showcase (offline Discord file & seeded local server)
+
+Build a single self-contained offline HTML demo (`dist/pvm-tcg-showcase.html`) that clannies can open directly in any browser without Python or a server, or start a pre-seeded local showcase server (with instant persona switching, custom card designs, drop screenshots and a live Round 2 league):
+
+```sh
+python -m backend.showcase export --out dist/pvm-tcg-showcase.html
+python -m backend.showcase serve --reset
+```
+
 ## Try the original prototypes locally
 
 Open [studio/index.html](studio/index.html) or [website/index.html](website/index.html) from a local checkout. Both run without a build step or external libraries. Keep the directory structure intact.
